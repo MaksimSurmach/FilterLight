@@ -348,6 +348,8 @@ dependencies = [
  "fl-contracts",
  "fl-domain",
  "fl-engine",
+ "fl-plugin-home-assistant",
+ "fl-plugin-mqtt",
  "fl-testkit",
  "humantime",
  "serde_json",

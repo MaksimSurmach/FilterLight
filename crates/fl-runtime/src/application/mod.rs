@@ -2,9 +2,12 @@
 
 mod bindings;
 mod projection;
+mod registration;
+mod supervisor;
 mod traces;
 
 pub use bindings::Bindings;
+pub use registration::{RegisteredPlugins, register_plugins};
 
 use crate::plugins::{
     EffectDispatch, PluginRuntime, RuntimeEvent, ShutdownProgress, WorkerCommand, WorkerReport,
@@ -12,8 +15,13 @@ use crate::plugins::{
 use fl_contracts::generated::{ConfigDocument, ExecutionMode, TargetConfig};
 use fl_domain::{
     action::{ExecutionCompletion, FaultKind, PluginFault, TargetHandle},
-    diagnostics::{CORE_INVARIANT_FAILED, ProblemCode, Recovery, Remedy, Severity, Subject},
-    ids::{EventId, EventName, Game, Generation, IdSource, ResourceKey, Revision, RunId, TargetId},
+    diagnostics::{
+        CORE_INVARIANT_FAILED, HealthState, ProblemCode, Recovery, Remedy, Severity, Subject,
+    },
+    ids::{
+        EventId, EventName, Game, Generation, IdSource, ResourceKey, Revision, RunId, SessionId,
+        SourceId, TargetId,
+    },
     time::{Clock, MonoTime},
 };
 use fl_engine::{
@@ -36,6 +44,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
 };
+use supervisor::HealthSupervisor;
 use traces::Traces;
 
 type Encoder = fn(&str, &Value, &str) -> Option<String>;
@@ -49,10 +58,12 @@ pub struct Application<C> {
     pipeline: Option<PipelineRuntime>,
     arbiter: ArbiterState,
     scheduling: Scheduling,
+    health: HealthSupervisor,
     problems: ProblemRegistry,
     traces: Traces,
     events: VecDeque<SeenEvent>,
-    sessions: BTreeMap<Game, BTreeSet<fl_domain::ids::SessionId>>,
+    sessions: BTreeMap<Game, BTreeSet<SessionId>>,
+    observed_sessions: BTreeSet<SessionId>,
     generation: Option<Generation>,
     log_only: bool,
     stopping: bool,
@@ -72,6 +83,8 @@ struct Target {
     plugin: &'static str,
     state: TargetState,
     enabled: bool,
+    config: TargetConfig,
+    reopen: bool,
 }
 
 struct Scheduling {
@@ -132,10 +145,12 @@ impl<C: Send + 'static> Application<C> {
             pipeline: None,
             arbiter: ArbiterState::default(),
             scheduling: Scheduling::default(),
+            health: HealthSupervisor::default(),
             problems: ProblemRegistry::default(),
             traces: Traces::default(),
             events: VecDeque::new(),
             sessions: BTreeMap::new(),
+            observed_sessions: BTreeSet::new(),
             generation: None,
             log_only: true,
             stopping: false,
@@ -191,8 +206,10 @@ impl<C: Send + 'static> Application<C> {
         self.generation = Some(generation);
         self.log_only = document
             .app
-            .and_then(|app| app.execution_mode)
+            .as_ref()
+            .and_then(|app| app.execution_mode.as_ref())
             .is_some_and(|mode| matches!(mode, ExecutionMode::LogOnly));
+        self.install_health(&document, generation);
         for (code, subject) in issues {
             self.report(code, subject);
         }
@@ -203,17 +220,20 @@ impl<C: Send + 'static> Application<C> {
 
     fn install_targets(&mut self, targets: Vec<TargetConfig>, generation: Generation) {
         let mut old = std::mem::take(&mut self.scheduling.targets);
-        self.scheduling.resources.clear();
+        let mut resource_limits = BTreeMap::new();
         let mut setups = Vec::new();
         for target in &targets {
             let handle = bindings::handle(target, generation);
             let enabled = target.enabled.unwrap_or(true) && !self.log_only;
             let plugin = bindings::plugin_name(&target.plugin);
-            if let Ok(resource) = bindings::resource(target) {
-                self.scheduling
-                    .resources
+            if enabled && let Ok(resource) = bindings::resource(target) {
+                let (queue, parallel) = bindings::limits(target);
+                resource_limits
                     .entry(resource)
-                    .or_insert_with(|| bindings::limits(target));
+                    .and_modify(|limits: &mut (u8, std::num::NonZeroU8)| {
+                        *limits = (limits.0.min(queue), limits.1.min(parallel));
+                    })
+                    .or_insert((queue, parallel));
             }
             self.scheduling.targets.insert(
                 handle.id.clone(),
@@ -222,6 +242,8 @@ impl<C: Send + 'static> Application<C> {
                     plugin,
                     state: TargetState::new(handle.clone()),
                     enabled,
+                    config: target.clone(),
+                    reopen: false,
                 },
             );
             if enabled {
@@ -232,8 +254,18 @@ impl<C: Send + 'static> Application<C> {
                 }
             }
         }
+        self.scheduling.resources = resource_limits
+            .into_iter()
+            .map(|(key, (queue, parallel))| {
+                (
+                    key,
+                    ResourceLimits::new(queue, parallel).unwrap_or_default(),
+                )
+            })
+            .collect();
         let replacing: BTreeSet<_> = setups.iter().map(|setup| setup.target.id.clone()).collect();
         old.retain(|id, prior| {
+            self.stop_monitoring(&prior.handle);
             if replacing.contains(id) {
                 return true;
             }
@@ -278,14 +310,13 @@ impl<C: Send + 'static> Application<C> {
         verified: VerifiedSession,
         event_name: String,
     ) {
-        if self.stopping {
+        if self.stopping || self.health.suspended {
             return;
         }
         let started_at = stamp(self.clock.utc_now());
-        self.sessions
-            .entry(verified.game)
-            .or_default()
-            .insert(verified.id);
+        self.game_started(verified);
+        self.observed_sessions.insert(verified.id);
+        self.source_observed(verified.game);
         self.observations = self.observations.saturating_add(1);
         self.bump();
         if self.events.len() == MAX_RUNS {
@@ -328,13 +359,18 @@ impl<C: Send + 'static> Application<C> {
         if let Some(sessions) = self.sessions.get_mut(&verified.game) {
             sessions.remove(&verified.id);
         }
+        self.observed_sessions.remove(&verified.id);
         if let Some(pipeline) = &mut self.pipeline {
             let outputs = pipeline.cancel_session(verified.id);
             self.runs(outputs);
         }
-        let effects =
-            self.arbiter
-                .cancel_session(&verified.id, self.clock.now(), &mut self.scheduling);
+        self.source_waiting(verified.game);
+        let now = self.clock.now();
+        let effects = self.arbiter.cancel_session(
+            &verified.id,
+            now,
+            &mut self.health.manager.scheduling(&mut self.scheduling, now),
+        );
         self.handle(effects.into_iter().map(Work::Effect));
         self.bump();
     }
@@ -342,15 +378,20 @@ impl<C: Send + 'static> Application<C> {
     pub fn worker(&mut self, report: WorkerReport) {
         let events = self.plugins.apply_result(report);
         self.handle(events.into_iter().map(Work::Event));
+        self.reconcile_health();
         self.bump();
     }
 
     pub fn next_deadline(&self) -> Option<MonoTime> {
+        if self.health.suspended {
+            return None;
+        }
         [
             self.pipeline
                 .as_ref()
                 .and_then(PipelineRuntime::next_deadline),
             self.arbiter.next_deadline(),
+            self.health.manager.next_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -358,6 +399,9 @@ impl<C: Send + 'static> Application<C> {
     }
 
     pub fn tick(&mut self) {
+        if self.health.suspended && !self.stopping {
+            return;
+        }
         let now = self.clock.now();
         if !self.stopping
             && let Some(pipeline) = &mut self.pipeline
@@ -365,7 +409,11 @@ impl<C: Send + 'static> Application<C> {
             let outputs = pipeline.advance(now, &mut self.scheduling);
             self.runs(outputs);
         }
-        let effects = self.arbiter.tick(now, &mut self.scheduling);
+        self.drive_health();
+        let effects = self.arbiter.tick(
+            now,
+            &mut self.health.manager.scheduling(&mut self.scheduling, now),
+        );
         self.handle(effects.into_iter().map(Work::Effect));
         self.plugins.drive();
         self.bump();
@@ -376,8 +424,17 @@ impl<C: Send + 'static> Application<C> {
             return;
         }
         self.stopping = true;
-        for target in self.scheduling.targets.values_mut() {
-            target.enabled = false;
+        let targets: Vec<_> = self
+            .scheduling
+            .targets
+            .values_mut()
+            .map(|target| {
+                target.enabled = false;
+                target.handle.clone()
+            })
+            .collect();
+        for target in targets {
+            self.stop_monitoring(&target);
         }
         let sessions: Vec<_> = self
             .sessions
@@ -486,7 +543,7 @@ impl<C: Send + 'static> Application<C> {
                 timeout: work.timeout,
             },
             now,
-            &mut self.scheduling,
+            &mut self.health.manager.scheduling(&mut self.scheduling, now),
         );
         self.handle(effects.into_iter().map(Work::Effect));
     }
@@ -501,6 +558,7 @@ impl<C: Send + 'static> Application<C> {
                         execution, intent, ..
                     } = &effect
                     {
+                        self.health.started(&intent.target, intent.id, *execution);
                         self.traces
                             .dispatched(intent.run, intent.id, *execution, now);
                     }
@@ -509,6 +567,8 @@ impl<C: Send + 'static> Application<C> {
                             queue.extend(events.into_iter().map(Work::Event))
                         }
                         EffectDispatch::Forward(ExecutionEffect::Terminal(terminal)) => {
+                            self.health
+                                .terminal(terminal.intent, &terminal.state, &*self.clock);
                             self.traces.terminal(terminal, None, now);
                         }
                         EffectDispatch::Forward(ExecutionEffect::Report { resource, problem }) => {
@@ -550,19 +610,31 @@ impl<C: Send + 'static> Application<C> {
                         ..
                     } => (*execution_id, *generation),
                 };
+                self.health
+                    .completed((id, generation), &completion, &*self.clock);
                 self.traces.acknowledged(id, generation, now);
-                self.arbiter
-                    .complete(&resource, completion, now, &mut self.scheduling)
+                self.arbiter.complete(
+                    &resource,
+                    completion,
+                    now,
+                    &mut self.health.manager.scheduling(&mut self.scheduling, now),
+                )
             }
             RuntimeEvent::Restored {
                 resource,
                 restore,
                 result,
-            } => {
-                self.arbiter
-                    .complete_restore(&resource, restore, result, now, &mut self.scheduling)
-            }
-            RuntimeEvent::Deadline => self.arbiter.tick(now, &mut self.scheduling),
+            } => self.arbiter.complete_restore(
+                &resource,
+                restore,
+                result,
+                now,
+                &mut self.health.manager.scheduling(&mut self.scheduling, now),
+            ),
+            RuntimeEvent::Deadline => self.arbiter.tick(
+                now,
+                &mut self.health.manager.scheduling(&mut self.scheduling, now),
+            ),
             RuntimeEvent::ExecutorStopped {
                 resource,
                 operation,
@@ -585,7 +657,13 @@ impl<C: Send + 'static> Application<C> {
                 }
                 Vec::new()
             }
-            RuntimeEvent::Probe { .. } => Vec::new(),
+            event @ (RuntimeEvent::Probe { .. } | RuntimeEvent::ProbeInterrupted { .. }) => {
+                self.monitor_probe_event(&event);
+                self.arbiter.tick(
+                    now,
+                    &mut self.health.manager.scheduling(&mut self.scheduling, now),
+                )
+            }
         }
     }
 
@@ -604,6 +682,7 @@ impl<C: Send + 'static> Application<C> {
         if !changed && matches!(result, LifecycleResult::Setup(_)) {
             return;
         }
+        self.monitor_lifecycle(target, result);
         match result {
             LifecycleResult::Setup(Err(fault)) | LifecycleResult::Teardown(Err(fault)) => {
                 let diagnostic = match fault.kind {
@@ -665,18 +744,31 @@ impl<C: Send + 'static> Application<C> {
             .as_ref()
             .map_or(Revision(0), |pipeline| pipeline.snapshot().revision());
         let target_view: Vec<_> = self.scheduling.targets.values().map(|target|{
-            let affected: Vec<_> = self.problems.active()
-                .filter(|problem|problem.subject == Subject::Target(target.handle.id.clone()))
-                .map(|problem|problem.id.0.to_string()).collect();
-            let state = if !target.enabled {"Disabled"} else { match target.state.phase() {
-                TargetPhase::Ready => "Healthy",
-                TargetPhase::SettingUp => "Starting",
-                TargetPhase::Retiring | TargetPhase::Unavailable => "Unavailable",
-            }};
-            json!({"targetId":target.handle.id.0,"pluginId":target.plugin,"health":{
-                "subject":{"kind":"Target","targetId":target.handle.id.0},"state":state,
-                "evidence":"Inferred","consecutiveFailures":0,"consecutiveSuccesses":0,"problems":affected
-            }})
+            let subject = Subject::Target(target.handle.id.clone());
+            let mut health = self.health.manager.health(&subject).map_or_else(
+                || json!({
+                    "subject":projection::subject(&subject),"state":"Disabled","evidence":"Inferred",
+                    "consecutiveFailures":0,"consecutiveSuccesses":0,"problems":[]
+                }),
+                |health|projection::health(&health,&*self.clock),
+            );
+            if !target.enabled {
+                health["state"] = json!("Disabled");
+            } else if matches!(target.state.phase(),TargetPhase::Retiring | TargetPhase::Unavailable)
+                && !matches!(health["state"].as_str(),Some("Blocked" | "Unavailable"))
+            {
+                health["state"] = json!("Unavailable");
+                health["evidence"] = json!("Inferred");
+            }
+            health["problems"] = json!(self.problems.active()
+                .filter(|problem|problem.subject == subject)
+                .map(|problem|problem.id.0.to_string()).collect::<Vec<_>>());
+            json!({"targetId":target.handle.id.0,"pluginId":target.plugin,"health":health})
+        }).collect();
+        let sources: Vec<_> = [Game::Poe1,Game::Poe2].into_iter().filter_map(|value| {
+            let subject = Subject::Source(value,SourceId(SOUND_SOURCE.into()));
+            let health = self.health.manager.health(&subject)?;
+            Some(json!({"game":game(value),"source":SOUND_SOURCE,"health":projection::health(&health,&*self.clock)}))
         }).collect();
         let games: Vec<_> = [Game::Poe1, Game::Poe2]
             .into_iter()
@@ -690,10 +782,14 @@ impl<C: Send + 'static> Application<C> {
                         |id| json!({"sessionId":session(id),"context":context(&unknown_context())}),
                     )
                     .collect();
-                let observed = if sessions.is_empty() {
-                    json!("Unknown")
-                } else {
+                let observed = if self
+                    .sessions
+                    .get(&value)
+                    .is_some_and(|ids| !ids.is_disjoint(&self.observed_sessions))
+                {
                     json!(true)
+                } else {
+                    json!("Unknown")
                 };
                 json!({"game":game(value),"sessions":sessions,"filter":{
                     "selection":"Unknown","loaded":"Unknown","observedOurSound":observed
@@ -725,44 +821,50 @@ impl<C: Send + 'static> Application<C> {
         }
         json!({
             "revision":scalar(self.revision), "configRevision":scalar(config_revision.0), "summary":summary,
-            "games":games, "sources":[], "targets":target_view, "problems":self.problems.active().map(problem).collect::<Vec<_>>(),
+            "games":games, "sources":sources, "targets":target_view, "problems":self.problems.active().map(problem).collect::<Vec<_>>(),
             "metrics":{"droppedSourceObservations":0,"verifiedObservations":scalar(self.observations)},
             "recentRuns":self.traces.summaries(), "runTraces":self.traces.snapshots(), "events":events,"capabilities":[]
         })
     }
 
     fn overall(&self) -> &'static str {
+        let states: Vec<_> = self
+            .scheduling
+            .targets
+            .values()
+            .filter(|target| target.enabled)
+            .filter_map(|target| {
+                let health = self
+                    .health
+                    .manager
+                    .health(&Subject::Target(target.handle.id.clone()))?;
+                Some(match target.state.phase() {
+                    TargetPhase::Ready => health.state,
+                    TargetPhase::SettingUp => HealthState::Starting,
+                    TargetPhase::Retiring | TargetPhase::Unavailable => HealthState::Unavailable,
+                })
+            })
+            .collect();
         if self.stopping {
             "Disabled"
         } else if self.pipeline.is_none() {
             "Starting"
-        } else if self
-            .scheduling
-            .targets
-            .values()
-            .any(|target| target.enabled && target.state.phase() == TargetPhase::Ready)
-        {
+        } else if states.contains(&HealthState::Healthy) {
             if self.problems.active().len() == 0 {
                 "Healthy"
             } else {
                 "Degraded"
             }
-        } else if self
-            .scheduling
-            .targets
-            .values()
-            .any(|target| target.enabled && target.state.phase() == TargetPhase::SettingUp)
-        {
+        } else if states.contains(&HealthState::Degraded) {
+            "Degraded"
+        } else if states.contains(&HealthState::Starting) {
             "Starting"
-        } else if self
-            .scheduling
-            .targets
-            .values()
-            .any(|target| target.enabled)
-        {
-            "Unavailable"
-        } else {
+        } else if states.contains(&HealthState::Unknown) {
+            "Unknown"
+        } else if states.is_empty() {
             "Waiting"
+        } else {
+            "Unavailable"
         }
     }
 }

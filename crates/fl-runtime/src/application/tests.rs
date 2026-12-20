@@ -18,7 +18,7 @@ use fl_engine::{
 };
 use std::{
     future::Future,
-    num::NonZeroU32,
+    num::{NonZeroU8, NonZeroU32},
     sync::Mutex,
     time::{Duration, SystemTime},
 };
@@ -322,8 +322,18 @@ fn failed_plugin_setup_is_a_problem_while_verified_events_continue() {
         harness.drain().await;
         let view = harness.app.snapshot();
         validate_snapshot(&view);
-        assert_eq!(view["problems"][0]["code"], "webhook.auth_failed");
-        assert_eq!(view["problems"][0]["severity"], "Error");
+        let problems = view["problems"].as_array().unwrap();
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem["code"] == "webhook.auth_failed"
+                    && problem["severity"] == "Error")
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem["code"] == "core.no_working_chains")
+        );
         assert_eq!(view["metrics"]["verifiedObservations"], 1);
         assert_eq!(
             view["runTraces"][0]["intents"][0]["reason"],
@@ -392,5 +402,312 @@ fn stale_preflight_rejects_reinstallation_without_changing_the_active_binding() 
             1
         );
         assert_eq!(harness.calls.lock().unwrap().setup, [Generation(1)]);
+    });
+}
+
+#[derive(Default)]
+struct FixtureSecrets {
+    reads: Mutex<Vec<&'static str>>,
+}
+
+impl fl_domain::host::SecretPort for FixtureSecrets {
+    fn read(
+        &self,
+        reference: fl_domain::ids::SecretRef,
+        _: MonoTime,
+    ) -> PluginFuture<Result<fl_domain::ids::SecretLease, fl_domain::host::HostFault>> {
+        let slot = match reference.as_str() {
+            "secret://ha/token" => "ha",
+            "secret://mqtt/password" => "mqtt",
+            _ => return Box::pin(async { Err(fl_domain::host::HostFault::Missing) }),
+        };
+        self.reads.lock().unwrap().push(slot);
+        Box::pin(async {
+            Ok(fl_domain::ids::SecretLease::new(Box::from(
+                b"synthetic-token".as_slice(),
+            )))
+        })
+    }
+}
+
+#[derive(Default)]
+struct HaFixture {
+    requests: Arc<Mutex<Vec<(fl_plugin_home_assistant::HaMethod, Value)>>>,
+}
+
+impl fl_plugin_home_assistant::HaTransport for HaFixture {
+    fn send(
+        &self,
+        request: fl_plugin_home_assistant::HaRequest,
+    ) -> PluginFuture<
+        Result<fl_plugin_home_assistant::HaResponse, fl_plugin_home_assistant::HaTransportFault>,
+    > {
+        use fl_plugin_home_assistant::{HaMethod, HaResponse};
+        let requests = self.requests.clone();
+        Box::pin(async move {
+            assert!(request.token() == b"synthetic-token");
+            let evidence = match request.method {
+                HaMethod::Get => {
+                    assert!(request.url().ends_with("/api/"));
+                    br#"{"message":"API running."}"#.to_vec()
+                }
+                HaMethod::Post => {
+                    assert!(request.url().ends_with("/api/services/light/turn_on"));
+                    Vec::new()
+                }
+            };
+            let body = request
+                .body()
+                .map(|bytes| serde_json::from_slice(bytes).unwrap())
+                .unwrap_or_default();
+            requests.lock().unwrap().push((request.method, body));
+            Ok(HaResponse {
+                status: 200,
+                retry_after: None,
+                evidence,
+            })
+        })
+    }
+}
+
+#[derive(Default)]
+struct MqttCalls {
+    connections: usize,
+    disconnects: usize,
+    sends: Vec<(EventId, String, Vec<u8>)>,
+}
+
+struct MqttFixture(Arc<Mutex<MqttCalls>>);
+
+impl fl_plugin_mqtt::MqttConnector for MqttFixture {
+    fn connect(
+        &self,
+        broker: fl_plugin_mqtt::BrokerSettings,
+        password: Option<fl_domain::ids::SecretLease>,
+        _: MonoTime,
+    ) -> PluginFuture<Result<Box<dyn fl_plugin_mqtt::MqttTransport>, fl_plugin_mqtt::MqttFault>>
+    {
+        let calls = self.0.clone();
+        Box::pin(async move {
+            assert_eq!(broker.host, "broker.example.invalid");
+            assert!(password.is_some_and(|lease| lease.expose() == b"synthetic-token"));
+            calls.lock().unwrap().connections += 1;
+            Ok(Box::new(MqttFixture(calls)) as Box<dyn fl_plugin_mqtt::MqttTransport>)
+        })
+    }
+}
+
+impl fl_plugin_mqtt::MqttTransport for MqttFixture {
+    fn publish(
+        &mut self,
+        request: fl_plugin_mqtt::PublishRequest,
+    ) -> fl_plugin_mqtt::TransportFuture<'_, fl_plugin_mqtt::PublishReceipt> {
+        Box::pin(async move {
+            assert_eq!(request.qos, fl_plugin_mqtt::DeliveryQos::AtLeastOnce);
+            self.0
+                .lock()
+                .unwrap()
+                .sends
+                .push((request.event_id, request.topic, request.payload));
+            fl_plugin_mqtt::PublishReceipt {
+                event_id: request.event_id,
+                delivery: Delivery::Confirmed,
+                result: Ok(()),
+            }
+        })
+    }
+
+    fn evidence(&self) -> Result<fl_plugin_mqtt::ConnectionEvidence, fl_plugin_mqtt::MqttFault> {
+        Ok(fl_plugin_mqtt::ConnectionEvidence::ConnAck)
+    }
+
+    fn disconnect(&mut self) -> fl_plugin_mqtt::TransportFuture<'_, ()> {
+        Box::pin(async move {
+            self.0.lock().unwrap().disconnects += 1;
+        })
+    }
+}
+
+fn vendor_encode(plugin: &str, event: &Value, raw: &str) -> Option<String> {
+    match plugin {
+        "home-assistant" => Some(raw.to_owned()),
+        "mqtt" => {
+            fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), raw)
+                .ok()
+                .map(|encoded| encoded.to_string())
+        }
+        _ => encode(plugin, event, raw),
+    }
+}
+
+fn multi_vendor_document() -> Value {
+    json!({
+        "schemaVersion":1,"revision":7,"commitId":"mixed-config","games":{},
+        "health":{"jitterPct":0},
+        "targets":[
+            {"id":"ha","name":"Fixture HA","plugin":"home-assistant",
+             "config":{"url":"https://ha.example.invalid"},"secrets":{"token":"secret://ha/token"}},
+            {"id":"mqtt","name":"Fixture MQTT","plugin":"mqtt","parallelism":8,
+             "config":{"broker":"broker.example.invalid","username":"fixture"},
+             "secrets":{"password":"secret://mqtt/password"}}
+        ],
+        "pipelines":[{
+            "id":"drops","name":"Verified drops","trigger":{"type":"drop"},
+            "stages":[{"stageId":"verified","use":"require_game_session"}],
+            "actions":[
+                {"target":"ha","action":"call_service","params":{"domain":"light","service":"turn_on","entityId":"light.fixture"}},
+                {"target":"mqtt","action":"publish","params":{"topic":"fixture/command","payload":"ON","qos":1}}
+            ]
+        }]
+    })
+}
+
+async fn drain_vendor(
+    app: &mut Application<WorkerReport>,
+    inbox: &mut Receiver<Value, WorkerReport>,
+) {
+    for _ in 0..24 {
+        tokio::task::yield_now().await;
+        while let Some(Message::Control(report)) = inbox.pop().unwrap() {
+            app.worker(report);
+        }
+    }
+}
+
+#[test]
+fn registered_ha_and_mqtt_consume_the_same_verified_event_and_worker_secrets() {
+    pause(async {
+        let clock = Arc::new(TestClock(Instant::now()));
+        let credentials = Arc::new(FixtureSecrets::default());
+        let ha_transport = HaFixture::default();
+        let http = ha_transport.requests.clone();
+        let mqtt = Arc::new(Mutex::new(MqttCalls::default()));
+        let ha: Arc<dyn ActionPlugin> =
+            Arc::new(fl_plugin_home_assistant::HomeAssistantPlugin::new(
+                ha_transport,
+                credentials.clone(),
+                clock.clone(),
+            ));
+        let broker: Arc<dyn ActionPlugin> = Arc::new(fl_plugin_mqtt::MqttPlugin::new(
+            Arc::new(MqttFixture(mqtt.clone())),
+            credentials.clone(),
+            clock.clone(),
+        ));
+        let RegisteredPlugins {
+            registry,
+            descriptors,
+        } = register_plugins([(ha.manifest(), ha), (broker.manifest(), broker)]).unwrap();
+        let (sender, mut inbox) = channel();
+        let handle = Handle::current();
+        let plugins = PluginRuntime::new(
+            handle.clone(),
+            handle,
+            sender,
+            std::convert::identity,
+            clock.clone(),
+            registry,
+            Some(credentials.clone()),
+        );
+        let mut app = Application::new(plugins, clock.clone(), vendor_encode);
+        let document = multi_vendor_document();
+        let typed = serde_json::from_value(document.clone()).unwrap();
+        let generation = Generation(3);
+        let bindings = Bindings::new(generation, descriptors);
+        let pipelines = compile(&typed, &bindings, CompileMode::LivePatch).unwrap();
+        app.configure(&document, pipelines, generation);
+        drain_vendor(&mut app, &mut inbox).await;
+
+        assert_eq!(bindings::limits(&typed.targets[1]).1, NonZeroU8::MIN);
+        app.game_started(fixture_session());
+        assert_eq!(
+            app.snapshot()["games"][0]["filter"]["observedOurSound"],
+            "Unknown"
+        );
+        app.verified(
+            10,
+            EventId(10),
+            clock.now(),
+            fixture_session(),
+            "divine".into(),
+        );
+        drain_vendor(&mut app, &mut inbox).await;
+        let view = app.snapshot();
+        validate_snapshot(&view);
+        assert_eq!(view["runTraces"][0]["summary"]["outcome"], "ok");
+        assert_eq!(view["runTraces"][0]["intents"].as_array().unwrap().len(), 2);
+        assert_eq!(view["games"][0]["filter"]["observedOurSound"], true);
+        assert_eq!(
+            http.lock().unwrap()[1].1,
+            json!({"entity_id":"light.fixture"})
+        );
+        assert_eq!(
+            mqtt.lock().unwrap().sends,
+            [(EventId(10), "fixture/command".into(), b"ON".to_vec())]
+        );
+        assert_eq!(
+            credentials
+                .reads
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|name| **name == "mqtt")
+                .count(),
+            1
+        );
+
+        app.system(crate::health::SystemObservation::Suspended);
+        tokio::time::advance(Duration::from_secs(60)).await;
+        app.system(crate::health::SystemObservation::Resumed);
+        drain_vendor(&mut app, &mut inbox).await;
+        assert_eq!(mqtt.lock().unwrap().connections, 2);
+        assert_eq!(mqtt.lock().unwrap().disconnects, 1);
+        assert_eq!(mqtt.lock().unwrap().sends.len(), 1);
+        let view = app.snapshot();
+        assert_eq!(view["targets"][0]["health"]["state"], "Unknown");
+        assert_eq!(view["targets"][1]["health"]["state"], "Unknown");
+
+        app.verified(
+            11,
+            EventId(11),
+            clock.now(),
+            fixture_session(),
+            "divine".into(),
+        );
+        drain_vendor(&mut app, &mut inbox).await;
+        assert_eq!(http.lock().unwrap().len(), 3);
+        assert_eq!(mqtt.lock().unwrap().sends[1].0, EventId(11));
+        assert_eq!(app.snapshot()["runTraces"][0]["summary"]["outcome"], "ok");
+        app.shutdown();
+        drain_vendor(&mut app, &mut inbox).await;
+        assert!(app.stopped());
+        assert_eq!(mqtt.lock().unwrap().disconnects, 2);
+    });
+}
+
+#[test]
+fn resume_discards_elapsed_burst_without_blocking_a_fresh_action() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(2, false, true), 1);
+        harness.drain().await;
+        harness.verified(1);
+
+        harness
+            .app
+            .system(crate::health::SystemObservation::Suspended);
+        tokio::time::advance(Duration::from_secs(60)).await;
+        harness
+            .app
+            .system(crate::health::SystemObservation::Resumed);
+        harness.drain().await;
+        assert_eq!(harness.app.snapshot()["recentRuns"][0]["state"], "Dropped");
+        assert!(harness.calls.lock().unwrap().payloads.is_empty());
+
+        harness.verified(2);
+        tokio::time::advance(Duration::from_millis(500)).await;
+        harness.app.tick();
+        harness.drain().await;
+        assert_eq!(harness.calls.lock().unwrap().payloads.len(), 1);
+        assert_eq!(harness.app.snapshot()["recentRuns"][0]["outcome"], "ok");
     });
 }

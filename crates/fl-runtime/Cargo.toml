@@ -17,6 +17,8 @@ tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync"
 tokio-util = { version = "0.7.20", default-features = false }
 
 [dev-dependencies]
+fl-plugin-home-assistant = { version = "0.1.0", path = "../../plugins/home-assistant" }
+fl-plugin-mqtt = { version = "0.1.0", path = "../../plugins/mqtt" }
 tokio = { version = "1.54.2", default-features = false, features = ["test-util"] }
 fl-testkit = { version = "0.1.0", path = "../fl-testkit" }
 
