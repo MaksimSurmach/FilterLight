@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FilterLight.Host.Bootstrap;
 using FilterLight.Host.Messages;
+using FilterLight.Host.SystemEvents;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
 using FilterLight.Platform.Probes;
@@ -41,7 +42,7 @@ internal static class Program
             var uploads = GameSettings.LocalPath(Path.Combine(local, "uploads"));
             var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), uploads);
             await using var application = new HostApplication(callback => new CoreClient(callback), config, secrets,
-                sources, assets, paths => new WindowsProcessFacts(paths));
+                sources, assets, paths => new WindowsProcessFacts(paths), WindowsSystemEventThread.RunAsync);
 
             await application.StartAsync(stop.Token).ConfigureAwait(false);
             if (headless) Console.WriteLine("FilterLight ready.");

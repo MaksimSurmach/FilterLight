@@ -11,6 +11,7 @@ using FilterLight.Host.Bootstrap;
 using FilterLight.Interop;
 using FilterLight.Platform.Processes;
 using FilterLight.Platform.Storage;
+using FilterLight.Platform.SystemEvents;
 using Xunit;
 
 namespace FilterLight.Tests.Bootstrap;
@@ -33,7 +34,7 @@ public sealed class HostBootstrapTests
         await application.StartAsync(TestCancellation);
 
         AssertOrdered(order, "core.init", "read.Primary", "chunk.primary.0", "chunk.primary.32768", "read.LastGood",
-            "chunk.lastGood.0", "config.load", "source.start", "sources.status", "process.snapshot", "source.enable");
+            "chunk.lastGood.0", "config.load", "source.start", "sources.status", "targets.start", "process.snapshot", "source.enable");
         var snapshot = core.Last("process.snapshot");
         Assert.EndsWith("Z", snapshot.GetProperty("startedAt"u8).GetString(), StringComparison.Ordinal);
         var fact = Assert.Single(snapshot.GetProperty("processes"u8).EnumerateArray());
@@ -44,6 +45,35 @@ public sealed class HostBootstrapTests
 
         await application.StopAsync(TimeSpan.FromSeconds(3));
         AssertOrdered(order, "source.dispose", "core.stop", "core.shutdown");
+    }
+
+    [Fact]
+    public async Task SystemReportsUseHostRpcAndStopBeforeTheCore()
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, TestProfile.EmptyConfig);
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Watch(Func<SystemObservation, CancellationToken, ValueTask> publish, CancellationToken ct)
+        {
+            await publish(new SystemObservation.Suspended(), ct);
+            await publish(new SystemObservation.Resumed(), ct);
+            await publish(new SystemObservation.NetworkChanged(new NetworkReachability(Reachability.Reachable, Reachability.Offline)), ct);
+            reported.SetResult();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+            finally { order.Enqueue("system.stop"); }
+        }
+
+        await using var application = new HostApplication(core.Connect, new TestConfig(order), new TestSecrets(), new TestSources(order),
+            workspace.Root, _ => new TestProcesses(workspace.Executable, workspace.ForeignExecutable), Watch);
+        await application.StartAsync(TestCancellation);
+        await reported.Task.WaitAsync(TestCancellation);
+        Assert.Equal(["suspended", "resumed", "networkChanged"], core.Requests
+            .Where(item => item.Method == "system.report").Select(item => item.Fields.GetProperty("kind"u8).GetString()));
+        Assert.Equal("reachable", core.Last("system.report").GetProperty("lan"u8).GetString());
+        Assert.Equal("offline", core.Last("system.report").GetProperty("internet"u8).GetString());
+        await application.StopAsync(TimeSpan.FromSeconds(3));
+        AssertOrdered(order, "targets.start", "system.report", "system.stop", "core.stop", "core.shutdown");
     }
 
     [Fact]
@@ -243,6 +273,8 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> waits = new(StringComparer.Ordinal);
     private readonly Dictionary<long, byte[]> blobs = [];
     private Action<JsonElement>? notify;
+    internal ConcurrentQueue<(string Method, JsonElement Fields)> Requests { get; } = new();
+    internal ConcurrentQueue<(JsonElement Observation, int Bytes)> Observations { get; } = new();
 
     internal ICoreClient Connect(Action<JsonElement> callback) { notify = callback; return this; }
     internal JsonElement Last(string method) => received[method];
@@ -255,13 +287,19 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
         return completion.Task.WaitAsync(TimeSpan.FromSeconds(3));
     }
 
-    public CoreStatus TryPush(ReadOnlySpan<byte> message) => CoreStatus.Ok;
+    public CoreStatus TryPush(ReadOnlySpan<byte> message)
+    {
+        using var value = JsonDocument.Parse(message.ToArray());
+        Observations.Enqueue((value.RootElement.Clone(), message.Length));
+        return CoreStatus.Ok;
+    }
 
     public Task<RpcResponse> CallAsync(RpcRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var fields = JsonSerializer.SerializeToElement(request.Params?.AnythingMap);
         received[request.Method] = fields;
+        Requests.Enqueue((request.Method, fields));
         order.Enqueue(request.Method == "config.chunk" ? $"chunk.{fields.GetProperty("slot"u8).GetString()}.{fields.GetProperty("offset"u8).GetInt32()}" : request.Method);
         if (waits.TryRemove(request.Method, out var waiter)) waiter.TrySetResult(fields);
         var result = request.Method switch
