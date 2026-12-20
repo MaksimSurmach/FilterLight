@@ -73,6 +73,13 @@ assert.deepEqual(documented.sort(), [...methods].sort(), "RPC inventory drift");
 // client decoders separately exercise fallback behavior in the reader corpus.
 const policy = read(path.join(root, "fixtures/output-readers.json"));
 const readers = read(path.join(root, "fixtures/output-cases.json"));
+assert.deepEqual([...policy.strict, ...Object.keys(policy.roots)].sort(),
+  [...contracts.keys()].sort(), "Classify each schema exactly once as strict or reader root");
+function pointerKeys(pointer) {
+  assert.match(pointer, /^\/(?:[^~]|~[01])*$/u);
+  return pointer.slice(1).split("/").map(key => key.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+assert.deepEqual(pointerKeys("/a~1b/~0/~01"), ["a/b", "~", "~1"]);
 function enumLocations(value, pointer = "") {
   if (!value || typeof value !== "object") return [];
   if (Array.isArray(value.enum)) return [pointer];
@@ -98,9 +105,12 @@ for (const test of readers) {
   const canonical = ajv.getSchema(contracts.get(name));
   const value = read(path.join(__dirname, test.fixture));
   assert.ok(canonical(value), test.fixture);
-  const keys = test.path.slice(1).split("/");
+  const keys = pointerKeys(test.path);
   const last = keys.pop();
-  const parent = keys.reduce((obj, key) => obj[key], value);
+  const parent = keys.reduce((obj, key) => {
+    assert.ok(Object.hasOwn(obj, key), test.path);
+    return obj[key];
+  }, value);
   assert.ok(Object.hasOwn(parent, last), test.path);
   parent[last] = test.value;
   assert.equal(canonical(value), false, test.path);

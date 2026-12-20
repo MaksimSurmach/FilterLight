@@ -1,5 +1,20 @@
 {
   "fallback": "Unknown",
+  "strict": [
+    "config/config-document",
+    "config/pipeline-config",
+    "config/secret-ref",
+    "config/target-config",
+    "domain/session-id",
+    "domain/source-observation",
+    "rpc/hello",
+    "rpc/lagged",
+    "rpc/notification",
+    "rpc/operation",
+    "rpc/request",
+    "rpc/response",
+    "rpc/ui-method"
+  ],
   "roots": {
     "domain/action-result": [
       "/definitions/delivery",
