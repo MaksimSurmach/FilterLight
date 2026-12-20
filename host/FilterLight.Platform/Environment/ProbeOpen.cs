@@ -52,10 +52,11 @@ public sealed partial class EnvironmentProbe
         return path;
     }
 
-    public static async Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, string sounds, string game, CancellationToken ct)
+    public async Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound probe, CancellationToken ct)
     {
-        if (game is not ("poe1" or "poe2")) throw new ArgumentOutOfRangeException(nameof(game));
-        if (!Path.IsPathFullyQualified(sounds)) throw new ArgumentException("Expected confirmed directory.", nameof(sounds));
+        var (sounds, game) = probe;
+        if (game is not ("poe1" or "poe2")) throw new ArgumentOutOfRangeException(nameof(probe));
+        if (!Path.IsPathFullyQualified(sounds)) throw new ArgumentException("Expected confirmed directory.", nameof(probe));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Deadline);
         var token = timeout.Token;

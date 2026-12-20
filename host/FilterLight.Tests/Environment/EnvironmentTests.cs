@@ -45,10 +45,11 @@ public sealed class EnvironmentTests(ITestOutputHelper log)
         var token = TestContext.Current.CancellationToken;
         try
         {
-            var facts = await EnvironmentProbe.InspectAsync(new(folder.FullName, folder.FullName), token);
+            IEnvironmentProbe probe = new EnvironmentProbe();
+            var facts = await probe.InspectAsync(new(folder.FullName, folder.FullName), token);
             log.WriteLine(facts.ToString());
             Assert.True(facts.SoundAccess && facts.GameAccess);
-            var outcome = await EnvironmentProbe.ProbeOpenAsync(kind, folder.FullName, "poe1", token);
+            var outcome = await probe.ProbeOpenAsync(kind, new(folder.FullName, "poe1"), token);
             log.WriteLine(outcome.ToString());
             Assert.Equal(ProbeOutcome.Detected, outcome.Outcome);
             Assert.NotEqual(Environment.ProcessId, outcome.Helper);

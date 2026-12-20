@@ -13,12 +13,21 @@ public sealed record GamePaths(string Sounds, string MyGames);
 public sealed record EnvironmentFacts(bool WindowsSupported, bool CloudLibrary, bool DriverRunning,
     bool DriverDisabled, bool Ntfs, bool OutsideSyncRoots, bool SoundAccess, bool GameAccess);
 
-public sealed partial class EnvironmentProbe
+public sealed record OwnedSound(string Sounds, string Game);
+
+public interface IEnvironmentProbe
 {
-    public static Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>
+    Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct);
+    Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound probe, CancellationToken ct);
+    Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct);
+}
+
+public sealed partial class EnvironmentProbe : IEnvironmentProbe
+{
+    public Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>
         publisher.CheckAsync(game, ct);
 
-    public static Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct) =>
+    public Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct) =>
         Task.Run(() => Inspect(paths), ct);
 
     private static EnvironmentFacts Inspect(GamePaths paths)
