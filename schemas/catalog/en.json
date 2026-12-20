@@ -6,6 +6,21 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "webhook.invalid_config": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not prepare the webhook request. Check the endpoint, headers, and action body settings.",
+      "parameters": {}
+    },
+    "webhook.auth_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not authenticate the webhook request. Check the endpoint credentials and replace any missing or expired secrets.",
+      "parameters": {}
+    },
+    "webhook.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "The webhook did not return an expected response. Check the target connection and the configured success status codes.",
+      "parameters": {}
+    },
     "target.cancel_timeout": {
       "defaultSeverity": "Error",
       "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",
