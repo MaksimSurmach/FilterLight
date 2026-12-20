@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Webhook POST parameters",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "template": {
+      "description": "Declarative JSON. An object consisting solely of a $event key names a fixed event field to substitute as a JSON value. Omit the template to send the full safe event projection."
+    }
+  }
+}

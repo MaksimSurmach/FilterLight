@@ -1,4 +1,34 @@
 {
+  "webhook.invalid_config": {
+    "code": "webhook.invalid_config",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "webhook.invalid_config",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the webhook request. Check the endpoint, headers, and action body settings."
+    }
+  },
+  "webhook.auth_failed": {
+    "code": "webhook.auth_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "webhook.auth_failed",
+      "severity": "Error",
+      "text": "FilterLight could not authenticate the webhook request. Check the endpoint credentials and replace any missing or expired secrets."
+    }
+  },
+  "webhook.unavailable": {
+    "code": "webhook.unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "webhook.unavailable",
+      "severity": "Error",
+      "text": "The webhook did not return an expected response. Check the target connection and the configured success status codes."
+    }
+  },
   "plugin.panicked": {
     "code": "plugin.panicked",
     "severity": "Error",

@@ -15,4 +15,4 @@ The Windows host has built-in English emergency guidance if its embedded catalog
 
 Add a default English case under the new code in [golden.json](../../tests/contracts/messages/golden.json). Write the expected code, severity, and text explicitly. Both the managed and web suites consume the same fixtures, and their coverage tests fail `nmake check` when a catalog code lacks a golden case.
 
-The web suite also checks the public `(ProblemCode, Severity)` declarations in the core diagnostics and engine problem modules. Each declaration must have a catalog entry and a golden fixture at its default severity.
+The web suite also checks the public `(ProblemCode, Severity)` declarations in the core diagnostics, engine problems, and webhook modules. Each declaration must have a catalog entry and a golden fixture at its default severity.

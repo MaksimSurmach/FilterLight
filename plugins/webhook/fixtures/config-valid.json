@@ -1,0 +1,6 @@
+{
+  "url": "https://hook.example.invalid/events",
+  "healthUrl": "https://hook.example.invalid/health",
+  "expectedStatuses": [200, 202],
+  "idempotencyKeyHeader": "Idempotency-Key"
+}

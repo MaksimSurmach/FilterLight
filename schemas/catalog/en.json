@@ -6,6 +6,21 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "webhook.invalid_config": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not prepare the webhook request. Check the endpoint, headers, and action body settings.",
+      "parameters": {}
+    },
+    "webhook.auth_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not authenticate the webhook request. Check the endpoint credentials and replace any missing or expired secrets.",
+      "parameters": {}
+    },
+    "webhook.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "The webhook did not return an expected response. Check the target connection and the configured success status codes.",
+      "parameters": {}
+    },
     "plugin.panicked": {
       "defaultSeverity": "Error",
       "template": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs.",
