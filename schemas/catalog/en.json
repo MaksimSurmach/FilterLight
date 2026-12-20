@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "language": "en",
+  "fallbacks": {
+    "unknownCode": "Unknown error ({code}).",
+    "invalidParameters": "FilterLight could not display details for this error ({code})."
+  },
+  "messages": {
+    "source.fallback_oplock": {
+      "defaultSeverity": "Warning",
+      "template": "Cloud Files is unavailable because {reason}. FilterLight is using oplock, which may miss repeated drops. {remedy}",
+      "parameters": {
+        "reason": {
+          "values": {
+            "service_unavailable": "the Cloud Files service is unavailable",
+            "unsupported_volume": "the sound folder is on a volume that does not support Cloud Files",
+            "root_unavailable": "the Cloud Files registration is unavailable",
+            "probe_failed": "the Cloud Files open test failed"
+          }
+        },
+        "remedy": {
+          "values": {
+            "recheck": "Recheck detection in FilterLight settings after restoring Cloud Files support.",
+            "choose_folder": "Choose a sound folder on a local NTFS volume, then recheck detection."
+          }
+        }
+      }
+    },
+    "source.no_detector": {
+      "defaultSeverity": "Critical",
+      "template": "FilterLight could not start Cloud Files or oplock for this game. Item drop actions for this game are unavailable. Recheck detection in FilterLight settings.",
+      "parameters": {}
+    },
+    "target.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check.",
+      "parameters": {}
+    },
+    "config.recovered": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not load the saved configuration and restored the last known good copy. Review your settings before saving changes.",
+      "parameters": {}
+    },
+    "core.abi_mismatch": {
+      "defaultSeverity": "Critical",
+      "template": "FilterLight could not start because the core library uses interface version {actualAbiVersion}. This application requires version {expectedAbiVersion}. Reinstall FilterLight to restore matching components.",
+      "parameters": {
+        "expectedAbiVersion": { "minimum": 0, "maximum": 4294967295 },
+        "actualAbiVersion": { "minimum": 0, "maximum": 4294967295 }
+      }
+    },
+    "core.startup_failed": {
+      "defaultSeverity": "Critical",
+      "template": "FilterLight could not start its core library. Detection and actions are unavailable. Restart FilterLight. If the problem persists, reinstall the application.",
+      "parameters": {}
+    },
+    "core.faulted": {
+      "defaultSeverity": "Critical",
+      "template": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "parameters": {}
+    },
+    "core.unresponsive": {
+      "defaultSeverity": "Critical",
+      "template": "The FilterLight core stopped responding. Detection and actions are unavailable. Restart FilterLight.",
+      "parameters": {}
+    },
+    "host.webview_unavailable": {
+      "defaultSeverity": "Warning",
+      "template": "The embedded FilterLight window could not open because WebView2 is unavailable. Open FilterLight in your browser from the tray menu.",
+      "parameters": {}
+    },
+    "host.event_log_unavailable": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight or copy its diagnostic report.",
+      "parameters": {}
+    },
+    "ui.bind_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray or copy the diagnostic report.",
+      "parameters": {}
+    },
+    "ui.setup_unavailable": {
+      "defaultSeverity": "Critical",
+      "template": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup or copy the diagnostic report.",
+      "parameters": {}
+    }
+  }
+}

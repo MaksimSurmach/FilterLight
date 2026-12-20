@@ -1,0 +1,296 @@
+{
+  "source.fallback_oplock": {
+    "code": "source.fallback_oplock",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "service_unavailable",
+      "remedy": "recheck"
+    },
+    "expected": {
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "text": "Cloud Files is unavailable because the Cloud Files service is unavailable. FilterLight is using oplock, which may miss repeated drops. Recheck detection in FilterLight settings after restoring Cloud Files support."
+    }
+  },
+  "source.no_detector": {
+    "code": "source.no_detector",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "source.no_detector",
+      "severity": "Critical",
+      "text": "FilterLight could not start Cloud Files or oplock for this game. Item drop actions for this game are unavailable. Recheck detection in FilterLight settings."
+    }
+  },
+  "target.unavailable": {
+    "code": "target.unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "target.unavailable",
+      "severity": "Error",
+      "text": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check."
+    }
+  },
+  "config.recovered": {
+    "code": "config.recovered",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "config.recovered",
+      "severity": "Warning",
+      "text": "FilterLight could not load the saved configuration and restored the last known good copy. Review your settings before saving changes."
+    }
+  },
+  "core.abi_mismatch": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": 2
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "FilterLight could not start because the core library uses interface version 2. This application requires version 3. Reinstall FilterLight to restore matching components."
+    }
+  },
+  "core.startup_failed": {
+    "code": "core.startup_failed",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "core.startup_failed",
+      "severity": "Critical",
+      "text": "FilterLight could not start its core library. Detection and actions are unavailable. Restart FilterLight. If the problem persists, reinstall the application."
+    }
+  },
+  "core.faulted": {
+    "code": "core.faulted",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "core.faulted",
+      "severity": "Critical",
+      "text": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight and copy the diagnostic report if the error recurs."
+    }
+  },
+  "core.unresponsive": {
+    "code": "core.unresponsive",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "core.unresponsive",
+      "severity": "Critical",
+      "text": "The FilterLight core stopped responding. Detection and actions are unavailable. Restart FilterLight."
+    }
+  },
+  "host.webview_unavailable": {
+    "code": "host.webview_unavailable",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "host.webview_unavailable",
+      "severity": "Warning",
+      "text": "The embedded FilterLight window could not open because WebView2 is unavailable. Open FilterLight in your browser from the tray menu."
+    }
+  },
+  "host.event_log_unavailable": {
+    "code": "host.event_log_unavailable",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "host.event_log_unavailable",
+      "severity": "Warning",
+      "text": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight or copy its diagnostic report."
+    }
+  },
+  "ui.bind_failed": {
+    "code": "ui.bind_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ui.bind_failed",
+      "severity": "Error",
+      "text": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray or copy the diagnostic report."
+    }
+  },
+  "ui.setup_unavailable": {
+    "code": "ui.setup_unavailable",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "ui.setup_unavailable",
+      "severity": "Critical",
+      "text": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup or copy the diagnostic report."
+    }
+  },
+  "unknown-code": {
+    "code": "future.target_problem",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "synthetic-unknown-detail"
+    },
+    "expected": {
+      "code": "future.target_problem",
+      "severity": "Warning",
+      "text": "Unknown error (future.target_problem)."
+    }
+  },
+  "unknown-severity-remains-visible": {
+    "code": "future.target_problem",
+    "severity": "Unknown",
+    "parameters": {},
+    "expected": {
+      "code": "future.target_problem",
+      "severity": "Unknown",
+      "text": "Unknown error (future.target_problem)."
+    }
+  },
+  "supplied-severity-is-preserved": {
+    "code": "target.unavailable",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "target.unavailable",
+      "severity": "Critical",
+      "text": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check."
+    }
+  },
+  "missing-translation": {
+    "code": "source.fallback_oplock",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "service_unavailable",
+      "remedy": "recheck"
+    },
+    "expected": {
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "text": "Cloud Files is unavailable because the Cloud Files service is unavailable. FilterLight is using oplock, which may miss repeated drops. Recheck detection in FilterLight settings after restoring Cloud Files support."
+    },
+    "translations": {
+      "target.unavailable": "Example override for a different code."
+    }
+  },
+  "malformed-translation": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": 2
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "FilterLight could not start because the core library uses interface version 2. This application requires version 3. Reinstall FilterLight to restore matching components."
+    },
+    "translations": {
+      "core.abi_mismatch": "Application interface {expectedAbiVersion}. Library interface {unknownParameter}."
+    }
+  },
+  "translation-reorders-named-parameters": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": 2
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "Application interface 3. Library interface 2."
+    },
+    "translations": {
+      "core.abi_mismatch": "Application interface {expectedAbiVersion}. Library interface {actualAbiVersion}."
+    }
+  },
+  "forbidden-parameter-name": {
+    "code": "source.fallback_oplock",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "service_unavailable",
+      "remedy": "recheck",
+      "token": "synthetic-secret-marker"
+    },
+    "expected": {
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "text": "FilterLight could not display details for this error (source.fallback_oplock)."
+    }
+  },
+  "disallowed-parameter-value": {
+    "code": "source.fallback_oplock",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "service_unavailable",
+      "remedy": "https://example.invalid/?access_token=synthetic-secret-marker"
+    },
+    "expected": {
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "text": "FilterLight could not display details for this error (source.fallback_oplock)."
+    }
+  },
+  "missing-required-parameter": {
+    "code": "source.fallback_oplock",
+    "severity": "Warning",
+    "parameters": {
+      "reason": "service_unavailable"
+    },
+    "expected": {
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "text": "FilterLight could not display details for this error (source.fallback_oplock)."
+    }
+  },
+  "wrong-parameter-type": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": "2"
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "FilterLight could not display details for this error (core.abi_mismatch)."
+    }
+  },
+  "fractional-abi-version": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": 2.5
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "FilterLight could not display details for this error (core.abi_mismatch)."
+    }
+  },
+  "out-of-range-abi-version": {
+    "code": "core.abi_mismatch",
+    "severity": "Critical",
+    "parameters": {
+      "expectedAbiVersion": 3,
+      "actualAbiVersion": 4294967296
+    },
+    "expected": {
+      "code": "core.abi_mismatch",
+      "severity": "Critical",
+      "text": "FilterLight could not display details for this error (core.abi_mismatch)."
+    }
+  },
+  "unsafe-code-omitted": {
+    "code": "https://example.invalid/?access_token=synthetic-secret-marker",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "unknown.error",
+      "severity": "Error",
+      "text": "Unknown error (unknown.error)."
+    }
+  }
+}
