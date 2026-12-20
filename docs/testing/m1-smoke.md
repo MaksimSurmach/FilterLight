@@ -113,6 +113,32 @@ failed runs, unchanged input and intact audio. These results cover 56 clean
 shutdowns. They do not prove the cause of the earlier variation or replace
 the longer release soak.
 
+## Merged desktop host and fixed worker demand
+
+The integrated desktop build passed delivery, but a further Cloud Files run
+exceeded the restart allowance (371 to 377). The managed pool shrank from
+five to four workers just before the baseline and returned to five later.
+An eight-worker rendezvous alone did not constrain the pool. At `cab09de`
+the changes were +6 and +5 for Cloud Files and +4 and +7 for Oplock. An
+isolated 32-cycle Cloud Files diagnostic showed steady file and process
+handle counts after warm-up while thread and event handles changed. These
+results prevent drawing a long-term resource conclusion from short runs.
+
+At `82e2973` the disposable smoke host fixes both managed worker bounds
+at six and rendezvous takes place before every measurement. The app, reader
+processes and I/O completion settings retain their defaults. Failure to set
+the bounds or meet the five-second rendezvous deadline fails the test.
+No handle is subtracted. The eighth sample is still the baseline and the
+fourteenth must be within +3. All four consecutive runs on 2026-12-20 passed
+delivery, cleanup, file integrity and this restart check.
+
+| Detector | Single request latency | Warm-up handles | Measured handles | C03 |
+| --- | ---: | --- | --- | --- |
+| Cloud Files 1 | 770 ms | 373, 376, 379, 380, 380, 383, 385, 385 | 385, 385, 385, 387, 387, 387 | Pass (+2) |
+| Oplock 1 | 763 ms | 364, 367, 369, 370, 372, 374, 375, 376 | 376, 376, 377, 376, 376, 376 | Pass (+0) |
+| Cloud Files 2 | 770 ms | 371, 373, 375, 380, 380, 380, 382, 382 | 382, 382, 382, 384, 384, 384 | Pass (+2) |
+| Oplock 2 | 781 ms | 369, 371, 373, 374, 377, 377, 377, 379 | 379, 379, 380, 380, 380, 382 | Pass (+3) |
+
 ## Evidence limits
 
 The controlled scenario covers one installed-game fixture alias, its local
