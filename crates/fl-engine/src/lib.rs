@@ -5,6 +5,7 @@ pub mod core_loop;
 pub mod intents;
 pub mod metrics;
 pub mod notifications;
+pub mod pipeline;
 pub mod problems;
 pub mod projection;
 pub mod runs;

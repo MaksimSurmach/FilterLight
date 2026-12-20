@@ -1,4 +1,34 @@
 {
+  "pipeline.invalid": {
+    "code": "pipeline.invalid",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "pipeline.invalid",
+      "severity": "Error",
+      "text": "FilterLight disabled this pipeline because its saved configuration is invalid. Review the pipeline settings and save the corrected configuration."
+    }
+  },
+  "pipeline.window_limit": {
+    "code": "pipeline.window_limit",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "pipeline.window_limit",
+      "severity": "Warning",
+      "text": "FilterLight skipped this event because too many pipeline groups are active. Review the coalescing and throttle settings."
+    }
+  },
+  "pipeline.stage_fault": {
+    "code": "pipeline.stage_fault",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "pipeline.stage_fault",
+      "severity": "Error",
+      "text": "FilterLight could not process a stage in this pipeline. This run ended. Review the pipeline settings and rerun the action."
+    }
+  },
   "source.oplock.rearm_delayed": {
     "code": "source.oplock.rearm_delayed",
     "severity": "Warning",

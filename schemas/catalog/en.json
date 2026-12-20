@@ -6,6 +6,21 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "pipeline.invalid": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight disabled this pipeline because its saved configuration is invalid. Review the pipeline settings and save the corrected configuration.",
+      "parameters": {}
+    },
+    "pipeline.window_limit": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight skipped this event because too many pipeline groups are active. Review the coalescing and throttle settings.",
+      "parameters": {}
+    },
+    "pipeline.stage_fault": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not process a stage in this pipeline. This run ended. Review the pipeline settings and rerun the action.",
+      "parameters": {}
+    },
     "source.oplock.rearm_delayed": {
       "defaultSeverity": "Warning",
       "template": "FilterLight could not resume watching a sound file. Repeated events may be missed. Recheck detection after the file closes.",
