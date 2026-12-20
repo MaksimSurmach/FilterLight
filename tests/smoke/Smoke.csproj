@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Reuse the host's internal test boundary. No production trust switches. -->
+    <AssemblyName>FilterLight.Tests</AssemblyName>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../host/FilterLight.Host/FilterLight.Host.csproj" />
+  </ItemGroup>
+</Project>

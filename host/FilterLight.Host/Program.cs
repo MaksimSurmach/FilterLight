@@ -9,6 +9,7 @@ using FilterLight.Host.Messages;
 using FilterLight.Host.SystemEvents;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
+using FilterLight.Platform.Detectors.CloudFiles;
 using FilterLight.Platform.Probes;
 using FilterLight.Platform.Processes;
 using FilterLight.Platform.Storage;
@@ -20,6 +21,8 @@ internal static class Program
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
+        if (args is [SyncRootQuery.Argument]) return await SyncRootQuery.RunHelperAsync().ConfigureAwait(false);
+        if (args is [CloudProviderProcess.Argument]) return await CloudProviderProcess.RunHelperAsync().ConfigureAwait(false);
         if (args is ["--probe", var path]) return Probe.Reader.Open(path);
         if (args is not ([] or ["--headless"] or ["--headless", "--profile", _])) return 2;
 

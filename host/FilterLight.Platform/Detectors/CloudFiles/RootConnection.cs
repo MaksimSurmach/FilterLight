@@ -9,18 +9,22 @@ namespace FilterLight.Platform.Detectors.CloudFiles;
 internal sealed unsafe class RootConnection : IDisposable
 {
     private readonly Open callback;
-    private readonly Action<long, uint?, string?, string> receive;
+    private readonly uint hostPid;
+    private readonly Action<CloudNotification> receive;
     private readonly Action failure;
     private readonly Entry[] entries;
+    private readonly (string Drive, string Device)[] imagePaths;
     private readonly long connection;
     private GCHandle lifetime;
     private readonly object gate = new();
     private int inFlight;
 
-    internal RootConnection(CloudRoot root, Action<long, uint?, string?, string> receive, Action failure)
+    internal RootConnection(CloudRoot root, uint hostPid, Action<CloudNotification> receive, Action failure)
     {
+        this.hostPid = hostPid;
         this.receive = receive;
         this.failure = failure;
+        imagePaths = CloudImagePaths.ReadMappings();
         callback = OnOpen;
         entries = GC.AllocateArray<Entry>(2, pinned: true);
         entries[0] = new Entry { Kind = 5, Callback = Marshal.GetFunctionPointerForDelegate(callback) };
@@ -49,10 +53,10 @@ internal sealed unsafe class RootConnection : IDisposable
             if (process != null && process->Size >= sizeof(ProcessInfo))
             {
                 pid = process->Pid;
-                if (pid == Environment.ProcessId) return;
-                if (process->Image != null) image = new string(process->Image);
+                if (pid == Environment.ProcessId || pid == hostPid) return;
+                if (process->Image != null) image = CloudImagePaths.Project(new string(process->Image), imagePaths);
             }
-            receive(info->FileId, pid, image, new string(info->Path));
+            receive(new(info->FileId, pid, image, new string(info->Path), DateTimeOffset.UtcNow));
         }
         catch (Exception) { failure(); }
         finally

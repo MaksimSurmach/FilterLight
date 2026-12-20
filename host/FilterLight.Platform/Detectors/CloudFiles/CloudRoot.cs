@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using FilterLight.Platform.Audio;
 using static FilterLight.Platform.Detectors.CloudFiles.NativeCloud;
 
 namespace FilterLight.Platform.Detectors.CloudFiles;
@@ -25,23 +26,30 @@ public sealed class CloudRoot
         if (game is not ("poe1" or "poe2")) throw new ArgumentOutOfRangeException(nameof(game));
         if (!Path.IsPathFullyQualified(sounds)) throw new ArgumentException("Expected absolute sounds directory.", nameof(sounds));
         var root = Path.Combine(sounds, game, "cloudfiles");
+        LocalFiles.Validate(root);
         var marker = Path.Combine(root, ".filterlight-owner");
         var fresh = !Directory.Exists(root);
-        EnsureLocal(root);
         if (fresh)
         {
             var parent = Directory.CreateDirectory(Path.Combine(sounds, game));
             EnsureLocal(parent.FullName);
-            if (WindowsCloudApi.Query(parent.FullName, []) != RootState.Missing) throw new IOException("Nested sync roots are unsupported.");
+            if (SyncRootQuery.QueryDirectory(parent.FullName) != RootState.Missing) throw new IOException("Nested sync roots are unsupported.");
             Directory.CreateDirectory(root);
             EnsureLocal(root);
             using var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             stream.Write(Guid.NewGuid().ToByteArray());
             stream.Flush(true);
         }
-        if (!File.Exists(marker) || (File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0 || new FileInfo(marker).Length != 16)
-            throw new IOException("Missing sound directory ownership.");
-        return new CloudRoot(root, game, new Guid(File.ReadAllBytes(marker)));
+        return OpenExisting(root);
+    }
+
+    internal static CloudRoot OpenExisting(string root)
+    {
+        LocalFiles.Validate(root);
+        var game = Path.GetFileName(Path.GetDirectoryName(root));
+        if (game is not ("poe1" or "poe2") || Path.GetFileName(root) != "cloudfiles")
+            throw new IOException("Expected a FilterLight Cloud Files directory.");
+        return new CloudRoot(root, game, ReadOwner(root));
     }
 
     /// <summary>Registers the owned root if needed and verifies one hydrated placeholder.</summary>
@@ -63,10 +71,21 @@ public sealed class CloudRoot
     internal void Verify()
     {
         EnsureLocal(DirectoryPath);
-        var marker = Path.Combine(DirectoryPath, ".filterlight-owner");
-        if ((File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0 || new FileInfo(marker).Length != 16 ||
-            new Guid(File.ReadAllBytes(marker)) != owner)
+        if (ReadOwner(DirectoryPath) != owner)
             throw new IOException("Sound directory ownership changed.");
+    }
+
+    private static Guid ReadOwner(string directory)
+    {
+        var marker = Path.Combine(directory, ".filterlight-owner");
+        if (!File.Exists(marker) || (File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Invalid sound directory ownership marker.");
+        using var file = LocalFiles.Read(marker);
+        Span<byte> identity = stackalloc byte[16];
+        if (file.Length != identity.Length) throw new IOException("Invalid sound directory ownership marker.");
+        file.ReadExactly(identity);
+        if (file.ReadByte() != -1) throw new IOException("Invalid sound directory ownership marker.");
+        return new Guid(identity);
     }
 }
 
@@ -78,8 +97,10 @@ internal interface ICloudApi
     RootState Inspect(CloudRoot root);
     void Register(CloudRoot root);
     long Prepare(CloudRoot root, CloudSound sound);
-    IDisposable Connect(CloudRoot root, Action<long, uint?, string?, string> receive, Action failure);
+    IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure);
 }
+
+internal readonly record struct CloudNotification(long FileId, uint? ProcessId, string? ImagePath, string Path, DateTimeOffset ObservedAt);
 
 internal sealed unsafe class WindowsCloudApi : ICloudApi
 {
@@ -87,21 +108,10 @@ internal sealed unsafe class WindowsCloudApi : ICloudApi
     {
         if (hr < 0) throw new IOException("Cloud Files operation failed.", hr);
     }
-    internal static RootState Query(string path, ReadOnlySpan<byte> expected)
-    {
-        RootInfo info = default;
-        var hr = CfGetSyncRootInfoByPath(path, 1, &info, (uint)sizeof(RootInfo), out var returned);
-        if (hr is unchecked((int)0x80070186) or unchecked((int)0x80070195) or unchecked((int)0x80070178)) return RootState.Missing;
-        Check(hr);
-        if (expected.IsEmpty || info.Length != expected.Length || returned < 1056 + info.Length) return RootState.Foreign;
-        return new ReadOnlySpan<byte>(info.Identity, expected.Length).SequenceEqual(expected) ? RootState.Owned : RootState.Foreign;
-    }
-
     public RootState Inspect(CloudRoot root)
     {
         root.Verify();
-        if (Query(Path.GetDirectoryName(root.DirectoryPath)!, []) != RootState.Missing) return RootState.Foreign;
-        return Query(root.DirectoryPath, root.Identity);
+        return SyncRootQuery.InspectOwnedRoot(root.DirectoryPath, root.Identity);
     }
     public void Register(CloudRoot root)
     {
@@ -150,6 +160,6 @@ internal sealed unsafe class WindowsCloudApi : ICloudApi
         return info.FileId;
     }
 
-    public IDisposable Connect(CloudRoot root, Action<long, uint?, string?, string> receive, Action failure) =>
-        new RootConnection(root, receive, failure);
+    public IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure) =>
+        CloudProviderProcess.Connect(root, receive, failure);
 }

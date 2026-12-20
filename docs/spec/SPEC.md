@@ -282,9 +282,9 @@
 | E2 | Есть `cldapi.dll` | `LoadLibraryEx` | Режим oplock |
 | E3 | Служба CldFlt есть и запущена | `ServiceController`; тип запуска в `HKLM\…\Services\CldFlt\Start` (4 = отключена) | M3: предложить включить (админ, разово) |
 | E4 | Папка звуков на NTFS | `GetVolumeInformation` | M4: выбрать другую папку |
-| E5 | Папка не внутри чужого sync root (OneDrive) | `CfGetSyncRootInfoByPath` по цепочке родителей | M5: папка вне OneDrive **[проверить]** |
+| E5 | Папка не внутри чужого sync root (OneDrive) | `CfGetSyncRootInfoByPath` по цепочке родителей в краткоживущем процессе FilterLight без повышения прав | M5: папка вне OneDrive **[проверить]** |
 | E6 | Права: чтение и запись в папку звуков и в `My Games` | Создать, прочитать и удалить тестовый файл | Сообщение с путём, выбрать другую папку |
-| E7 | Регистрация и подключение sync root | Код `CfRegisterSyncRoot` / `CfConnectSyncRoot` | M6 с HRESULT → режим oplock |
+| E7 | Регистрация и подключение sync root | Код `CfRegisterSyncRoot` / `CfConnectSyncRoot`; соединением владеет отдельный процесс FilterLight без повышения прав | M6 с HRESULT → режим oplock |
 | E8 | Сгенерированный фильтр актуален | Хэш исходного фильтра | Предложить перегенерировать |
 | E9 | Звуковые файлы на месте | Атрибуты, `CfGetPlaceholderInfo` | Восстановить молча, записать в лог |
 
