@@ -6,6 +6,16 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "target.cancel_timeout": {
+      "defaultSeverity": "Error",
+      "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",
+      "parameters": {}
+    },
+    "target.restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not restore the target's previous state after an effect. Check the device and restore its state manually if needed.",
+      "parameters": {}
+    },
     "host.protocol_errors": {
       "defaultSeverity": "Error",
       "template": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight and copy the diagnostic report if the error recurs.",

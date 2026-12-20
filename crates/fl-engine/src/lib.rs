@@ -1,8 +1,11 @@
+pub mod arbiter;
 #[path = "loop/mod.rs"]
 pub mod core_loop;
+pub mod intents;
 pub mod metrics;
 pub mod notifications;
 pub mod problems;
 pub mod projection;
+pub mod runs;
 pub mod state;
 pub mod timers;

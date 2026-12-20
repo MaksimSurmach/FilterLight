@@ -1,4 +1,24 @@
 {
+  "target.cancel_timeout": {
+    "code": "target.cancel_timeout",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "target.cancel_timeout",
+      "severity": "Error",
+      "text": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable."
+    }
+  },
+  "target.restore_failed": {
+    "code": "target.restore_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "target.restore_failed",
+      "severity": "Error",
+      "text": "FilterLight could not restore the target's previous state after an effect. Check the device and restore its state manually if needed."
+    }
+  },
   "host.protocol_errors": {
     "code": "host.protocol_errors",
     "severity": "Error",
