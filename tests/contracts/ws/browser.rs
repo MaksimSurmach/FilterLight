@@ -68,6 +68,8 @@ async fn browser_replays_consumed_launch_fragment() {
         .await
         .expect("controlled browser did not authenticate and read the reply");
 
+    active_browser.kill().await.unwrap();
+
     let replay_profile = tempfile::tempdir().unwrap();
     let replay = timeout(
         deadline,
@@ -83,7 +85,6 @@ async fn browser_replays_consumed_launch_fragment() {
             && String::from_utf8_lossy(&replay.stdout).contains(">Launch rejected<"),
         "controlled replay did not reject the launch"
     );
-    active_browser.kill().await.unwrap();
     server.stop().await.unwrap();
 }
 
