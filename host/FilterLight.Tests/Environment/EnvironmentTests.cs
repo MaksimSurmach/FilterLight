@@ -45,7 +45,7 @@ public sealed class EnvironmentTests(ITestOutputHelper log)
         var token = TestContext.Current.CancellationToken;
         try
         {
-            IEnvironmentProbe probe = new EnvironmentProbe();
+            var probe = new EnvironmentProbe();
             var facts = await probe.InspectAsync(new(folder.FullName, folder.FullName), token);
             log.WriteLine(facts.ToString());
             Assert.True(facts.SoundAccess && facts.GameAccess);
