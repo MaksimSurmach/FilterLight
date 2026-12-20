@@ -18,7 +18,10 @@ public sealed class OplockWatch : IAsyncDisposable
     private readonly string fileId;
     private readonly ulong generation;
     private readonly TimeProvider time;
-    private readonly Func<CancellationToken, bool> retry;
+    private readonly Func<CancellationToken, int, bool> retry;
+    private bool backingOff;
+    private int delayed;
+    private long recoveries;
     private readonly Task worker;
     private readonly ITimer watchdog;
     private readonly object gate = new();
@@ -51,14 +54,16 @@ public sealed class OplockWatch : IAsyncDisposable
 
     public bool Armed => Volatile.Read(ref ready) != 0;
     public long RearmFailures => Interlocked.Read(ref gaps);
+    public bool RearmDelayed => Volatile.Read(ref delayed) != 0;
+    public long RearmRecoveries => Interlocked.Read(ref recoveries);
     public Task Completion => worker;
 
     public OplockWatch(string ownedRoot, string soundName, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report)
         : this(token => new WindowsOplock(ownedRoot, soundName, token), fileId, generation, sink, report, TimeProvider.System) { }
 
-    internal OplockWatch(Func<CancellationToken, IPendingOplock> create, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report, TimeProvider time, Func<CancellationToken, bool>? retry = null)
+    internal OplockWatch(Func<CancellationToken, IPendingOplock> create, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report, TimeProvider time, Func<CancellationToken, int, bool>? retry = null)
     {
-        this.retry = retry ?? (token => token.WaitHandle.WaitOne(20));
+        this.retry = retry ?? ((token, count) => token.WaitHandle.WaitOne(RetryDelay(count, Random.Shared)));
         this.create = create;
         this.fileId = fileId;
         this.generation = generation;
@@ -71,6 +76,19 @@ public sealed class OplockWatch : IAsyncDisposable
     }
 
     private void Run()
+    {
+        try { Watch(); }
+        catch (Exception) { Report(OplockIssue.WorkerStalled); }
+    }
+
+    internal static int RetryDelay(int failures, Random random)
+    {
+        if (failures <= 20) return 20;
+        var delay = Math.Min(1000, 100 << Math.Min(failures - 21, 4));
+        return delay + random.Next(-delay / 5, delay / 5 + 1);
+    }
+
+    private void Watch()
     {
         var token = stop.Token;
         int failures = 0;
@@ -89,8 +107,11 @@ public sealed class OplockWatch : IAsyncDisposable
                 continue;
             }
             Interlocked.Increment(ref gaps);
-            if (++failures >= 21) { Report(OplockIssue.RearmDelayed); return; }
-            if (retry(token)) return;
+            failures = Math.Min(25, failures + 1);
+            if (failures >= 21 && Interlocked.Exchange(ref delayed, 1) == 0) Report(OplockIssue.RearmDelayed);
+            lock (gate) backingOff = true;
+            if (retry(token, failures)) return;
+            lock (gate) { backingOff = false; busySince = time.GetTimestamp(); }
         }
     }
 
@@ -103,6 +124,8 @@ public sealed class OplockWatch : IAsyncDisposable
         {
             active = operation;
             busySince = null;
+            // Publish recovery without calling the sink while a break may need acknowledgement.
+            if (Interlocked.Exchange(ref delayed, 0) != 0) Interlocked.Increment(ref recoveries);
             Volatile.Write(ref ready, 1);
         }
         Completion result;
@@ -128,7 +151,7 @@ public sealed class OplockWatch : IAsyncDisposable
     {
         lock (gate)
         {
-            if (worker.IsCompleted || Volatile.Read(ref disposed) != 0) return;
+            if (worker.IsCompleted || backingOff || Volatile.Read(ref disposed) != 0) return;
             if (active is not null && !active.Signalled && !stop.IsCancellationRequested) return;
             busySince ??= time.GetTimestamp();
             if (time.GetElapsedTime(busySince.Value) < TimeSpan.FromSeconds(1)) return;

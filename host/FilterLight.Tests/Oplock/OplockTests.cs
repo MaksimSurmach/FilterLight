@@ -99,7 +99,7 @@ public sealed class OplockTests
     [Fact]
     public async Task ReportingFailureIsVisibleWithoutThrowingOnTimerThread()
     {
-        await using var watch = new OplockWatch(_ => new Fake { Error = 300 }, "owned", 1, _ => Assert.Fail(), _ => throw new InvalidOperationException(), new Clock(), _ => false);
+        await using var watch = new OplockWatch(_ => new Fake { Error = 300 }, "owned", 1, _ => Assert.Fail(), _ => throw new InvalidOperationException(), new Clock(), (_, count) => count >= 21);
         await watch.Completion.WaitAsync(TestContext.Current.CancellationToken);
         Assert.True(watch.ReportingFailed);
         Assert.Equal("source.oplock.rearm_delayed", OplockWatch.ProblemCode(OplockIssue.RearmDelayed));
@@ -111,11 +111,44 @@ public sealed class OplockTests
         var time = new Clock();
         var issues = new ConcurrentQueue<OplockIssue>();
         await using var watch = new OplockWatch(_ => new Fake { Error = 300 }, "owned", 1, _ => Assert.Fail(), issues.Enqueue, time,
-            _ => { Interlocked.Add(ref time.Now, 20); return false; });
+            (_, count) => { if (count == 21) return true; Interlocked.Add(ref time.Now, 20); return false; });
         await watch.Completion.WaitAsync(TestContext.Current.CancellationToken);
         Assert.Equal(21, watch.RearmFailures);
         Assert.Equal(400, time.Now);
+        Assert.True(watch.RearmDelayed);
         Assert.Equal(OplockIssue.RearmDelayed, Assert.Single(issues));
+    }
+
+    [Fact]
+    public async Task RearmAfterContentionClearsDelayWithPositiveEvidence()
+    {
+        var time = new Clock();
+        var issues = new ConcurrentQueue<OplockIssue>();
+        var op = new Fake();
+        op.Finish.Set();
+        int attempts = 0;
+        var random = new Random(42);
+        await using var watch = new OplockWatch(_ => ++attempts <= 30 ? new Fake { Error = 300 } : op, "owned", 1, _ => Assert.Fail(), issues.Enqueue, time,
+            (_, count) => { var delay = OplockWatch.RetryDelay(count, random); Interlocked.Add(ref time.Now, delay); return false; });
+        await op.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(watch.Armed);
+        Assert.Equal(30, watch.RearmFailures);
+        Assert.Equal(1, watch.RearmRecoveries);
+        Assert.False(watch.RearmDelayed);
+        Assert.Equal(OplockIssue.RearmDelayed, Assert.Single(issues));
+        Assert.InRange(time.Now, 6400, 9400);
+    }
+
+    [Fact]
+    public async Task SinkExceptionStopsWorkerWithExplicitFault()
+    {
+        var op = new Fake { Break = true };
+        op.Finish.Set();
+        var issues = new ConcurrentQueue<OplockIssue>();
+        await using var watch = new OplockWatch(_ => op, "owned", 1, _ => throw new InvalidOperationException(), issues.Enqueue, TimeProvider.System);
+        await watch.Completion.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1, op.Disposals);
+        Assert.Equal(OplockIssue.WorkerStalled, Assert.Single(issues));
     }
 
     [Fact]
