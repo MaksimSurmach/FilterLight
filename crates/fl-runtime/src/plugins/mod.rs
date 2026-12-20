@@ -94,6 +94,10 @@ pub enum RuntimeEvent {
         id: OperationId,
         result: Result<(), PluginFault>,
     },
+    ProbeInterrupted {
+        target: TargetHandle,
+        id: OperationId,
+    },
     Completion {
         resource: ResourceKey,
         completion: ExecutionCompletion,
@@ -274,7 +278,7 @@ impl<D: Send + 'static, C: Send + 'static> PluginRuntime<D, C> {
         let mut events = match command {
             WorkerCommand::Setup(request) => self.configure(request)?,
             WorkerCommand::Probe { target, id } => {
-                self.probe(target, id)?;
+                self.probe(target, id, None)?;
                 Vec::new()
             }
             WorkerCommand::Teardown(target) => self.remove_target(&target).into_iter().collect(),

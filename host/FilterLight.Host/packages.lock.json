@@ -1,6 +1,35 @@
 {
   "version": 2,
   "dependencies": {
-    "net10.0-windows7.0": {}
+    "net10.0-windows7.0": {
+      "NAudio.Core": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "O3zk7vTHEqe1escA5HSZKf8AxLVnlJd53MHrfYVsq6ejnveksW7Yg4PJzb4T1tfiNBabAY75Xng1Bfa+XOXdMQ==",
+        "dependencies": {
+          "System.Numerics.Tensors": "9.0.0"
+        }
+      },
+      "System.Numerics.Tensors": {
+        "type": "Transitive",
+        "resolved": "9.0.0",
+        "contentHash": "hyJB4UlpAi19Xr9AXzu2NuagKC4lPfHObNMEAA0HmqFz2rX7wKgzeYzO/jM/eBHDhnUGFFEjk5cOoJaxqg5J4A=="
+      },
+      "filterlight.platform": {
+        "type": "Project",
+        "dependencies": {
+          "NAudio.Wasapi": "[3.4.0, )"
+        }
+      },
+      "NAudio.Wasapi": {
+        "type": "CentralTransitive",
+        "requested": "[3.4.0, )",
+        "resolved": "3.4.0",
+        "contentHash": "h7i7uyPSCQoYpI8rjmIeNRqmYNBVyhMERIXmkxvqbI8Sla82vIq6OsDmgZw8Zj3si1iutgIzyk/gCr+Pj9aM2A==",
+        "dependencies": {
+          "NAudio.Core": "3.4.0"
+        }
+      }
+    }
   }
 }

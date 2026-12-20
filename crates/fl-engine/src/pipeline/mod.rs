@@ -390,6 +390,34 @@ impl PipelineRuntime {
         Ok(outputs)
     }
 
+    /// Discard windows that elapsed while suspended without replaying them.
+    pub fn discard_expired_after_sleep(&mut self, now: MonoTime) -> Vec<RunOutput> {
+        let mut outputs = Vec::new();
+        while let Some((deadline, key)) = self.deadlines.first() {
+            if *deadline > now {
+                break;
+            }
+            let key = key.clone();
+            match self.remove_slot(&key) {
+                Some(Slot {
+                    activity: Activity::Trailing(run),
+                    ..
+                }) => {
+                    outputs.push(run.record(RunState::Dropped(DropReason::TooOld)));
+                }
+                Some(_) => {}
+                None => {
+                    self.deadlines.pop_first();
+                    outputs.push(RunOutput::Problem {
+                        pipeline: key.pipeline,
+                        problem: PipelineProblem::StageFault,
+                    });
+                }
+            }
+        }
+        outputs
+    }
+
     pub fn cancel_session(&mut self, session: SessionId) -> Vec<RunOutput> {
         let keys: Vec<_> = self
             .slots

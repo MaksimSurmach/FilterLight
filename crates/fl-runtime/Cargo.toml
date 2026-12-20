@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+fastrand = { version = "2.5.0", default-features = false }
 fl-domain = { version = "0.1.0", path = "../fl-domain" }
 fl-engine = { version = "0.1.0", path = "../fl-engine" }
 tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync", "time"] }

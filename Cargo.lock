@@ -313,6 +313,7 @@ version = "0.1.0"
 name = "fl-runtime"
 version = "0.1.0"
 dependencies = [
+ "fastrand",
  "fl-domain",
  "fl-engine",
  "fl-testkit",
