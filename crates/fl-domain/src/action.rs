@@ -217,6 +217,9 @@ pub type ProbeResult = Result<(), PluginFault>;
 
 /// Futures run off the core loop. A handle identifies one worker-owned connection.
 /// Submit and await setup before execution. Teardown runs once after pending work stops.
+/// Setup and read-only probe futures can be dropped at their deadlines. Teardown
+/// must release any connection from partial setup. Work must stay owned by the
+/// returned future and worker connection; do not detach device operations.
 pub trait ActionPlugin: Send + Sync {
     fn manifest(&self) -> PluginManifest;
     fn validate(&self, ctx: ValidateContext) -> PluginFuture<Validation>;
@@ -229,6 +232,13 @@ pub trait ActionPlugin: Send + Sync {
     ) -> PluginFuture<Result<CapabilitySnapshot, PluginFault>> {
         Box::pin(async { Err(PluginFault::UNSUPPORTED) })
     }
+    /// Capture pre-effect state in the worker connection, keyed by target and resource.
+    /// On failure, discard any partial snapshot. A plugin that advertises restoration
+    /// must implement both capture and restore. Teardown discards unused snapshots.
+    fn capture_state(&self, _request: RestoreRequest) -> PluginFuture<ProbeResult> {
+        Box::pin(async { Err(PluginFault::UNSUPPORTED) })
+    }
+
     fn restore(&self, _request: RestoreRequest) -> PluginFuture<Result<(), PluginFault>> {
         Box::pin(async { Err(PluginFault::UNSUPPORTED) })
     }

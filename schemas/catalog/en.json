@@ -6,6 +6,16 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "plugin.panicked": {
+      "defaultSeverity": "Error",
+      "template": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "parameters": {}
+    },
+    "target.timeout": {
+      "defaultSeverity": "Error",
+      "template": "This target repeatedly took too long to respond. Some actions may have been missed. Check the target connection, then run a health check.",
+      "parameters": {}
+    },
     "target.cancel_timeout": {
       "defaultSeverity": "Error",
       "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",

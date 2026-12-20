@@ -10,7 +10,10 @@ fl-domain = { version = "0.1.0", path = "../fl-domain" }
 fl-engine = { version = "0.1.0", path = "../fl-engine" }
 tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync", "time"] }
 
+tokio-util = { version = "0.7.20", default-features = false }
+
 [dev-dependencies]
+tokio = { version = "1.54.2", default-features = false, features = ["test-util"] }
 fl-testkit = { version = "0.1.0", path = "../fl-testkit" }
 
 [[test]]
