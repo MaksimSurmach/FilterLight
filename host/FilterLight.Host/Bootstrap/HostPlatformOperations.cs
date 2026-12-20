@@ -23,17 +23,29 @@ internal sealed partial class HostApplication
         Volatile.Write(ref processFacts, makeProcessFacts(candidates));
     }
 
-    private async Task InstallActivityAsync(string key, GameSettings? game, SourceStart source, ulong sourceGeneration,
+    private async Task<string?> InstallActivityAsync(string key, GameSettings? game, SourceStart source, ulong sourceGeneration,
         bool activate, CancellationToken ct)
     {
         try
         {
-            await ReportSourceAsync(key, game, source, sourceGeneration, ct).ConfigureAwait(false);
-            if (source.Fault is { } code) ObservationRelay.Report(rpc, key, sourceGeneration, source.Detector, code);
+            try { await ReportSourceAsync(key, game, source, sourceGeneration, ct).ConfigureAwait(false); }
+            catch (BootstrapException ex) when (source.Running is { } stale && ex.Code == "rpc.stale_generation")
+            {
+                // Both startup and rearm can encounter a published generation
+                // whose event bindings are older than the committed config.
+                source = new SourceStart("unavailable", [], Fault: "filter.source_changed");
+                await stale.DisposeAsync().ConfigureAwait(false);
+                sourceGeneration = NextGeneration();
+                await ReportSourceAsync(key, game, source, sourceGeneration, ct).ConfigureAwait(false);
+            }
+            if (source.Fault is { } code)
+                ObservationRelay.Report(rpc, key, sourceGeneration, source.Detector,
+                    code.StartsWith("rpc.", StringComparison.Ordinal) ? "host.capability_missing" : code);
             var context = game is null ? null : GameContextWatch.Create(game, sourceGeneration, rpc, NextGeneration);
             var activity = new HostGameActivity(source, context);
             activities[key] = activity;
             if (activate) activity.Start(foreground.Token);
+            return source.Fault;
         }
         catch
         {
@@ -223,21 +235,8 @@ internal sealed partial class HostApplication
         if (failure is not null && publish && previous)
             source = await StartReplacementAsync(adapter, game, sourceGeneration, settingsRevision, publish: false, ct).ConfigureAwait(false);
 
-        try
-        {
-            // The core can reject an older published generation when its file
-            // IDs no longer match the committed event bindings.
-            var reported = source.Fault?.StartsWith("rpc.", StringComparison.Ordinal) == true
-                ? source with { Fault = "host.capability_missing" }
-                : source;
-            await InstallActivityAsync(key, game, reported, sourceGeneration, activate: true, ct).ConfigureAwait(false);
-        }
-        catch (BootstrapException ex) when (source.Running is not null && ex.Code == "rpc.invalid_params")
-        {
-            source = new SourceStart("unavailable", [], Fault: "host.capability_missing");
-            await InstallActivityAsync(key, game, source, NextGeneration(), activate: true, ct).ConfigureAwait(false);
-        }
-        return failure ?? source.Fault;
+        var installedFault = await InstallActivityAsync(key, game, source, sourceGeneration, activate: true, ct).ConfigureAwait(false);
+        return failure ?? installedFault;
     }
 
     private async Task<SourceStart> StartReplacementAsync(IPlatformGameAssets adapter, GameSettings game,
