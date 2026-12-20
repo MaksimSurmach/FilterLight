@@ -13,8 +13,17 @@
   <ItemGroup>
     <ProjectReference Include="../FilterLight.Contracts/FilterLight.Contracts.csproj" />
     <ProjectReference Include="../FilterLight.Host/FilterLight.Host.csproj" />
+    <ProjectReference Include="../FilterLight.Interop/FilterLight.Interop.csproj" />
     <Compile Include="../../tests/contracts/messages/MessageCatalogTests.cs" Link="Messages/MessageCatalogTests.cs" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Tests.Messages.en.json" />
     <EmbeddedResource Include="../../tests/contracts/messages/golden.json" LogicalName="FilterLight.Tests.Messages.golden.json" />
   </ItemGroup>
+  <Target Name="CopyCoreForInteropTests" AfterTargets="Build">
+    <PropertyGroup>
+      <CoreTargetDir Condition="'$(CARGO_TARGET_DIR)' == ''">$(MSBuildProjectDirectory)/../../target</CoreTargetDir>
+      <CoreTargetDir Condition="'$(CARGO_TARGET_DIR)' != ''">$(CARGO_TARGET_DIR)</CoreTargetDir>
+    </PropertyGroup>
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)/../.." Command="cargo build --locked -p fl-ffi --target x86_64-pc-windows-msvc" />
+    <Copy SourceFiles="$(CoreTargetDir)/x86_64-pc-windows-msvc/debug/filterlight_core.dll" DestinationFolder="$(OutDir)" />
+  </Target>
 </Project>

@@ -1,4 +1,14 @@
 {
+  "host.protocol_errors": {
+    "code": "host.protocol_errors",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "host.protocol_errors",
+      "severity": "Error",
+      "text": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight and copy the diagnostic report if the error recurs."
+    }
+  },
   "core.ingress_overflow": {
     "code": "core.ingress_overflow",
     "severity": "Warning",

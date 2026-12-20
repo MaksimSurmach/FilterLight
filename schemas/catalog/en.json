@@ -6,6 +6,11 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "host.protocol_errors": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "parameters": {}
+    },
     "core.ingress_overflow": {
       "defaultSeverity": "Warning",
       "template": "FilterLight dropped older events because the event queue filled up. New events are still being processed. Check source activity if this continues.",

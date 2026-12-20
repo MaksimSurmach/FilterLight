@@ -157,6 +157,14 @@ dependencies = [
 [[package]]
 name = "fl-ffi"
 version = "0.1.0"
+dependencies = [
+ "fl-contracts",
+ "fl-domain",
+ "fl-engine",
+ "fl-runtime",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "fl-plugin-home-assistant"

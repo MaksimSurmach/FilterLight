@@ -136,6 +136,12 @@
       "filterlight.host": {
         "type": "Project"
       },
+      "filterlight.interop": {
+        "type": "Project",
+        "dependencies": {
+          "FilterLight.Contracts": "[1.0.0, )"
+        }
+      },
       "Corvus.Text.Json": {
         "type": "CentralTransitive",
         "requested": "[5.8.15, )",
