@@ -434,7 +434,7 @@ fn sessions_watcher_failure_and_persistent_lookup_failure_recover() {
 #[test]
 fn sessions_normalization_preserves_confirmed_installation_identity() {
     assert!(matches!(
-        ConfirmedExecutables::new([(Game::Poe1, POE1), (Game::Poe2, "c:/Games/PoE/Game.exe")]),
+        ConfirmedExecutables::new([(Game::Poe1, POE1), (Game::Poe2, "c:/GAMES/poe/game.EXE")]),
         Err(ConfirmedPathError::AmbiguousPath)
     ));
     for invalid in [
@@ -451,13 +451,13 @@ fn sessions_normalization_preserves_confirmed_installation_identity() {
     let mut sessions = Sessions::<i32>::new(
         ConfirmedExecutables::new([(Game::Poe1, r"\\?\UNC\server\games\Game.exe")]).unwrap(),
     );
+    assert_eq!(
+        sessions.observed_start(facts(1, 1, r"\\SERVER\games\game.exe"), wall(1)),
+        [SessionEffect::Started(session(1, 1))]
+    );
     assert!(
         sessions
-            .observed_start(facts(1, 1, r"\\server\games\game.exe"), wall(1))
+            .observed_start(facts(1, 1, r"\\server\games\Game.exe"), wall(1))
             .is_empty()
-    );
-    assert_eq!(
-        sessions.observed_start(facts(1, 1, r"\\server\games\Game.exe"), wall(1)),
-        [SessionEffect::Started(session(1, 1))]
     );
 }

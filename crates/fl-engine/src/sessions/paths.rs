@@ -37,8 +37,8 @@ impl ConfirmedExecutables {
     }
 }
 
-/// Normalize Win32 spelling without opening files. Preserve component case
-/// because Windows can enable case sensitivity on individual directories.
+/// Compare Windows image paths without opening executables. Use invariant
+/// single-character casing so expansion never aliases e.g. ß with SS.
 pub(super) fn normalize(path: &str) -> Option<String> {
     let path = path.replace('/', "\\");
     let absolute = match path.strip_prefix("\\\\?\\") {
@@ -75,11 +75,16 @@ pub(super) fn normalize(path: &str) -> Option<String> {
         return None;
     }
 
-    if absolute.starts_with("\\\\") {
-        Some(absolute)
-    } else {
-        let mut normalized = absolute;
-        normalized[..1].make_ascii_uppercase();
-        Some(normalized)
-    }
+    Some(
+        absolute
+            .chars()
+            .map(|c| {
+                let mut upper = c.to_uppercase();
+                match (upper.next(), upper.next()) {
+                    (Some(single), None) => single,
+                    _ => c,
+                }
+            })
+            .collect(),
+    )
 }
