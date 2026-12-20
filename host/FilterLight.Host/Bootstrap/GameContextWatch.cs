@@ -69,8 +69,14 @@ internal sealed class GameContextWatch(
             catch (Exception ex) when (PathFailure(ex))
             {
                 // Empty approved settings leave the core's filter selection unknown.
-                _ = rpc.Push(new { kind = "iniObservation", game = settings.Key, sourceGeneration = generation,
-                    observedAt = HostRpc.Utc(DateTimeOffset.UtcNow), settings = new Dictionary<string, string>() });
+                _ = rpc.Push(new
+                {
+                    kind = "iniObservation",
+                    game = settings.Key,
+                    sourceGeneration = generation,
+                    observedAt = HostRpc.Utc(DateTimeOffset.UtcNow),
+                    settings = new Dictionary<string, string>()
+                });
             }
         }
         return new GameContextWatch(settings.Key, generation, context.LogPoll, rpc, log, ini, iniPath, TimeProvider.System);
