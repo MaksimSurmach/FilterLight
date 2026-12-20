@@ -1,0 +1,8 @@
+{
+  "broker": "broker.example.invalid",
+  "port": 8883,
+  "tls": true,
+  "clientId": "filterlightFixture",
+  "username": "fixture-user",
+  "keepaliveSec": 30
+}

@@ -79,6 +79,46 @@
       "text": "Windows has not finished stopping a sound file watcher. Detection is paused for that file. Wait for shutdown to finish before restarting FilterLight."
     }
   },
+  "mqtt.invalid_config": {
+    "code": "mqtt.invalid_config",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "mqtt.invalid_config",
+      "severity": "Error",
+      "text": "FilterLight could not use this MQTT target or publication. Check the broker, TLS settings, topic, and publication parameters."
+    }
+  },
+  "mqtt.auth_failed": {
+    "code": "mqtt.auth_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "mqtt.auth_failed",
+      "severity": "Error",
+      "text": "The MQTT broker rejected authentication or its credential is unavailable. Check the user name and re-enter the password in the target settings."
+    }
+  },
+  "mqtt.disconnected": {
+    "code": "mqtt.disconnected",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "mqtt.disconnected",
+      "severity": "Error",
+      "text": "FilterLight could not communicate with this MQTT broker. Actions for this target are unavailable. Check the broker address, network connection, and TLS settings."
+    }
+  },
+  "mqtt.publish_timeout": {
+    "code": "mqtt.publish_timeout",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "mqtt.publish_timeout",
+      "severity": "Error",
+      "text": "The MQTT broker repeatedly took too long to respond. Some publications may have reached the broker. Check the broker connection and run a health check."
+    }
+  },
   "target.cancel_timeout": {
     "code": "target.cancel_timeout",
     "severity": "Error",
