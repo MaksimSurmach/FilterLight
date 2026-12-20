@@ -6,6 +6,21 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "source.oplock.rearm_delayed": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not resume watching a sound file. Repeated events may be missed. Recheck detection after the file closes.",
+      "parameters": {}
+    },
+    "source.oplock.worker_stalled": {
+      "defaultSeverity": "Error",
+      "template": "A sound file watcher stopped responding. FilterLight is stopping that watcher. Restart FilterLight if detection does not recover.",
+      "parameters": {}
+    },
+    "source.oplock.cancel_pending": {
+      "defaultSeverity": "Error",
+      "template": "Windows has not finished stopping a sound file watcher. Detection is paused for that file. Wait for shutdown to finish before restarting FilterLight.",
+      "parameters": {}
+    },
     "target.cancel_timeout": {
       "defaultSeverity": "Error",
       "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",

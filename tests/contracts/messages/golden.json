@@ -1,4 +1,34 @@
 {
+  "source.oplock.rearm_delayed": {
+    "code": "source.oplock.rearm_delayed",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "source.oplock.rearm_delayed",
+      "severity": "Warning",
+      "text": "FilterLight could not resume watching a sound file. Repeated events may be missed. Recheck detection after the file closes."
+    }
+  },
+  "source.oplock.worker_stalled": {
+    "code": "source.oplock.worker_stalled",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "source.oplock.worker_stalled",
+      "severity": "Error",
+      "text": "A sound file watcher stopped responding. FilterLight is stopping that watcher. Restart FilterLight if detection does not recover."
+    }
+  },
+  "source.oplock.cancel_pending": {
+    "code": "source.oplock.cancel_pending",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "source.oplock.cancel_pending",
+      "severity": "Error",
+      "text": "Windows has not finished stopping a sound file watcher. Detection is paused for that file. Wait for shutdown to finish before restarting FilterLight."
+    }
+  },
   "target.cancel_timeout": {
     "code": "target.cancel_timeout",
     "severity": "Error",
