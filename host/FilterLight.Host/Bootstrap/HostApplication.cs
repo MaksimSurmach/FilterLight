@@ -103,6 +103,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             var settings = await rpc.CallAsync("config.load", new() { ["primary"] = primary, ["lastGood"] = lastGood }, token).ConfigureAwait(false);
 
             committed = settings;
+            NeedsSetup = GameSettings.Property(settings, "needsSetup").ValueKind != JsonValueKind.False;
             var loadedRevision = GameSettings.Property(settings, "revision");
             if (loadedRevision.ValueKind == JsonValueKind.Number) revision = loadedRevision.GetInt64();
             observedRevision = revision;

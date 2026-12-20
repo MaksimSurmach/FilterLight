@@ -26,6 +26,29 @@ public sealed class NativeDashboardTests
     private static readonly string[] ExpectedPlugins = ["home-assistant", "mqtt", "webhook"];
     private const string FixturePage = "<!doctype html><title>FilterLight native dashboard fixture</title>";
 
+    [Theory]
+    [InlineData(false, "ui.setup_unavailable")]
+    [InlineData(true, "ui.bind_failed")]
+    public async Task MissingDashboardIsIsolatedFromAutomation(bool setupComplete, string code)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestProfile();
+        var store = new TestConfig(new ConcurrentQueue<string>()) { Primary = Configuration(profile, setupComplete) };
+        var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), profile.Root);
+        CoreClient? client = null;
+        await using var application = new HostApplication(
+            callback => client = new CoreClient(callback), store, new TestSecrets(),
+            sources, profile.Root, _ => new NoProcesses());
+        await application.StartAsync(ct);
+        Assert.Equal(code, await application.StartDashboardAsync(ct, Path.Combine(profile.Root, "absent")));
+        Assert.Null(application.Interface);
+        using var rpc = new HostRpc(client!);
+        var snapshot = await rpc.CallAsync("status.snapshot", [], ct);
+        Assert.Equal(FixtureRevision, snapshot.GetProperty("configRevision"u8).GetInt32());
+        await application.StopAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(CoreStatus.Ok, client!.FinalHealth);
+    }
+
     [Fact]
     public async Task DashboardAuthenticatesAndInspectsCommittedTemplateThroughNativeHost()
     {
@@ -46,15 +69,12 @@ public sealed class NativeDashboardTests
         Assert.NotNull(client);
         Assert.Equal(CoreStatus.Ok, client.Status);
         using var rpc = new HostRpc(client);
-        var endpoint = await rpc.CallAsync("ui.start", new()
-        {
-            ["assetsDir"] = profile.Root,
-            ["impact"] = "setupUnavailable",
-        }, ct);
-        var port = endpoint.GetProperty("port"u8).GetInt32();
-        var originAddress = new Uri($"http://127.0.0.1:{port}/");
+        Assert.Null(await application.StartDashboardAsync(ct, profile.Root));
+        var dashboard = Assert.IsType<Dashboard>(application.Interface);
+        var originAddress = dashboard.Origin;
+        var port = originAddress.Port;
         var origin = originAddress.GetLeftPart(UriPartial.Authority);
-        Assert.Equal(origin, endpoint.GetProperty("origin"u8).GetString());
+        Assert.Equal("127.0.0.1", originAddress.Host);
 
         using var handler = new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false };
         using var web = new HttpClient(handler, disposeHandler: false);
@@ -62,7 +82,7 @@ public sealed class NativeDashboardTests
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.Equal(FixturePage, await page.Content.ReadAsStringAsync(ct));
 
-        var launch = await rpc.CallAsync("ui.launch", [], ct);
+        var launch = await dashboard.IssueLaunchAsync(ct);
         var launchCode = ReadLaunchCode(launch, origin);
         var sessionToken = await ExchangeAsync(web, originAddress, origin, launchCode, ct);
         using var socket = new ClientWebSocket();
@@ -113,8 +133,9 @@ public sealed class NativeDashboardTests
         Assert.Equal(CoreStatus.Ok, client.FinalHealth);
     }
 
-    private static byte[] Configuration(TestProfile profile) => JsonSerializer.SerializeToUtf8Bytes(new
+    private static byte[] Configuration(TestProfile profile, bool setupComplete = false) => JsonSerializer.SerializeToUtf8Bytes(new
     {
+        ui = new { wizardCompleted = setupComplete },
         schemaVersion = 1,
         revision = FixtureRevision,
         commitId = "fixture-dashboard",
@@ -132,12 +153,10 @@ public sealed class NativeDashboardTests
         pipelines = Array.Empty<object>(),
     });
 
-    private static string ReadLaunchCode(JsonElement launch, string origin)
+    private static string ReadLaunchCode(Uri address, string origin)
     {
         const string prefix = "#launch=";
-        Assert.True(Uri.TryCreate(launch.GetProperty("launchUrl"u8).GetString(), UriKind.Absolute, out var address),
-            "The native core must issue a valid launch URL.");
-        Assert.Equal(origin, address!.GetLeftPart(UriPartial.Authority));
+        Assert.Equal(origin, address.GetLeftPart(UriPartial.Authority));
         Assert.Equal("/", address.AbsolutePath);
         Assert.True(address.Query.Length == 0, "Launch credentials must never be in the query.");
         Assert.True(address.Fragment.StartsWith(prefix, StringComparison.Ordinal) && address.Fragment.Length > prefix.Length,

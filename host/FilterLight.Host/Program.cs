@@ -45,6 +45,12 @@ internal static class Program
                 sources, assets, paths => new WindowsProcessFacts(paths), WindowsSystemEventThread.RunAsync);
 
             await application.StartAsync(stop.Token).ConfigureAwait(false);
+            if (!headless && await application.StartDashboardAsync(stop.Token).ConfigureAwait(false) is { } problem)
+            {
+                var severity = application.NeedsSetup ? Severity.Critical : Severity.Error;
+                var message = new MessageCatalog().Render(problem, severity, new Dictionary<string, JsonElement>());
+                Console.Error.WriteLine(message.Text);
+            }
             if (headless) Console.WriteLine("FilterLight ready.");
             var completion = application.WaitForCompletionAsync(stop.Token);
             if (headless && Console.IsInputRedirected)
