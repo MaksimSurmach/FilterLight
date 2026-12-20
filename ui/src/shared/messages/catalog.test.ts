@@ -59,6 +59,7 @@ test("declared problem codes have golden messages at their Rust default severity
   const declarations = [
     "crates/fl-domain/src/diagnostics.rs",
     "crates/fl-engine/src/problems/mod.rs",
+    "plugins/home-assistant/src/lib.rs",
   ];
   const definition =
     /pub const [A-Z0-9_]+:\s*\(ProblemCode,\s*Severity\)\s*=\s*\(\s*ProblemCode\("([a-z0-9_.]+)"\),\s*Severity::([A-Za-z]+),?\s*\)/gu;

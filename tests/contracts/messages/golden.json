@@ -1,4 +1,54 @@
 {
+  "ha.invalid_config": {
+    "code": "ha.invalid_config",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.invalid_config",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the Home Assistant request. Check the server address, token reference, and action settings."
+    }
+  },
+  "ha.auth_failed": {
+    "code": "ha.auth_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.auth_failed",
+      "severity": "Error",
+      "text": "Home Assistant access is blocked. Check the server address and replace the access token in the target settings."
+    }
+  },
+  "ha.rate_limited": {
+    "code": "ha.rate_limited",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "ha.rate_limited",
+      "severity": "Warning",
+      "text": "Home Assistant requested fewer calls. FilterLight will wait before sending new requests. Reduce the action frequency if this keeps happening."
+    }
+  },
+  "ha.unavailable": {
+    "code": "ha.unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.unavailable",
+      "severity": "Error",
+      "text": "Home Assistant could not confirm the request. The action may have run. Check the server connection before trying again."
+    }
+  },
+  "ha.capability_missing": {
+    "code": "ha.capability_missing",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.capability_missing",
+      "severity": "Error",
+      "text": "Home Assistant could not find the requested service. Refresh the target capabilities and select an available service."
+    }
+  },
   "plugin.panicked": {
     "code": "plugin.panicked",
     "severity": "Error",
