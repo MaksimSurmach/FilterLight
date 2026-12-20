@@ -29,7 +29,7 @@ public interface IFilterPublisher
 }
 
 // One binding per confirmed game/filter destination. Never take paths from a recovery journal.
-public sealed class FilterPublisher : IFilterPublisher
+public sealed partial class FilterPublisher : IFilterPublisher
 {
     private sealed record Stamp(long Size, long Written, long Created, FileAttributes Attributes)
     {
@@ -40,7 +40,8 @@ public sealed class FilterPublisher : IFilterPublisher
         }
     }
     private sealed record Asset(string Hash, Stamp Stamp);
-    private sealed record Manifest(Guid Generation, string? SourceHash, Dictionary<string, Asset> Assets);
+    private sealed record Manifest(Guid Generation, string? SourceHash, Dictionary<string, Asset> Assets,
+        Guid? Previous, bool Cloud, string JournalName);
     private readonly Dictionary<string, Stamp> checkedStamps = new(StringComparer.Ordinal);
     private Guid checkedGeneration;
     private readonly GameId game;
@@ -164,9 +165,11 @@ public sealed class FilterPublisher : IFilterPublisher
             if (!string.Equals(sourceHash, plan.SourceSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
             bool overwrite = File.Exists(destination);
-            if (overwrite) _ = Current();
+            Guid? previous = overwrite ? Current().Generation : null;
             var journal = Journal(Digest(plan.FilterBytes));
-            Replace(journal, JsonSerializer.SerializeToUtf8Bytes(new Manifest(plan.Generation, sourceHash, hashes)), true, ct);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Manifest(plan.Generation, sourceHash, hashes, previous, verifyPlaceholder != null, Path.GetFileName(journal)));
+            WriteNew(Path.Combine(backup, ".manifest"), SHA256.HashData(bytes));
+            Replace(journal, bytes, true, ct);
             Replace(destination, plan.FilterBytes, overwrite, ct);
             return new(null, warnings);
         }

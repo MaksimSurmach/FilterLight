@@ -1294,6 +1294,7 @@ OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for
   - Enforce 5 MiB, 50 ms–10 s, one or two channels and 8–48 kHz input.
   - Warn above three seconds.
   - Keep the current sound set intact until its replacement is complete.
+  - Retain the active and previous generation per game. Clean up older verified FilterLight sets only after the watcher confirms no game is running (owner decision 2026-12-20).
   - Publish the generated filter after staging and validating all referenced sounds.
   - Restore missing sounds from verified owned copies. Defer replacement of in-use files.
   - `sound.too_long_for_reliable_detection` — Warning. `sound.invalid_audio` — Error. `sound.restore_failed` — Error. `filter.publish_failed` — Error.
