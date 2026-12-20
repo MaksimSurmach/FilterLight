@@ -116,6 +116,31 @@
       "template": "FilterLight could not complete an action through this integration. Check the target connection and the integration settings.",
       "parameters": {}
     },
+    "storage.read_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not read the saved configuration. Changes cannot be saved for this session. Check access to the FilterLight application data folder, then restart FilterLight.",
+      "parameters": {}
+    },
+    "storage.write_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not save the configuration. Your changes were not applied. Check that the FilterLight application data folder is writable, then retry.",
+      "parameters": {}
+    },
+    "storage.disk_full": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not save the configuration because the drive is full. Free space on the drive that holds the FilterLight application data folder, then retry.",
+      "parameters": {}
+    },
+    "storage.commit_unknown": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not confirm whether your changes were saved. Reload the configuration before making more changes.",
+      "parameters": {}
+    },
+    "storage.secret_unavailable": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not access the credential for this target. Its actions are unavailable. Re-enter the credential in the target settings.",
+      "parameters": {}
+    },
     "config.recovered": {
       "defaultSeverity": "Warning",
       "template": "FilterLight could not load the saved configuration and restored the last known good copy. Review your settings before saving changes.",

@@ -192,6 +192,56 @@
       "text": "FilterLight could not complete an action through this integration. Check the target connection and the integration settings."
     }
   },
+  "storage.read_failed": {
+    "code": "storage.read_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "storage.read_failed",
+      "severity": "Error",
+      "text": "FilterLight could not read the saved configuration. Changes cannot be saved for this session. Check access to the FilterLight application data folder, then restart FilterLight."
+    }
+  },
+  "storage.write_failed": {
+    "code": "storage.write_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "storage.write_failed",
+      "severity": "Error",
+      "text": "FilterLight could not save the configuration. Your changes were not applied. Check that the FilterLight application data folder is writable, then retry."
+    }
+  },
+  "storage.disk_full": {
+    "code": "storage.disk_full",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "storage.disk_full",
+      "severity": "Error",
+      "text": "FilterLight could not save the configuration because the drive is full. Free space on the drive that holds the FilterLight application data folder, then retry."
+    }
+  },
+  "storage.commit_unknown": {
+    "code": "storage.commit_unknown",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "storage.commit_unknown",
+      "severity": "Error",
+      "text": "FilterLight could not confirm whether your changes were saved. Reload the configuration before making more changes."
+    }
+  },
+  "storage.secret_unavailable": {
+    "code": "storage.secret_unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "storage.secret_unavailable",
+      "severity": "Error",
+      "text": "FilterLight could not access the credential for this target. Its actions are unavailable. Re-enter the credential in the target settings."
+    }
+  },
   "config.recovered": {
     "code": "config.recovered",
     "severity": "Warning",
