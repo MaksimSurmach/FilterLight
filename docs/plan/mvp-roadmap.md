@@ -1148,7 +1148,7 @@ OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for
   - Handle asynchronous completion, cancellation, synchronous failure and cancellation/completion races.
   - `ERROR_NOT_FOUND` during cancellation requires observing final completion.
   - Retain the handle, event, buffers and `OVERLAPPED` until completion is proven.
-  - Bound rearm retries and record gaps.
+  - Bound rearm retries and record gaps. After acknowledging and forwarding a successful break, allow the pending opener a cancellable 1 ms before rearming (OWNER-9 C12). This is a per-file observation gap, not a filter on delivered events.
   - Independent watchdog detects stalled operation handling and initiates safe shutdown.
   - `source.oplock.rearm_delayed` — Warning. `source.oplock.worker_stalled` — Error. `source.oplock.cancel_pending` — Error.
 - Tests:

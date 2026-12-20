@@ -236,4 +236,104 @@ public sealed class OplockTests
         await watch.Completion.WaitAsync(guard, token);
         Assert.Equal(1, op.Disposals);
     }
+    [Fact]
+    public async Task SuccessfulBreakYieldsAfterTheSinkAndFailedRequestUsesRetryOnly()
+    {
+        var trace = new ConcurrentQueue<string>();
+        var issues = new ConcurrentQueue<OplockIssue>();
+        var successful = new Fake { Break = true };
+        var failed = new Fake { Error = 300 };
+        successful.Finish.Set();
+        int starts = 0;
+        await using var watch = new OplockWatch(
+            _ =>
+            {
+                trace.Enqueue("arm");
+                return Interlocked.Increment(ref starts) == 1 ? successful : failed;
+            },
+            "owned", 1,
+            _ => trace.Enqueue("sink"),
+            issues.Enqueue,
+            new Clock(),
+            retry: (_, _) => { trace.Enqueue("retry"); return true; },
+            yieldToOpener: _ => trace.Enqueue("yield"));
+
+        await watch.Completion.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["arm", "sink", "yield", "arm", "retry"], trace.ToArray());
+        Assert.Equal(1, successful.Requests);
+        Assert.Equal(1, failed.Requests);
+        Assert.Empty(issues);
+    }
+
+    [Fact]
+    public async Task CancellationDuringYieldPreventsTheNextArm()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var guard = TimeSpan.FromSeconds(5);
+        var issues = new ConcurrentQueue<OplockIssue>();
+        var op = new Fake { Break = true };
+        op.Finish.Set();
+        int starts = 0;
+        var yieldEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var watch = new OplockWatch(
+            _ => Interlocked.Increment(ref starts) == 1 ? op : new Fake { Error = 300 },
+            "owned", 1,
+            _ => { },
+            issues.Enqueue,
+            new Clock(),
+            retry: (_, _) => true,
+            yieldToOpener: cancellation =>
+            {
+                yieldEntered.TrySetResult();
+                if (!cancellation.WaitHandle.WaitOne(guard))
+                    throw new TimeoutException("Rearm yield did not observe cancellation.");
+            });
+
+        await yieldEntered.Task.WaitAsync(guard, token);
+        Assert.True(await watch.StopAsync(Timeout.InfiniteTimeSpan).WaitAsync(guard, token));
+        await watch.Completion.WaitAsync(guard, token);
+
+        Assert.Equal(1, starts);
+        Assert.Equal(1, op.Disposals);
+        Assert.Empty(issues);
+    }
+
+    [Fact]
+    public async Task CancellationWhileDeliveringTheSinkSkipsYieldAndRearm()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var guard = TimeSpan.FromSeconds(5);
+        var issues = new ConcurrentQueue<OplockIssue>();
+        var op = new Fake { Break = true };
+        op.Finish.Set();
+        int starts = 0;
+        int yields = 0;
+        var sinkEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseSink = new ManualResetEventSlim();
+        await using var watch = new OplockWatch(
+            _ => Interlocked.Increment(ref starts) == 1 ? op : new Fake { Error = 300 },
+            "owned", 1,
+            _ =>
+            {
+                sinkEntered.TrySetResult();
+                if (!releaseSink.Wait(guard)) throw new TimeoutException("Test did not release its sink.");
+            },
+            issues.Enqueue,
+            new Clock(),
+            retry: (_, _) => true,
+            yieldToOpener: _ => Interlocked.Increment(ref yields));
+
+        try
+        {
+            await sinkEntered.Task.WaitAsync(guard, token);
+            Assert.False(await watch.StopAsync(TimeSpan.Zero));
+        }
+        finally { releaseSink.Set(); }
+        await watch.Completion.WaitAsync(guard, token);
+
+        Assert.Equal(0, yields);
+        Assert.Equal(1, starts);
+        Assert.Equal(OplockIssue.CancelPending, Assert.Single(issues));
+    }
 }

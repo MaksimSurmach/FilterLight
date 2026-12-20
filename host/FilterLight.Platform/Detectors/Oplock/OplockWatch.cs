@@ -19,6 +19,7 @@ public sealed class OplockWatch : IAsyncDisposable
     private readonly ulong generation;
     private readonly TimeProvider time;
     private readonly Func<CancellationToken, int, bool> retry;
+    private readonly Action<CancellationToken> yieldToOpener;
     private bool backingOff;
     private int delayed;
     private long recoveries;
@@ -63,8 +64,9 @@ public sealed class OplockWatch : IAsyncDisposable
     public OplockWatch(string ownedRoot, string soundName, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report)
         : this(token => new WindowsOplock(ownedRoot, soundName, token), fileId, generation, sink, report, TimeProvider.System) { }
 
-    internal OplockWatch(Func<CancellationToken, IPendingOplock> create, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report, TimeProvider time, Func<CancellationToken, int, bool>? retry = null)
+    internal OplockWatch(Func<CancellationToken, IPendingOplock> create, string fileId, ulong generation, Action<OpenCandidate> sink, Action<OplockIssue> report, TimeProvider time, Func<CancellationToken, int, bool>? retry = null, Action<CancellationToken>? yieldToOpener = null)
     {
+        this.yieldToOpener = yieldToOpener ?? (token => token.WaitHandle.WaitOne(1));
         this.retry = retry ?? ((token, count) => token.WaitHandle.WaitOne(RetryDelay(count, Random.Shared)));
         this.create = create;
         this.fileId = fileId;
@@ -105,6 +107,8 @@ public sealed class OplockWatch : IAsyncDisposable
             {
                 failures = 0;
                 sink(new OpenCandidate(fileId, generation, result.Access, result.Share));
+                // Immediate rearm can break again on the same still-pending open.
+                if (!token.IsCancellationRequested) yieldToOpener(token);
                 lock (gate) busySince = time.GetTimestamp();
                 continue;
             }
