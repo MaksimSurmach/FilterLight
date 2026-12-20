@@ -1,4 +1,4 @@
-# FilterLight MVP acceptance evidence
+# FilterLight release evidence
 
 Copy this template for one release candidate. Keep one result per scenario and
 environment. The [manual checklist](game-manual-checklist.md) specifies how to
@@ -61,7 +61,7 @@ counts and reserve zero for an observed absence.
 An open is evidence about the sound file. An HTTP response or PUBACK is
 evidence about transport or recipient acknowledgement. A subscriber receipt,
 entity update or device observation records the downstream result. Each
-answers a different question. See [delivery semantics](../architecture/reliability.md#25-гарантии-доставки).
+answers a different question. See [delivery semantics](../architecture/reliability.md#delivery-semantics).
 
 Replace usernames, paths, real target names and identifiers with consistent
 aliases. Exclude credentials, device IDs, auth headers, token-bearing URLs,
@@ -74,7 +74,7 @@ artifact may be represented by an opaque reference.
 | Gate or claim | What to attach | Result |
 | --- | --- | --- |
 | Automated quality | Candidate's local `nmake check` outcome, including audit results, and applicable contract checks. | unverified |
-| M1 controlled smoke | FL-22 results for both detectors where supported, with separate helper, webhook and trace counts. | unverified |
+| Windows file-open smoke | [Controlled smoke results](m1-smoke.md) for both detectors where supported, with separate helper, webhook and trace counts. | unverified |
 | Oplock safety | Separate-process results for acknowledgement, delayed completion, cancel race and hang recovery. | unverified |
 | C11 filter reload | Both games and detector modes, false-drop counts, flags and a genuine drop as positive control. | unverified |
 | C14 saved selection and load evidence | Save and load evidence from both games, with any unresolved representations identified. | unverified |
@@ -82,16 +82,17 @@ artifact may be represented by an opaque reference.
 | C24 diagnostics | Export and reference-storage checks with redacted marker/category outcomes. | unverified |
 | C19 integration validation claim | Separate authorized HA and MQTT results. List each integration the release claims as validated. | unverified |
 | C23 production-readiness claim | 24-hour run, resource trend and recovery evidence. | unverified |
-| Production discovery | FL-35 verdict and OWNER-8 decision. Deferred from MVP. | unverified |
-| C20 direct Tuya release | Post-MVP hardware acceptance for direct Tuya. | unverified |
+| Production discovery | Applicable [discovery catalogue](../architecture/discovery.md#failure-behavior-and-acceptance) results. | unverified |
+| C20 direct Tuya release | Hardware acceptance for direct Tuya. | unverified |
 
-OWNER-9 records the MVP release decision after checking the blocking gates.
-C19 is required to claim an integration as validated. C23 is required to
-claim production readiness. Discovery evidence gates production discovery, and
-C20 gates the later direct Tuya release. A blocked or unverified required result
-leaves the associated gate pending.
+Record the release decision after checking the blocking gates in the
+[reliability test catalogue](../architecture/reliability.md#test-catalogue-and-release-gates).
+C19 is required to claim an integration as validated. C23 is required to claim
+production readiness. A production discovery release needs discovery evidence.
+A direct Tuya release needs C20. A blocked or unverified required result leaves
+the corresponding gate pending.
 
-- OWNER-9 decision —
+- Release decision —
 - Date and candidate revision —
 - Blocking or unverified rows and evidence references —
 - Integration validation claims supported —

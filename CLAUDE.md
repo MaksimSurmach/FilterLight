@@ -8,5 +8,4 @@
 - Report findings by severity with file and line references; separate blocking defects
   from optional improvements.
 - Do not modify implementation unless the owner explicitly asks.
-- Talk to the owner in Russian; keep repository artifacts in English except the
-  Russian spec/architecture documents.
+- Talk to the owner in Russian; keep all repository documentation in English.

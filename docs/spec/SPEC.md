@@ -1,397 +1,169 @@
-# FilterLight: спецификация (черновик v2)
-
-Дата: 2026-12-20. Исследование: `../research/research.md`. Прототип (тестовый стенд, рабочее имя LedDrop) убран из дерева, он есть в истории git (коммит `93b4646`).
-
-Метки:
-- **[решено]** — решение принято;
-- **[вопрос]** — ждёт владельца;
-- **[проверить]** — нужен тест;
-- **[TBD]** — опишем позже, в ядро не входит.
-
-**Фокус первой версии:** рабочая цепочка от события в игре до действия. Действие — вебхук, MQTT, Home Assistant или голосовой ассистент. Всё остальное идёт в бэклог (§11).
-
----
-
-## 1. Что делаем
-
-Программа узнаёт о событиях в Path of Exile 1 и 2 (прежде всего о дропе нужных предметов) и передаёт их внешним системам через плагины действий: умный дом, свет, вебхук, голосовой ассистент.
-
-Принципы:
-
-- **P1. Не трогаем игру.** Не читаем память, не внедряемся в процесс, не меняем и не распаковываем файлы игры, не лезем в сеть, не захватываем экран.
-- **P2. Работаем только со своими файлами.** Это фильтр (официальный механизм) и звуковые файлы в нашей папке. Наблюдаем за ними штатными API ОС.
-- **P3. Исходный фильтр пользователя не портим.** Пишем свою копию.
-- **P4. Если FilterLight закрыт или упал, звук в игре работает.** **[проверить]**
-- **P5. Без прав администратора в обычной работе.**
-- **P6. Ядро ничего не знает о конкретных умных домах.** Оно передаёт событие, а что с ним делать, решает плагин.
-
-Правила разработки (владелец, 2026-12-20; для агентов они же — в [AGENTS.md](../../AGENTS.md)):
-
-- **P7. Склеиваем, а не изобретаем.** Наша задача — грамотно собрать готовое. Если зрелая библиотека уже решает задачу, импортируем её и пользуемся. С нуля не пишем. Это касается ядра, интеграций, Windows-хоста, фронтенда и инструментов. Своё пишем, только когда подходящего нет, когда задача крошечная или когда этого требует безопасность. Такое решение записывается с причиной. Чужую библиотеку на границе модуля закрываем своим интерфейсом (trait / interface), чтобы её можно было заменить.
-- **P8. Качество и правильная архитектура важнее скорости.** Пользуемся принципами там, где они к месту: ООП, SOLID, GRASP, YAGNI, KISS, DRY, высокая связность внутри модуля и слабая зацепленность между модулями, единообразие. Компоненты независимы. Добавить новый так же легко, как **удалить** существующий: удаляем модуль и его регистрацию, остальное не трогаем.
-- **P9. Ошибки — часть функциональности.** Тестируем не только бизнес-сценарии, но и все пути ошибок. Каждая ошибка, которую видит пользователь, имеет стабильный код, уровень (`Warning` / `Error` / `Critical`) и понятный текст. Тест проверяет все три.
-- **P10. Исходный язык — английский.** На английском пишутся код, идентификаторы, комментарии, коммиты, логи, коды ошибок и тексты интерфейса по умолчанию. Русский и другие языки — переводы. Спецификация и архитектурные документы пока на русском: это рабочий язык владельца.
-
----
-
-## 2. Что точно известно
-
-Тест PoE1, Windows 11, 28 дропов.
-
-| # | Факт | Вывод | Нюанс |
-|---|---|---|---|
-| F1 | Игра открывает звуковой файл фильтра **на каждый дроп**, без кэширования | **Основа всей схемы.** Имя файла = тип события | Проверено только в PoE1 |
-| F2 | Файл открывается на время звука (~400 мс, читается потоком) | Закрытие = конец звука, можно использовать | — |
-| F3 | При загрузке фильтра игра «щупает» все файлы, но иначе, чем при игре | Cloud Files эти пробы не видит → нет ложных срабатываний | Oplock их, возможно, видит **[проверить]** |
-| F4 | В фильтре работают абсолютные и относительные пути | Звуки держим в своей папке, в фильтре абсолютный путь | На macOS относительные пути, по отзывам, не работают |
-| F5 | Named pipe вместо файла: звука нет | **Не используем** | — |
-| F6 | В `Client.txt` о дропах ничего нет | Лог годится только для контекста (зона, смерть) | — |
-| F7 | Cloud Files сообщает об открытии сразу и даёт PID и путь процесса | **Основной способ на Windows**, без админа | Нужны Win10 1709+, NTFS, служба CldFlt, папка не внутри OneDrive |
-| F8 | Cloud Files не сообщает об открытиях самого процесса-провайдера | Самотест — только из отдельного процесса | — |
-| F9 | Oplock видит открытия чужих процессов, но без PID | **Запасной способ**, с предупреждением | В игре не проверен; если FilterLight завис, игра ждёт на открытии файла |
-| F10 | «Опустошить» файл Cloud Files после чтения Windows не даёт | Не нужно: хватает уведомления об открытии | — |
-
-**Отброшено:**
-- детектор звука — ненадёжен, зависит от громкости;
-- ETW — нужен админ, задержка до 1,4 с;
-- ProjFS — нужен компонент Windows, Cloud Files делает то же;
-- named pipe.
-
----
-
-## 3. Архитектура
-
-```
- ИСТОЧНИКИ (плагины)        ЯДРО                                       ДЕЙСТВИЯ (плагины)
- ┌──────────────────┐   ┌────────────────────────────────────────┐   ┌───────────────────┐
- │ filter-sound     │   │                                        │   │ webhook (HTTP)    │
- │  PoE1 / PoE2     ├──►│ Event ─► Склейка ─► Правила ─► Action ├──►│ mqtt              │
- │ game-context     │   │         (окно, мс)  (AND/OR,   вызовы  │   │ home-assistant    │
- │  Client.txt      ├──►│                      TBD)              │   │ wled, tuya, …     │
- └──────────────────┘   └────────────────────────────────────────┘   └───────────────────┘
-                          ▲ dry run: тестовое событие на любом шаге
-```
-
-### 3.1. Источники событий
-
-Пользователь в UI включает и выключает каждый источник отдельно для каждой игры (PoE1 и PoE2 поддерживаются одинаково).
-
-| Источник | Что даёт | Механизм на Windows |
-|---|---|---|
-| `filter-sound` | Дроп по правилу фильтра: событие `<имя файла>` | Cloud Files, запасной вариант — oplock (§6.3) |
-| `game-context` | Зона и смена зоны, хайдаут или город, смерть, запуск и выход игры | Хвост `Client.txt` + список процессов |
-
-Источник — тоже плагин с тем же жизненным циклом, что у действий (§3.5). Так позже добавляются другие ОС (§10) и новые источники.
-
-### 3.2. Событие (контракт ядра)
-
-```jsonc
-{
-  "id": "01JF…",              // уникальный, для дедупликации и логов
-  "time": "2026-12-20T12:36:27.381Z",
-  "game": "poe1",             // poe1 | poe2
-  "source": "filter-sound",   // filter-sound | game-context | test
-  "type": "drop",             // drop | zone | death | game-start | game-exit | …
-  "name": "divine",           // для drop — имя звукового файла (имя события)
-  "count": 1,                 // после склейки: сколько исходных событий вошло
-  "context": { "zone": "The Blood Aqueduct", "isTown": false },
-  "test": false               // true при dry run
-}
-```
-
-### 3.3. Склейка пачек
-
-- Окно настраивается в UI: выкл., 300, 500, 1000 мс или своё значение. **[решено]**
-- Внутри окна события объединяются в одно (`count` растёт). Если в пачке события разной важности, порядок берётся из правил **[TBD]**. Пока — первое событие плюс `count`.
-- **Окно фиксированное, не скользящее** **[решено]**. Первое событие сразу вызывает действие и открывает окно. Остальные события в окне гасятся, и новые события окно не продлевают. Пример владельца: окно 3 с, за первые 3 с пришло 7 событий, на 6-й секунде ещё 3 → **2 вспышки**. Подробно — [core.md §9 D2](../architecture/core.md).
-
-### 3.4. Правила
-
-**[TBD]** Минимум для первой версии: правило — это условие и список действий.
-
-- Условие: `game`, `type`, `name`, поля `context`, объединённые через AND или OR.
-- Пример: `type=drop AND name IN (divine, mirror) AND context.isTown=false` → `[ha: вспышка красным, webhook: …]`.
-
-### 3.5. Плагины действий
-
-Концепция как у интеграций Home Assistant:
-- манифест описывает плагин;
-- UI-мастер настройки (config flow) создаёт «запись подключения» (config entry);
-- платформа исполняет действия.
-
-**Манифест плагина:**
-
-```jsonc
-{
-  "id": "home-assistant",
-  "name": "Home Assistant",
-  "version": "1.0.0",
-  "kind": "action",                 // action | source
-  "connection": "local_push",       // local_push | cloud_push | …
-  "configSchema": { … },            // поля подключения: url, token…
-  "actions": [                      // какие действия умеет
-    { "id": "call_service", "paramsSchema": { … } },
-    { "id": "fire_event",   "paramsSchema": { … } }
-  ]
-}
-```
-
-**Жизненный цикл и контракт:**
-
-| Шаг | Что делает | Зачем |
-|---|---|---|
-| `validate(config)` | Проверить подключение (токен, адрес) | Кнопка «Проверить подключение» в мастере |
-| `setup(config)` | Поднять соединение | — |
-| `execute(action, params, event)` → `{ok, error?, latencyMs}` | Выполнить действие | Ядро ждёт не дольше таймаута (по умолчанию 3 с), ошибки изолированы |
-| `teardown()` | Закрыть соединение | — |
-
-- Плагин не может уронить ядро: изоляция, таймауты, `try/catch`.
-- Повторы — по политике плагина.
-- Секреты (токены) хранятся отдельно от конфига, в хранилище ОС (на Windows — DPAPI или Credential Manager).
-
-**Набор плагинов** **[решено 2026-12-20]**. У владельца есть Home Assistant и устройства Tuya для тестов.
-
-| Плагин | Что покрывает | Первая версия |
-|---|---|---|
-| `webhook` | Любой HTTP: POST с JSON события, шаблон тела, свои заголовки | ✔ |
-| `mqtt` | Публикация в топик (MQTTnet). Подходит для Home Assistant, Node-RED, WLED | ✔ |
-| `home-assistant` | REST API: `POST /api/events/<type>` (fire_event) и `POST /api/services/<domain>/<service>` (call_service), long-lived token. Через HA доступны Xiaomi, HomeKit-устройства, Alexa, Google | ✔ |
-| `tuya` | Прямое управление устройством Tuya по LAN (TuyaNet: IP, device id, local key). Действия: вкл/выкл, цвет, яркость, «вспышка» = последовательность команд с восстановлением исходного состояния | ✔ |
-| `wled`, `xiaomi`, `homekit`, `alexa`, … | Прямые интеграции | потом |
-
-Нюансы Tuya **[проверить]**:
-- **Local key** берётся из облака Tuya IoT (аккаунт разработчика + привязка приложения Smart Life/Tuya). После сброса или перепривязки устройства ключ меняется.
-- **Версия протокола** устройства (3.3 / 3.4 / 3.5) должна поддерживаться библиотекой. Это первое, что проверяем на реальной лампе.
-- **Точки данных (DPS)** для цвета и режима различаются по устройствам. Плагин читает текущее состояние и даёт выбрать DPS в мастере.
-- **Запасной вариант:** Tuya Cloud OpenAPI (с задержкой и лимитами), либо Tuya через плагин `home-assistant`.
-
-**Эффекты** (вспышка цветом, мигание, «дроп») — библиотека **[TBD]**. В первой версии параметры действия задаёт сам плагин (например, `service: light.turn_on, data: {color: red, flash: short}`).
-
-### 3.6. Dry run и проверка интеграций
-
-- **Проверить подключение:** `validate()` каждого плагина в мастере.
-- **Тестовое событие:** кнопка «Отправить тестовый дроп». Событие с `test: true` проходит склейку, правила и действия по-настоящему. Пользователь отвечает «Сработало» или «Не сработало», ответ сохраняется в статусе плагина.
-- **Тест от игры:** «выкиньте из инвентаря любую валюту» — проверяется вся цепочка от игры до лампы.
-- **Режим «только лог»:** действия не выполняются, пишется, что было бы выполнено.
-
----
-
-### 3.7. Поиск устройств (Discovery) **[на утверждение]**
-
-Это фича ядра, сделанная по образцу Home Assistant: **Discovery → Identification → Integration matching → Capability discovery**. Интеграция бывает облачной или локальной. Поиск в сети запускается только для локальных интеграций. Набор v1:
-- mDNS — для поиска Home Assistant и MQTT;
-- UDP-поиск Tuya;
-- ручной ввод адреса;
-- мастер подключения;
-- проверка реальных возможностей устройства.
-
-Ограничения: без прав администратора и без захвата пакетов; поиск только в своей подсети; секреты передаются только после подтверждения пользователя. Подробно — [discovery.md](../architecture/discovery.md).
-
-## 4. Хранение
-
-| Что | Windows | Примечание |
-|---|---|---|
-| Конфиг | `%APPDATA%\FilterLight\config.json` | JSON с `schemaVersion`. Первый запуск = файла нет или `firstRunCompleted != true` |
-| Секреты плагинов | DPAPI / Credential Manager | Не в `config.json` |
-| Звуки (папка-наблюдатель) | `%LOCALAPPDATA%\FilterLight\sounds\` | Вне `Documents`, значит и вне OneDrive |
-| Логи | `%LOCALAPPDATA%\FilterLight\logs\` | Ротация. Подробный режим включается в настройках отладки |
-| Наши фильтры | `Documents\My Games\<игра>\<имя>-FilterLight.filter` | Игра берёт фильтры только оттуда |
-
-Реестр не используем, кроме того, что Windows пишет сама при регистрации папки Cloud Files.
-
-**Набросок конфига:**
-
-```jsonc
-{
-  "schemaVersion": 1,
-  "firstRunCompleted": true,
-  "environment": { "checkedAt": "…", "windowsBuild": 26200, "cldflt": "running",
-                   "fs": "NTFS", "nestedSyncRoot": null,
-                   "probe": { "cloudFiles": true, "oplock": true }, "mode": "cloudfiles" },
-  "games":   [ { "id": "poe1", "install": "…", "myGames": "…", "enabled": true } ],
-  "sources": { "filter-sound": { "poe1": true, "poe2": true }, "game-context": { "poe1": true, "poe2": true } },
-  "filters": [ { "game": "poe1", "source": "…\\NeverSink.filter", "generated": "…", "sourceHash": "…" } ],
-  "sounds":  [ { "event": "divine", "file": "divine.wav", "origin": "user|default" } ],
-  "coalesceMs": 500,
-  "plugins": [ { "id": "home-assistant", "entryId": "…", "config": { "url": "http://ha.local:8123" } } ],
-  "rules":   [ { "if": { "all": [ { "type": "drop" }, { "name": ["divine"] } ] },
-                 "then": [ { "entryId": "…", "action": "call_service", "params": { … } } ] } ]
-}
-```
-
----
-
-## 5. Звуки
-
-Схема требует, чтобы в нужном блоке фильтра стоял `CustomAlertSound "<наш файл>"`. `CustomAlertSound` **заменяет** `PlayAlertSound`: в блоке звучит только один звук. Отсюда вопрос: что делать со стандартными звуками игры?
-
-| Откуда звук | Можно ли | Как |
-|---|---|---|
-| Пользовательские файлы, уже прописанные в фильтре (звуковые паки FilterBlade и других, свои WAV/MP3) | **Да** | Копируем файл в нашу папку под именем события. Пользователь слышит то же, что раньше |
-| Звук по умолчанию — «свист» как у FilterBlade | **Да [решено]** | Один звук на все события, у которых нет своего файла |
-| Встроенные звуки игры (`PlayAlertSound 1..16`, `ShDivine` и т. п.) | **Не напрямую** | Они лежат внутри архивов игры (`Content.ggpk` или `Bundles2`). Ссылаться на них из `CustomAlertSound` нельзя. Распаковывать файлы игры не будем (P1) |
-| Тишина | **Нет [решено]** | Не нужна |
-
-**Решение владельца (2026-12-20):**
-- Если пользователь не пользуется фильтром или его фильтр использует встроенные звуки, ставим **один звук по умолчанию — «свист», как у FilterBlade**. Свет при этом работает.
-- Если в фильтре уже есть свои звуковые файлы, используем их.
-- Оригинальные звуки игры по возможности берём из открытых источников (§5.1).
-
-### 5.1. Откуда взять звуки — задачи на исследование **[проверить]**
-
-Источник и лицензия каждого звука, который мы поставляем, записываются в `sounds/LICENSES.md`.
-
-- **S-1. «Свист» FilterBlade.**
-  - Найти сам файл: в каком звуковом паке или стиле FilterBlade он лежит, есть ли он в репозиториях NeverSinkDev на GitHub.
-  - Выяснить лицензию. На 2026-12-20 в открытых источниках лицензии нет.
-  - Варианты по итогу:
-    - **(а)** лицензия позволяет — кладём файл в программу;
-    - **(б)** не позволяет — копируем с машины пользователя, если у него уже скачан фильтр FilterBlade с этим звуком; иначе ставим свой похожий свист (сгенерированный или со свободной лицензией, например CC0 с freesound).
-- **S-2. Оригинальные звуки PoE.** Найти, где они выложены в открытом доступе (вики, паки сообщества). Сами звуки принадлежат GGG, поэтому в программу их не кладём. Возможный вариант — скачивать по кнопке «Взять оригинальные звуки» из открытого источника на машину пользователя. Решаем после S-1.
-- **X1.** В блоке одновременно `PlayAlertSound N` и `CustomAlertSoundOptional "<файл>"`. Если файл не читается (например, плейсхолдер, где мы отказываем в выдаче данных), падает ли игра обратно на встроенный звук? При этом открытие мы всё равно увидим.
-- **X2.** Несколько файлов через `;` в `CustomAlertSound`: игра выбирает случайный. Пригодится для разнообразия звука, на детект не влияет.
-
----
-
-## 6. Первый запуск
-
-### 6.1. Шаги мастера
-
-1. **Окружение:** проверки E1–E9 (§6.2) с итогом ✔/⚠/✖.
-2. **Игры:** ищем PoE1 и PoE2 (Steam: реестр + `libraryfolders.vdf`; standalone; Epic) и папки `My Games`. Ничего не нашли — пользователь указывает вручную.
-3. **Фильтры:** ищем `*.filter` в `My Games` каждой игры.
-   - Есть — пользователь выбирает фильтр.
-   - Нет — предлагаем:
-     - **(а)** скачать актуальный NeverSink с GitHub (с согласия пользователя);
-     - **(б)** создать минимальный фильтр FilterLight: показывает всё и подсвечивает базовые ценные предметы (валюта высокого тира, уники, …).
-   - Онлайн-фильтры с сайта игры переписать нельзя: просим локальную копию. **[вопрос]**
-4. **Проба способов** (§6.3), по её итогу выбирается режим.
-5. **События и звуки:** какие блоки фильтра становятся событиями. Звук у каждого — свой файл из фильтра или «свист» по умолчанию (§5).
-6. **Генерация** `*-FilterLight.filter` и раскладка звуков.
-7. **Плагины действий:** добавить подключение → «Проверить подключение» → правило → «Отправить тестовый дроп» → «Сработало?» (§3.6).
-8. **В игре:** «Options → Game → Item Filter → `<имя>-FilterLight`», затем «выкиньте валюту» — проверка всей цепочки.
-9. Сохраняем конфиг, `firstRunCompleted = true`.
-
-### 6.2. Проверки окружения (Windows)
-
-Быстрые проверки выполняются на каждом запуске. Полная проба §6.3 — на первом запуске, по кнопке «Перепроверить» и когда что-то изменилось.
-
-| ID | Проверка | Как | При отказе |
-|---|---|---|---|
-| E1 | Windows 10 1709+ (build ≥ 16299) | `RtlGetVersion` | Режим oplock |
-| E2 | Есть `cldapi.dll` | `LoadLibraryEx` | Режим oplock |
-| E3 | Служба CldFlt есть и запущена | `ServiceController`; тип запуска в `HKLM\…\Services\CldFlt\Start` (4 = отключена) | M3: предложить включить (админ, разово) |
-| E4 | Папка звуков на NTFS | `GetVolumeInformation` | M4: выбрать другую папку |
-| E5 | Папка не внутри чужого sync root (OneDrive) | `CfGetSyncRootInfoByPath` по цепочке родителей в краткоживущем процессе FilterLight без повышения прав | M5: папка вне OneDrive **[проверить]** |
-| E6 | Права: чтение и запись в папку звуков и в `My Games` | Создать, прочитать и удалить тестовый файл | Сообщение с путём, выбрать другую папку |
-| E7 | Регистрация и подключение sync root | Код `CfRegisterSyncRoot` / `CfConnectSyncRoot`; соединением владеет отдельный процесс FilterLight без повышения прав | M6 с HRESULT → режим oplock |
-| E8 | Сгенерированный фильтр актуален | Хэш исходного фильтра | Предложить перегенерировать |
-| E9 | Звуковые файлы на месте | Атрибуты, `CfGetPlaceholderInfo` | Восстановить молча, записать в лог |
-
-### 6.3. Проба способов (самотест)
-
-1. Служебный файл `sounds\_probe.wav`. На нём включаем Cloud Files и oplock.
-2. **Отдельный процесс** `FilterLight.exe --probe <путь>` открывает файл так же, как игра (share `Read`), читает 64 КБ и закрывает.
-3. Ждём до 2 с. Для Cloud Files сверяем PID события с PID пробного процесса.
-
-| Cloud Files | Oplock | Режим | Пользователю |
-|---|---|---|---|
-| ✔ | ✔ | `cloudfiles` (oplock выключаем) | ✔ «Всё работает» |
-| ✔ | ✖ | `cloudfiles` | ✔ (в лог: oplock не сработал) |
-| ✖ | ✔ | `oplock` | ⚠ M7 |
-| ✖ | ✖ | `none` | ✖ экран диагностики + «Скопировать отчёт» |
-
-### 6.4. Сообщения (черновые тексты)
-
-- **M3.** «Не работает служба Windows "Cloud Files Mini Filter Driver" (CldFlt). Её использует и OneDrive. Без неё FilterLight работает в запасном режиме. [Включить (нужны права администратора)]»
-- **M4.** «Папка для звуков должна быть на диске NTFS (сейчас `{fs}`). [Выбрать папку]»
-- **M5.** «Папка для звуков не должна быть внутри OneDrive или другой облачной папки (`{provider}`). [Папка по умолчанию] [Выбрать]»
-- **M6.** «Windows не дала подключить папку звуков (`{hresult}`). Включён запасной режим.»
-- **M7.** «Запасной режим. Функция ещё не доведена: возможны ложные срабатывания (например, когда файлы открывает антивирус), одновременные дропы сливаются. Чтобы включить основной режим, нужны: Windows 10 1709+, диск NTFS, папка вне OneDrive и работающая служба CldFlt.»
-
----
-
-## 7. Фильтр
-
-- **R1.** Исходный фильтр только читаем. Пишем `<имя>-FilterLight.filter` рядом с ним.
-- **R2.** В выбранных блоках строка звука (`PlayAlertSound*`, `CustomAlertSound*`) заменяется на `CustomAlertSound "<абсолютный путь>\<событие>.wav" <громкость из исходника>`. Остальное в блоке не трогаем: Show/Hide, цвета и порядок остаются авторскими.
-- **R3.** Исходный фильтр изменился (обновление FilterBlade или NeverSink) → уведомление и «Перегенерировать». Делать ли это автоматически — **[вопрос]**.
-- **R4.** Минимальный фильтр FilterLight (§6.1 шаг 3б) — отдельный шаблон, поставляется с программой.
-
----
-
-## 8. Ошибки (сводно)
-
-| Ситуация | Поведение |
-|---|---|
-| Исключение в колбэке Cloud Files или oplock | Ловим внутри, пишем в лог. Наружу не выпускаем |
-| Плагин действия упал, завис или недоступен | Таймаут, ошибка в статусе плагина. Остальные действия выполняются. Очередь не копим |
-| Звуковой файл удалили или испортили | Восстанавливаем (E9) |
-| FilterLight упал | Звук в игре работает (P4). На следующем запуске — быстрые проверки |
-| Oplock: наш поток завис | Игра ждёт подтверждения → возможна пауза звука. Нужны отдельный поток, «сначала подтверждаем, потом логика» и watchdog |
-| Две копии программы | Mutex: вторая копия активирует первую и выходит |
-| «Сброс» или удаление программы | `CfUnregisterSyncRoot`, удалить наши фильтры (по подтверждению) и папку данных |
-
----
-
-## 9. План тестов **[проверить]**
-
-- [ ] PoE2, фильтр на Cloud Files.
-- [ ] Уники и белые предметы, блок `Show` без условий.
-- [ ] Реальный дроп на картах: пачки по 10+, бой.
-- [ ] Громкость фильтра 0, игра в фоне: открывается ли файл вообще.
-- [ ] Вход в зону, где на земле уже лежат предметы.
-- [ ] Oplock в игре: ложные срабатывания при загрузке фильтра.
-- [ ] Абсолютный путь в `%LOCALAPPDATA%`.
-- [ ] P4: игра читает звуки, когда FilterLight закрыт.
-- [ ] E5: `Documents` в OneDrive.
-- [ ] X1: сохранение встроенного звука.
-- [ ] Чистая Windows 10 22H2.
-
----
-
-## 10. Платформы и язык **[TBD]**
-
-| ОС | PoE | Как ловить открытие файла | Статус |
-|---|---|---|---|
-| Windows 10 1709+ / 11 | PoE1, PoE2 | Cloud Files, oplock | Проверено |
-| Linux (Steam Proton) | Через Proton | `inotify` `IN_OPEN` / `IN_CLOSE_NOWRITE` (без root), возможно `fanotify` | Гипотеза |
-| macOS | PoE1 (нативный клиент), PoE2 **[проверить]** | Нет простого аналога: File Provider (аналог Cloud Files), Endpoint Security (нужен entitlement), macFUSE | Исследовать |
-
-Ядро (события, склейка, правила, плагины, конфиг) не зависит от ОС. От ОС зависят только плагины-источники и хранение (пути, секреты, автозапуск).
-
-Язык выбираем позже. Кандидаты:
-- **.NET** — уже есть прототип, работает на Windows, macOS и Linux;
-- **Rust** или **Go** — один бинарник.
-
----
-
-## 11. Бэклог (после ядра)
-
-- Библиотека световых эффектов.
-- Приоритеты событий и правила склейки по важности.
-- Тихие часы.
-- Подавление по контексту: хайдаут, город.
-- Отладочный UI логов.
-- Автозапуск: с Windows или вместе с игрой.
-- Трей.
-- Локализация (ru/en).
-- Прямые плагины WLED, Xiaomi, HomeKit, Alexa.
-- Скачивание и автообновление фильтров.
-- Подпись кода.
-
----
-
-## 12. Решения и открытые вопросы
-
-Решено 2026-12-20:
-- **Ядро — Rust** (кроссплатформенное). Платформенный слой Windows (Cloud Files, oplock, проверки окружения) — C#. UI — TBD (общий кроссплатформенный, например React-based). Архитектура ядра: ../architecture/core.md.
-- Плагины первой версии: `webhook`, `mqtt`, `home-assistant`, `tuya`.
-- Звук по умолчанию — «свист», как у FilterBlade. Свои звуки из фильтра пользователя сохраняем. Тишины нет.
-- Склейка настраивается в UI. Правила — пока минимальные AND/OR.
-
-Открыто:
-1. S-1/S-2: источник и лицензия «свиста» и оригинальных звуков (§5.1).
-2. Фильтр отсутствует: скачивать NeverSink или генерировать минимальный? Перегенерировать при обновлении автоматически или по кнопке?
-3. Oplock включать автоматически или только с согласия пользователя?
-4. ~~Язык и платформы~~ → решено ниже.
+# FilterLight product specification
+
+FilterLight turns observed Path of Exile 1 and 2 events into user-configured actions. Its
+primary use is detecting a drop through the sound selected by an item filter and forwarding the
+event to an integration. The desktop application runs on Windows. The portable Rust core owns
+event processing and policy, a C# host supplies Windows services, and the React dashboard
+configures and inspects the application. See [Core architecture](../architecture/core.md) for
+runtime contracts.
+
+## Safety and product boundaries
+
+| Principle | Requirement |
+| --- | --- |
+| P1. Leave the game alone | Use documented OS APIs and approved user-level data sources. Never read game memory, inject code, hook the game, inspect or extract game assets, intercept game traffic, or capture the screen for event detection. |
+| P2. Observe owned sounds | Observe only sound files owned by FilterLight. Use official item filter directives. Read the user-selected original filter and approved context files without changing them. |
+| P3. Preserve the original | Generate a distinct filter copy and verify that the destination does not alias the original. |
+| P4. Keep audio independent | The game must be able to read installed sounds when FilterLight is closed or has exited unexpectedly. Installed sound files contain the full audio data locally. Verify this in the game as part of release acceptance. |
+| P5. Run unprivileged | Normal operation uses the current user, without elevation, administrator privileges or a custom kernel driver. |
+| P6. Isolate integrations | The core emits intents through shared plugin contracts. Concrete action and platform adapters belong at composition. |
+
+Keep secrets in the OS-protected store and persist only versioned references in configuration.
+Exclude credentials, private chat, raw log and INI contents, and sensitive request or connection
+details from diagnostics. User-visible errors require a stable code, severity, localized message
+and a test of the default English rendering.
+
+Prefer maintained libraries behind replaceable adapters and record justified exceptions. Keep
+features removable through composition, and exercise both success and failure paths. English is
+the source language for code, operating messages and the default UI.
+[Engineering instructions](../../AGENTS.md)
+
+## Sources and event behavior
+
+Enable each source independently for each game.
+
+| Source | Evidence | Application events |
+| --- | --- | --- |
+| Filter sound | An open of an owned file in the active sound generation, attributed to a verified game session under the detector's rules | `drop` with the configured event name for the selected filter binding |
+| Game context | Approved lines from the game's `Client.txt`, plus process snapshots | Game start and exit, zone change and death. Attach available zone, town and hideout context to later events. |
+| Filter selection | Approved keys from the game's user INI | Saved filter selection and separately qualified load evidence for status and troubleshooting |
+
+A game session requires a PID, process creation time, and full executable path verified against
+a confirmed installation. Sounds are detected from opens. Observing an open does not establish
+that the sound was audible. FilterLight does not read or change game volume, mute or audibility,
+and does not provide a built-in silent mode. A user-supplied sound uses the normal custom-sound
+path.
+
+Treat saved selection, successful filter load, a verified game open, action delivery and the
+physical effect as separate observations. Read `production_Config.ini` for PoE1 and
+`poe2_production_Config.ini` for PoE2 in the game's Windows Documents folder. An absent,
+unreadable or unfamiliar value is `Unknown`. An INI mismatch can produce guidance while verified
+opens still drive drop events. For PoE2, coincident selection and last-success values alone do
+not establish that the current copy loaded in game.
+[In-game verification](../testing/game-manual-checklist.md)
+
+Pipelines match event type and optionally game and event name, evaluate conditions and produce
+one or more actions. A rule can combine supported event and context fields using `all`, `any`
+and `not`. Unknown context propagates through conditions and skips by default. Coalescing uses a
+fixed window per pipeline and game session, with optional separation by event name. A leading
+window runs the first event immediately and suppresses its followers. A trailing window waits
+until the end and runs with the batch count. A new event never extends the current window.
+
+## Windows detection and setup
+
+The user confirms the game locations and selects a local item filter or the
+[bundled starter template](../../filters/minimal.filter). Inspect a local copy of any online
+filter the user wants to instrument. The setup flow covers source checks, event and sound
+bindings, publication, target connection validation and the user's selection of the generated
+filter in the game. Checking a connection and testing a real action are separate operations.
+
+Cloud Files is the preferred Windows detector. In automatic mode the core selects it when
+the Cloud Files APIs available since Windows 10 version 1709, running `CldFlt`, an NTFS sound
+directory, sync-root ownership checks, directory access and the detector probe all pass.
+Check the directory and its ancestors for another sync root, including OneDrive. Store sounds
+outside those roots. Obtain Windows Documents and application-data locations through Known
+Folders, including redirected Documents.
+[Windows bootstrap](../../host/FilterLight.Host/Bootstrap/README.md)
+
+Run the operational detector probe against a disposable owned file in a separate probe
+directory. A short-lived child opens and reads the file within a two-second observation window.
+Cloud Files attribution must agree with the known child identity. The probe creates no user
+event. A bounded, unelevated helper performs sync-root metadata checks, and a supervised
+per-connection helper owns the Cloud Files provider connection.
+[Engineering decisions](../architecture/ADR.md)
+
+In automatic mode a failed Cloud Files check triggers the oplock probe. If it passes, select
+oplock and surface `source.fallback_oplock` with the failure reason and recovery steps. Oplock
+lacks process attribution. It is less reliable for frequent drops and can delay a game open
+until the break is acknowledged. Acknowledge the break before forwarding facts or doing
+diagnostic work. The core accepts oplock candidates only with an unambiguous live session for
+that game and suppresses recognized filter probes. If neither detector qualifies, disable sound
+detection for that game and report `source.no_detector` with its impact. Context and other
+unaffected automation can continue. Recheck on startup, material environment or source changes,
+or an explicit user request.
+
+## Filters and sound assets
+
+- Read the original filter as a snapshot. Replace the selected block's supported alert directive
+  with `CustomAlertSound` and an absolute path to the owned event WAV. Preserve the original
+  volume token and other block content. The planner documents handling for omitted built-in
+  volume, unsupported alert variants, imports and duplicate or stale blocks.
+  [Local filter plans](../../filters/README.md)
+- Publish a separate copy in the game's local filter directory. The dashboard suggests
+  `FilterLight.filter` and allows another name. Publish or verify the required sound generation before arming observation.
+  The user selects the generated filter in the game.
+- Reuse the user's readable custom audio through a local owned copy. Use the original bundled
+  two-note whistle when a selected source uses a built-in alert or lacks reusable audio and the
+  user has chosen no replacement. Built-in audio stays inside the game. Keep asset provenance
+  and distribution terms with bundled files. [Sound provenance](../../sounds/LICENSES.md)
+- Custom audio input is limited to 5 MiB and 50 ms through 10 s of audio. Report a warning above
+  3 s. Prepare and validate the owned WAV outside the observation root before publishing it.
+  Preview reads an owned copy outside the detector root. A verified backup can restore a damaged
+  owned sound. [Audio preparation](../../host/FilterLight.Platform/Audio/README.md)
+- Report `filter.source_changed` when the original changes or when the published sound
+  generation disagrees with current bindings. Offer regeneration. A binding mismatch disables
+  only that game's sound source until a matching generation is accepted. Keep other sources and
+  games operating.
+
+## Targets, delivery and tests
+
+| Registered target | Supported action family | Delivery evidence |
+| --- | --- | --- |
+| Webhook | HTTP POST with configured JSON and safe event-value substitution | Expected HTTP response |
+| MQTT | Publish to a configured broker and topic | Client acceptance for QoS 0 or broker acknowledgement for QoS 1, with possible duplicates |
+| Home Assistant | REST event and service calls, plus targeted MiBoxer actions | Home Assistant API acceptance |
+
+Targets are configured explicitly and validated against each plugin's manifest. A capability
+check can narrow what a configured entity supports. Select the integration that matches the
+actual MiBoxer controller. Smart Life Wi-Fi uses a user-defined scene imported into Home
+Assistant. For other controllers, use a supported native Home Assistant light flash or a
+Zigbee2MQTT blink. The selected route performs one configured action without switching
+protocols. Direct Tuya is outside the desktop registry. [MiBoxer setup](../testing/miboxer.md) ·
+[Discovery boundaries](../architecture/discovery.md)
+
+A timeout after dispatch can leave delivery `Unknown`. Retry unconfirmed work only under an
+explicitly supported policy with safe semantics. A successful response or acknowledgement does
+not verify a light flashed or a subscriber ran an automation. A user can record the observed
+result separately. Unavailable targets cannot accumulate a backlog; other targets continue.
+
+Use `DryRun` to inspect pipeline behavior without dispatch. `LogOnly` evaluates real
+observations without dispatch. `Paused` continues health and observation while preventing new
+actions. A synthetic test event or direct test action can dispatch only under the live-mode and
+explicit confirmation rules. An integration probe must not fire real actions as a side effect.
+Verify game-to-action behavior with a controlled in-game test and separately record hardware
+observations. [Reliability](../architecture/reliability.md) ·
+[Acceptance evidence](../testing/release-evidence.md)
+
+## Storage and recovery
+
+| Data | Windows location or owner |
+| --- | --- |
+| Configuration, last-good copy and migration backup | `%APPDATA%\FilterLight` |
+| Versioned encrypted secret blobs | `%LOCALAPPDATA%\FilterLight\secrets`, Windows DPAPI for the current user |
+| Owned sounds, staged uploads and diagnostics | Local FilterLight profile with owned subdirectories |
+| Generated filter | Confirmed local game filter directory in Documents |
+
+The core owns configuration semantics, validation, migration, revision and activation. The host
+writes bytes atomically under an expected-primary check. Recover from a validated last-good
+snapshot when policy permits. Treat an unsupported newer schema as read-only and preserve the
+original file. Reconcile a timed-out commit with a serialized read-back before accepting another
+write. [Configuration schema](../../schemas/config/config-document.schema.json) ·
+[Windows storage](../../host/FilterLight.Platform/Storage/README.md)
+
+Show active `Warning`, `Error` and `Critical` Problems in the dashboard. Use an application or
+native fallback modal only for `Critical`, defer it during fullscreen game play, and route only
+`Error` and `Critical` to the Windows Event Log. The tray reflects application state and active
+impact. Acknowledgement clears the new indication while the underlying problem remains active.
+Never claim completed game or hardware verification based on a controlled fixture.
+[Reliability and notification policy](../architecture/reliability.md) ·
+[Game and hardware checks](../testing/game-manual-checklist.md)

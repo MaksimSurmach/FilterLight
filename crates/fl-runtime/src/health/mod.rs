@@ -1,4 +1,4 @@
-//! Actor-side adapters between health policy, host observations and FL-19 workers.
+//! Actor-side adapters between health policy, host observations and plugin workers.
 use crate::plugins::{DispatchError, PluginRuntime, RuntimeEvent};
 use fl_domain::{
     action::{ExecutionCompletion, ExecutionOutcome, FaultKind, PluginFault, TargetHandle},

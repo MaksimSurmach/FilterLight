@@ -17,17 +17,17 @@ Within API major 1, new response fields, capabilities, methods and dotted diagno
 
 ### Reading newer outputs
 
-The owner selected `Unknown` fallback on 2026-12-20. The published schemas remain strict for producers, host input, configuration, plugin registration, method authorization and protocol constants. Clients reading API results and notifications use the [output reader inventory](fixtures/output-readers.json). Each root lists JSON Pointers to string enum schemas. Follow references to other listed schemas. An empty list can still inherit fields through references. Apply the manifest entry only when reading plugin listings.
+The published schemas remain strict for producers, host input, configuration, plugin registration, method authorization and protocol constants. Clients reading API results and notifications use the [output reader inventory](fixtures/output-readers.json). Each root lists JSON Pointers to string enum schemas. Follow references to other listed schemas. An empty list can still inherit fields through references. Apply the manifest entry only when reading plugin listings.
 
 Map an unfamiliar nonempty enum string at those locations to the client-only value `Unknown`. Preserve recognized values, arbitrary codes and the rest of the response. For a new tag in a listed union, retain just its discriminator set to `Unknown` and discard the unfamiliar payload. An unknown delta section requires snapshot resynchronization. Never execute an unknown action or remedy, grant access, or infer successful delivery from this fallback. Preserve the ordinary validation failures for missing fields, wrong types, empty tokens and malformed payloads of recognized variants. Read-only fallback values cannot be written back as configuration.
 
-[Reader cases](fixtures/output-cases.json) identify a strict fixture, one replacement at a JSON Pointer and the expected reader value at that location. A case with `reject` must fail even in a reader. FL-03 exercises these separately from the canonical producer corpus.
+[Reader cases](fixtures/output-cases.json) identify a strict fixture, one replacement at a JSON Pointer and the expected reader value at that location. A case with `reject` must fail even in a reader. Reader tests exercise these separately from the canonical producer corpus.
 
 Every stage has a persistent `stageId`. Coalescing defaults to pipeline and game within a session. Use `groupBy: "name"` for independent names. The compiler checks uniqueness, resource relationships, reference resolution, condition depth and plugin action semantics after structural validation. Safe endpoint paths and arbitrary payloads still require review for private values. Keep credential-bearing URLs and header values in the host store.
 
 ## RPC method inventory
 
-[UiMethod](rpc/ui-method.schema.json) is the exact list eligible for an authenticated WebSocket client. [Reliability §9.2 item 7](../docs/architecture/reliability.md#92-принято-пакетом) adopts the §8 correction to core §14, expanding the allowlist to reliability §5.4. The host may also call these over FFI. Reject unknown names by default. Namespaces never grant access. Check authorization and advertised capabilities before dispatch. A valid envelope alone grants no authority.
+[UiMethod](rpc/ui-method.schema.json) is the exact list eligible for an authenticated WebSocket client. The host may also call these over FFI. Reject unknown names by default. Namespaces never grant access. Check authorization and advertised capabilities before dispatch. A valid envelope alone grants no authority.
 
 | Area | Methods |
 |---|---|

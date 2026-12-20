@@ -1,860 +1,300 @@
-# FilterLight Core — надёжность: ошибки, здоровье, уведомления, состояние, настройки, тесты
-
-Статус: **решения владельца внесены 2026-12-20** (§9). Сведено из двух независимых черновиков — Claude и Астры (Codex gpt-6.3-astra), исходники в [reviews/](reviews/). Основа — структура Астры (она полнее), вставки Claude помечены «(Claude)». Решения и открытые вопросы — **§9**.
-
-## 1. Основные решения
-
-Сохраняю решения D1–D10 из [core.md](core.md), включая поправки из [ревью Астры](reviews/2026-12-20-astra.md). Предлагаю добавить четыре подсистемы внутри ядра.
-
-| Подсистема | Ответственность |
-|---|---|
-| `ProblemRegistry` | Единый реестр обнаруженных проблем, их жизненного цикла и истории |
-| `HealthManager` | Оценка работоспособности компонентов, планирование проверок и восстановления |
-| `NotificationPolicy` | Решение, о чём, когда и каким способом сообщить пользователю |
-| `StateProjector` | Производные представления состояния для UI, трея и диагностики |
-
-Все четыре подчиняются существующей модели одного владельца состояния — `core loop`. Проверки с I/O выполняются асинхронно.
-
-**Главный принцип:** неисправность должна распространяться только на зависимые от неё функции. Недоступность лампы не останавливает детектор дропов. Отсутствие `Client.txt` не отключает Cloud Files. Неработающий WebView2 не останавливает настроенные автоматизации.
-
----
-
-## 2. Модель ошибок
-
-### 2.1. Уровни (решение владельца: классы ошибок = уровни, без лишних категорий)
-
-| Уровень | Смысл | Примеры | Куда попадает |
-|---|---|---|---|
-| `Warning` | Работает, но хуже или ненадёжно | Работаем на oplock вместо Cloud Files; конфиг восстановлен из `last-good`; цель отвечала с ошибками, но сейчас отвечает; `Client.txt` пропал (зоны/смерти недоступны, дропы работают) | Внутренние уведомления |
-| `Error` | Конкретная функция не работает, нужно вмешательство или ожидание восстановления | Цель недоступна; HA 401; Tuya — неверный ключ; в игре выбран не наш фильтр; пайплайн невалиден; нет секрета; настройки не сохраняются | Внутренние уведомления + журнал событий Windows |
-| `Critical` | FilterLight не может делать главное — ловить дропы и выполнять действия | Не работает ни Cloud Files, ни oplock; DLL/ABI ядра не совпадает; ядро упало (`Faulted`); не создался ни конфиг, ни конфиг по умолчанию | **Модальное окно** + внутренние уведомления + журнал событий Windows |
-
-Чего **нет** в уровнях:
-- **Штатные исходы** — условие не прошло, события склеились, файл открыл не PoE, вытеснено, просрочено. Это не ошибки. Они пишутся только в трассу прогона, чтобы в UI можно было посмотреть «почему не загорелось».
-- **Info** — только в лог-файл, пользователю не показываем.
-
-Уровень — свойство конкретного случая, а не типа ошибки. Например, «цель недоступна» — это `Error`; но если недоступны все цели всех пайплайнов, ядро поднимает отдельную `Critical` «не работает ни одна цепочка».
-
-### 2.2. Единая запись Problem
-
-```rust
-enum Severity    { Warning, Error, Critical }
-enum Lifecycle   { Active, Resolved }
-
-enum Subject {
-    Core, Host, Storage, WebServer, Network,
-    Game(GameId),
-    Session(SessionId),
-    Source(GameId, SourceId),
-    Filter(GameId),
-    Sound(GameId, EventName),
-    Pipeline(PipelineId),
-    Stage(PipelineId, StageId),
-    Plugin(PluginId),
-    Target(TargetId),
-    Resource(ResourceKey),
-}
-
-enum Recovery {
-    Automatic,
-    AfterConfigChange,
-    AfterUserAction,
-    AfterRestart,
-    None,
-}
-
-struct Problem {
-    id: ProblemId,
-    code: ProblemCode,
-    severity: Severity,
-    subject: Subject,
-    lifecycle: Lifecycle,
-
-    first_seen: Timestamp,
-    last_seen: Timestamp,
-    occurrences: u64,
-    resolved_at: Option<Timestamp>,
-    acknowledged_at: Option<Timestamp>,
-
-    retryable: bool,
-    recovery: Recovery,
-    next_retry_at: Option<Timestamp>,
-
-    cause: Option<ProblemId>,
-    impact: Vec<PipelineId>,
-    details: SafeParams,
-    actions: Vec<Remedy>,
-    diagnostic_id: Option<DiagnosticId>,
-}
-```
-
-- `code` — стабильный машинный идентификатор, например `source.cloudfiles.root_missing`. Текст локализуется по коду и параметрам.
-- `details` — разрешённые параметры сообщения. HRESULT, тип устройства, HTTP-статус, длительность. Секреты, содержимое чата и полные URL с токенами исключены.
-- `actions` — декларативные варианты исправления: `Retry`, `OpenSettings`, `SelectFolder`, `RegenerateFilter`, `ReplaceSecret`, `Restart`, `CopyDiagnostics`.
-- `retryable` означает возможность повторить диагностику или восстановление компонента. Безопасность повтора конкретного действия определяется отдельно.
-- `cause` связывает производные проблемы с первопричиной. Например, пропала сеть и вслед за ней недоступны пять целей.
-- **(Claude) `impact: Vec<PipelineId>`** — какие пайплайны из-за этой проблемы не работают или работают частично. Ядро вычисляет это по зависимостям: источник игры → пайплайны игры, цель → пайплайны с этой целью. Пользователю важно не «HA 502», а «не работают: "Дивайн → HA", "Смерть → HA"».
-
-### 2.3. Жизненный цикл
-
-```rust
-raise(key, observation)
-update(key, observation)
-resolve(key, evidence)
-acknowledge(problem_id)
-```
-
-1. Ключ дедупликации — `(code, subject)`. Разные файлы или другие компоненты различаются устойчивыми идентификаторами в типизированном `subject`.
-2. Первое появление создаёт `Active`. Повтор обновляет время, счётчик, диагностику и при необходимости тяжесть.
-3. `ack` означает «пользователь видел». Работоспособность и цвет трея от этого не меняются.
-4. `resolve` требует положительного подтверждения восстановления либо удаления соответствующего компонента.
-5. Повтор после разрешения создаёт новый эпизод с новым `ProblemId`. Старое подтверждение на него не распространяется.
-6. Повышение тяжести сбрасывает `ack`. Временное отсутствие новых ошибок само по себе проблему не закрывает.
-7. Активные проблемы ограничиваются числом компонентов и допустимых кодов. История — последние 500 эпизодов, переполнение учитывается метрикой.
-8. После рестарта состояние проверяется заново. История сохраняется через хост по возможности, но её потеря не блокирует запуск.
-
-### 2.4. Распространение ошибок
-
-Компоненты возвращают типизированные результаты. Только core loop принимает решение о регистрации проблемы.
-
-```rust
-enum StageDecision { Continue, Drop(DropReason), Hold(Instant) }
-type StageResult = Result<StageDecision, StageFault>;
-
-enum Delivery { NotSent, Accepted, Confirmed, Unknown }
-
-struct ActionResult {
-    execution_id: ExecutionId,
-    generation: Generation,
-    outcome: Result<Success, PluginFault>,
-    delivery: Delivery,
-    latency_ms: u32,
-}
-```
-
-**Решение владельца (2026-12-20).** Подтверждение отмены завершает намерение отдельно от `ActionResult`. Для отмены в `IntentTrace` записываются `state: Cancelled` и `delivery` без `result`. Если запрос уже мог уйти и подтверждения нет, сохраняется `Unknown`. У `ActionResult` остаются только успех и ошибка.
-
-| Слой | Преобразование ошибок |
-|---|---|
-| Host / FFI | C# перехватывает исключения своих колбэков, передаёт `host.fault` с типом операции и кодом ОС. Ошибка ABI обрабатывается самим хостом |
-| Источник | `source.fault` с игрой, источником, поколением и причиной. Ядро выбирает повтор, резервный режим или остановку источника |
-| Verify / enrich | Чужой PID — `Outcome`. Недоступный process watcher — `Problem`. Недостающий контекст — `Unknown` |
-| Стадия | `Drop` штатный. Ошибка вычисления завершает данный Run. Нарушение инварианта изолирует стадию или пайплайн |
-| Арбитр | `Expired`, `Preempted`, `Cancelled` штатные. Систематические потери, зависшая отмена и ошибка восстановления — `Problem` |
-| Плагин | Типизированные `Transport`, `Timeout`, `Auth`, `Rejected`, `Busy`, `Unsupported`, `Protocol`, `Panic` |
-| Конфиг | Некорректный пользовательский patch возвращает RPC-ошибку с путём поля. Повреждение сохранённого файла создаёт `Problem` |
-| Хранилище | `storage.read_failed`, `write_failed`, `disk_full`, `commit_unknown`, `secret_unavailable` |
-| Веб-сервер | Ошибка bind или остановка сервера — `Problem`. Отдельный невалидный запрос — RPC-ошибка и счётчик |
-| Само ядро | Panic на границе изолированного плагина отключает плагин. Нарушение целостности core loop переводит ядро в `Faulted` |
-
-**Не создаём Problem на каждое неудачное действие.** Неудача всегда остаётся в Run. Повторяющиеся или требующие вмешательства причины попадают в реестр.
-
-### 2.5. Гарантии доставки
-
-| Плагин | Что означает успех | Повтор после таймаута |
-|---|---|---|
-| Webhook | Получен ожидаемый HTTP-ответ | Запрещён по умолчанию. Допустим при согласованной идемпотентности |
-| MQTT QoS 0 | Сообщение передано клиенту на отправку | Автоматически повторно не публикуем |
-| MQTT QoS 1 | Получен PUBACK брокера, возможны дубликаты | Повторами управляет MQTT-клиент в пределах политики актуальности |
-| HA | API принял событие или вызов сервиса | Запрещён для произвольных событий и сервисов |
-| Tuya | Получено подтверждение команды, при необходимости сверено состояние | Только для безопасных команд установки состояния после сверки |
-
-Для MQTT подтверждение брокера не гарантирует выполнение автоматизации подписчиком, что соответствует [спецификации MQTT](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html).
-
-Таймаут после отправки — `Failed { delivery: Unknown }`. Пользователь видит «Не получено подтверждение, действие могло выполниться». Для длительного эффекта отдельно фиксируются отправка, подтверждение, окончание и восстановление.
-
----
-
-## 3. Уведомления пользователя
-
-### 3.1. Два способа (решение владельца)
-
-| Уровень | Модальное окно | Внутренние уведомления (список в приложении) | Журнал событий Windows |
-|---|---|---|---|
-| `Critical` | **Да**, один раз на эпизод проблемы | Да | Да |
-| `Error` | — | Да | Да |
-| `Warning` | — | Да | — |
-| Штатные исходы, Info | — | — (только трасса и лог-файл) | — |
-
-- **Внутренние уведомления** — это и есть активные записи `ProblemRegistry`. Запись есть, пока проблема активна, и исчезает сама при `Resolved`. Никаких всплывающих toast ОС, никакого ограничения частоты — показывать нечего, кроме списка.
-- **Модальное окно** — только `Critical`. Если UI жив, окно рисует UI. Если UI нет (DLL, ABI, WebView2, ядро упало) — нативный диалог хоста (§3.3). Кнопки берутся из `actions` проблемы: «Повторить», «Открыть настройки», «Скопировать отчёт», «Выход».
-- **Трей** — не уведомление, а индикатор: значок показывает худший активный уровень (нет проблем / `Warning` / `Error` / `Critical`) и число записей. Хост берёт это из `TrayView`.
-- **«Понял» (ack)** — гасит подсветку «новое» у записи и не даёт модалке повториться. Уровень, трей и само наличие записи не меняются, пока проблема не ушла.
-- Повышение уровня (`Error` → `Critical`) сбрасывает `ack` и снова разрешает показ модалки в рамках того же `ProblemId`. Запись в журнале событий Windows остаётся одна на эпизод.
-
-### 3.2. Игра в полноэкранном режиме
-
-Хост передаёт `foreground { game, fullscreen }` — по активному окну и его границам, без захвата изображения.
-
-Пока игра на переднем плане в полноэкранном режиме:
-- модальное окно **не показываем** и окно FilterLight не активируем: копим;
-- список уведомлений и трей обновляются как обычно;
-- после выхода из полноэкранного режима ждём 5 с и показываем **одно** модальное окно со сводкой `Critical`, которые ещё активны. Уже ушедшие задним числом не показываем.
-
-Настройка `notifications.deferWhileFullscreen` (по умолчанию `true`).
-### 3.3. Если UI не запустился
-
-У хоста должен быть минимальный независимый аварийный интерфейс с локализованными текстами и кодом ошибки.
-
-| Отказ | Поведение |
-|---|---|
-| DLL отсутствует, ABI/RPC несовместимы | Отказ запуска ядра, нативное сообщение с версиями и рекомендацией переустановки |
-| Нет WebView2 | Открыть системный браузер с одноразовым кодом. В фоне сохранить работающие автоматизации |
-| Занят 55505 | Перебрать 55506–55515, затем порт 0, получить фактический адрес |
-| Невозможно открыть любой loopback-порт | Продолжать с валидным конфигом, предоставить через трей повтор запуска сервера и диагностику |
-| Первый запуск, недоступны все способы настройки | Нативный диалог с причиной, повтором, копированием отчёта и выходом |
-| Ядро перестало отвечать | Независимый watchdog хоста, остановка источников, красный трей, предложение перезапуска |
-| Недоступна запись логов | Ограниченный буфер диагностики в памяти, возможность копирования |
-
-Хост реализует аварийную политику только пока ядро недоступно. После успешного `core.init` накопленные факты передаются в общий реестр.
-
----
-
-## 4. Health model
-
-### 4.1. Состояние компонента
-
-```rust
-enum HealthState {
-    Disabled, Starting, Waiting, Healthy,
-    Degraded, Unavailable, Blocked, Unknown,
-}
-
-enum Evidence { Passive, ActiveProbe, UserConfirmed, Inferred }
-
-struct Health {
-    subject: Subject,
-    state: HealthState,
-    evidence: Evidence,
-    checked_at: Option<Timestamp>,
-    last_success: Option<Timestamp>,
-    last_failure: Option<Timestamp>,
-    consecutive_failures: u32,
-    consecutive_successes: u32,
-    latency_ms: Option<u32>,
-    next_check: Option<Instant>,
-    problems: Vec<ProblemId>,
-}
-```
-
-`Waiting` — штатно ждём зависимость, например запуск игры. `Blocked` — требуется исправить настройку. `Unknown` — недостаточно достоверных данных.
-
-Предлагаю отдельно хранить **готовность** компонента и **результат последней операции**. Исправный HTTP-сервер может отклонять конкретный шаблон запроса.
-
-### 4.2. Что и как проверять
-
-| Компонент | Пассивная проверка | Активная проверка, значение по умолчанию |
-|---|---|---|
-| Core | Progress counter, задержка Q1, опоздание таймеров | Хост проверяет heartbeat раз в 2 с, подозрение после 6 с |
-| Host | Ответы RPC, состояние диспетчера и источников | Heartbeat раз в 2 с, отдельная проверка выполнения команд |
-| Storage | Результаты чтения и записи | Старт, изменение путей, ручная проверка, повтор после отказа |
-| Web server | Ошибки accept, завершение worker | Контроль задачи, локальная проверка доступности раз в 60 с |
-| Process watcher | `game.started/exited` | Сверка списка процессов раз в 1 с |
-| GameSession | PID, время запуска, путь exe, события | Сверка с полным снимком процессов |
-| Cloud Files каждой игры | Реальные open, ошибки callback, состояние подключения | Проверка регистрации и файлов раз в 60 с, полный subprocess-probe по триггерам |
-| Oplock каждой игры | Break, ACK, результат повторной установки | Watchdog потока и состояния handles, контроль раз в 1 с |
-| Client.txt каждой игры | Прочитанные строки, смещение, ошибки | Poll 250 мс, поиск отсутствующего файла раз в 10 с |
-| Выбранный фильтр | Изменение пользовательского INI, реальные открытия | При старте игры, изменениях INI и раз в 30 с |
-| Звуки и фильтр | File watcher, ошибки FMOD | E8–E9 при старте и раз в 60 с, хэш при изменении |
-| Network | Ошибки DNS/connect, события ОС | Состояние интерфейсов и маршрутов при изменении, сверка раз в 60 с |
-| Plugin | Setup, ошибки выполнения, panic | Проверка жизненного цикла, возможности манифеста |
-| Target | Реальные результаты действий, latency | Специфичная для плагина проверка |
-
-Отсутствие дропов, смертей или новых строк лога в течение нескольких часов **не является доказательством отказа**.
-
-### 4.3. Проверка игры и фильтра
-
-**Игра запущена.** Хост определяет путь процесса и `(pid, processStartTime)`. Ядро сопоставляет путь с подтверждённой установкой PoE1 или PoE2. Одного имени процесса недостаточно — в [исследовании проекта](../research/research.md) у обеих игр совпадают имена exe.
-
-- При запаздывании watcher используется `PendingVerify` из §6 core.md: 200 мс, максимум 32 события.
-- При недоступности информации о процессе возвращаем `Unknown`, без создания вымышленной сессии.
-- Oplock не даёт PID. При нескольких сессиях одной игры запрещаем произвольную привязку к первой. В v1 предлагаю отклонять неоднозначные события с `ambiguous_session`.
-
-**Наш фильтр выбран.** Читаем исключительно пользовательские настройки в Known Folder `Documents`, включая перенаправление через OneDrive.
-
-| Игра | Файл |
-|---|---|
+# FilterLight reliability
+
+The Rust core loop owns mutable application state and decides what failures
+mean. Windows supplies platform facts and performs OS operations. Workers
+own I/O, native handles, sockets and secret leases. They return bounded,
+typed results to the core. One failed source, target or UI component affects
+only the automation that depends on it. The host can act independently when
+the core cannot start or respond.
+
+## Problems and impact
+
+| Severity | Meaning | Example |
+| --- | --- | --- |
+| `Warning` | A feature works with reduced reliability or a related feature is missing. | Oplock fallback, recovery from last-good configuration, or missing game context while sound detection works. |
+| `Error` | A specific function cannot operate until recovery or intervention. | A missing secret, unavailable target, failed configuration write or invalid pipeline. |
+| `Critical` | The application cannot perform its essential work. | No usable sound detector, an incompatible core ABI or a faulted core loop. A separate aggregate problem can report that no configured automation can run. |
+
+Failed conditions, coalescing, foreign processes, expired intents and expected
+cancellation are execution outcomes recorded in traces. Informational events go
+to logs. Individual action failures remain in their runs. Persistent or
+actionable causes also enter the problem registry.
+
+A `Problem` carries a stable dotted code, typed subject, severity, lifecycle,
+safe message parameters and available remedies. Optional cause and impact
+fields link related problems and identify affected pipelines. The placement
+of a problem and its severity depend on actual impact. The presentation layer
+renders English defaults and localizes the whole message by code. Unknown
+codes retain their supplied severity and get a readable fallback. Use safe
+parameters such as an OS error code, HTTP status or duration. Exclude secrets,
+auth headers, token-bearing URLs and private chat.
+
+Deduplicate active episodes by `(code, subject)`. Repeats update the count,
+timestamps and evidence. Acknowledgement clears the new indicator and
+suppresses a repeat modal. Severity, tray status and activity follow the
+underlying condition. Escalation clears acknowledgement. Resolve an episode
+on positive recovery evidence or removal of the subject. A recurrence
+receives a new episode ID. Bound active records by known subjects and keep up
+to 500 resolved episodes. Recheck actual component state on startup.
+
+Use a typed component fault for failures. An expected stale result is scoped
+to its operation or generation. Invalid user input returns an RPC fault with
+safe field paths. Damaged persisted configuration raises a Problem. A
+catchable plugin panic isolates the failed plugin. An invariant failure in
+the core loop can move the core to `Faulted`. Native process crashes require
+a separate process boundary for full isolation. Exceptions and panics must
+stay inside their side of FFI.
+
+## Delivery semantics
+
+A run records action success or failure independently of component health.
+`NotSent`, `Accepted`, `Confirmed` and `Unknown` describe delivery evidence.
+A cancellation acknowledgement terminates the intent separately. Its trace
+has `state: Cancelled` and `delivery`, without an `ActionResult`. If a
+request might have left the process, an unconfirmed outcome uses `Unknown`.
+
+| Integration | Evidence of delivery |
+| --- | --- |
+| Webhook | The configured endpoint returned an expected HTTP status. |
+| MQTT QoS 0 | The transport accepted the publication for sending. |
+| MQTT QoS 1 | The broker sent PUBACK. Protocol retries can produce duplicates. |
+| Home Assistant | The API accepted the event or service call. |
+
+A timeout after possible send leaves `delivery: Unknown`. Default to zero
+automatic application retries. Permit a retry only for a safe, explicit
+idempotency contract within the action's freshness deadline. An MQTT reconnect
+must discard expired work. A broker acknowledgement or API reply does not
+establish a downstream effect. Record subscriber, entity or physical
+confirmation separately. For timed effects, distinguish start, completion and
+restoration. Serialize actions and recovery through one executor per physical
+resource and apply generation checks to late replies.
+
+## Notifications and emergency operation
+
+The application notification list reflects active Problems. Windows Event Log
+receives Error and Critical episodes. The tray projects the worst active
+severity, mode and active problem count. A Critical episode can open one
+modal, with remedies drawn from the problem. Use the internal list for Warning
+and Error and leave OS toast notifications disabled.
+
+The host reports a foreground game and fullscreen geometry through documented
+window APIs. While a game is foreground and fullscreen, update the list and
+tray without stealing focus. By default, wait five seconds after it leaves
+fullscreen, then show one summary of the Critical episodes still active.
+Acknowledgement or resolution suppresses deferred episodes as applicable.
+
+Try loopback port 55505, then 55506–55515, then a system-assigned port. Use
+the system browser with a fresh one-time launch code when WebView2 is
+unavailable. If binding fails, an already configured application can keep
+working and offer retry and diagnostics from the tray. A first run with no
+available setup interface uses the native emergency dialog. The host also
+handles missing or incompatible core binaries and unresponsive core shutdown.
+An independent watchdog stops observation producers and offers recovery.
+Keep bounded in-memory diagnostics when the log sink is unavailable.
+
+## Health and recovery
+
+Health distinguishes `Disabled`, `Starting`, `Waiting`, `Healthy`,
+`Degraded`, `Unavailable`, `Blocked` and `Unknown`. Waiting for a game is
+normal. A confirmed credential or configuration fault can block a dependent
+feature immediately. Combine passive results with bounded, read-only probes
+and track the source and freshness of evidence. A period without drops,
+log lines or errors is insufficient to infer a change in health.
+
+- With the default policy, three consecutive transient failures degrade a
+  component and five mark it unavailable. Skip new intents for an unavailable
+  target, using `target_unavailable`, and discard stale work.
+- Schedule recovery after 5, 10, 20, 30, 60, 120 and 300 seconds by default.
+  Add jitter to every probe and recovery delay, including the first probe.
+  The default jitter is 20 percent. Inject the clock and randomness for tests.
+- A half-open component admits one probe. Webhook without a safe health URL
+  uses the next eligible live request after the cooldown. Normally require
+  two successful checks to resolve a persistent problem. One successful live
+  webhook request is sufficient when there is no separate probe.
+- Recheck after network recovery, resume, game start, relevant config changes
+  or a manual request. Expire stale work on resume and revalidate connections.
+  Allow at most one probe per component, with real work taking precedence.
+- Use passive webhook evidence or a GET to its separate health URL. Never
+  send a test POST as a probe. Use MQTT connection and keepalive evidence from
+  the existing session. Use an authenticated read-only Home Assistant check
+  and distinguish 401/403, 429 with Retry-After, and transient 5xx.
+
+### Game and saved filter evidence
+
+Match the configured executable path and process lifetime `(pid,
+processStartTime)`. The games can use the same executable name. A delayed
+process lookup can enter the asynchronous verification queue for up to 200 ms,
+with at most 32 pending observations. Missing process evidence remains
+unknown. For Oplock without PID and multiple plausible sessions, record
+`ambiguous_session` and skip the event.
+
+Read only the approved keys from the game's user-owned INI under the Windows
+Documents known folder, including redirected Documents. Open it read-only
+with sharing enabled. The paths are relative to that folder.
+
+| Game | Settings file |
+| --- | --- |
 | PoE1 | `My Games\Path of Exile\production_Config.ini` |
 | PoE2 | `My Games\Path of Exile 2\poe2_production_Config.ini` |
 
-Хост открывает INI на чтение с разрешённым совместным доступом. Передаёт только разрешённые строки настроек. Ядро разбирает их в соответствии с профилем версии игры.
-
-```rust
-enum FilterSelection { Ours, Other, None, Unknown }
-enum FilterEvidence { SavedSetting, ObservedOurSound, ConfirmedInGame }
-```
-
-- `item_filter` сопоставляем с идентификатором сгенерированного фильтра. Учитываем представление имени, расширения и локального либо онлайн-фильтра по проверенным форматам конкретной игры.
-- Неизвестный формат, отсутствующий ключ, временно пустой INI или ошибка чтения дают `Unknown`.
-- После записи файла — debounce 500 мс и повторное чтение. Несовпадение показываем после двух устойчивых чтений и 10 секунд с момента запуска игры.
-- **Проверено 2026-12-20 на машине владельца:** PoE1 `production_Config.ini` содержит `item_filter=LedDrop-B-plain-relative.filter` и `item_filter_loaded_successfully=LedDrop-B-plain-relative.filter`. Сравнение этих двух ключей даёт проверку «наш фильтр загрузился без ошибки» (`FilterLoadFailed`), а не только «выбран».
-- **Проверено 2026-12-20 (OWNER-7, PoE2 1.0.0c, Windows 11):** до первого выбора оба ключа отсутствовали. В меню до входа в игру выбор без Save не менял INI. После Save ключ `item_filter` содержал локальное имя с пробелами и расширением `.filter`. При возврате к None игра записала `None`. Для диагностики выбора распознаём локальное имя, остальные значения оставляем `Unknown`. Игра записала одинаковые имена в оба ключа даже для файла с неизвестной директивой. До подтверждения ошибки загрузки в игровой сессии состояние загрузки остаётся `Unknown`. Совпадение ключей в меню не подтверждает загрузку.
-- **Громкость, mute, слышен ли звук — не проверяем** (решение владельца). Это поведение игры. Ядро реагирует только на один факт: игра открыла наш звуковой файл или нет.
-- Выбор в INI отражает сохранённое состояние. Он не гарантирует успешную загрузку текущей версии фильтра. Факт открытия нашего файла игрой — отдельное, более сильное свидетельство работоспособности.
-- При противоречии между INI и реальными событиями показываем оба факта. Валидные дропы из-за такого противоречия не отбрасываем.
-
-В установочные файлы игры, память процесса и пользовательский INI ничего не записываем.
-
-### 4.4. Проверки источников
-
-**Выбор детектора при каждом запуске** (решение владельца, R2):
-
-1. Проверяем Cloud Files: служба `CldFlt` запущена, `cldapi.dll` есть, том с папкой звуков — NTFS, папка не внутри чужого sync root (OneDrive и т. п.), регистрация sync root прошла, probe из подпроцесса пойман (E1–E7 из SPEC).
-2. Всё прошло → работаем на Cloud Files. Уведомлений нет.
-3. Что-то не прошло → **автоматически** проверяем oplock (тот же probe из подпроцесса).
-4. Oplock работает → работаем на нём и поднимаем `Warning` `source.fallback_oplock` с причиной и текстом примерно такого смысла:
-   > Основной способ (Cloud Files — тот же механизм Windows, на котором работает OneDrive) не работает: *{причина: служба CldFlt отключена / диск не NTFS / папка внутри OneDrive / …}*. Включён запасной способ (oplock), он менее надёжен: возможны пропуски при частых дропах. Лучше восстановить Cloud Files: *{конкретное действие для причины}*.
-
-   Кнопки: «Проверить снова», «Как исправить».
-5. Oplock тоже не работает → `Critical` `source.no_detector` → модальное окно (с учётом полноэкранной игры, §3.2).
-6. Cloud Files починился (следующий запуск или «Проверить снова») → возвращаемся на него, `Warning` уходит сам.
-
-- Полный самотест — по SPEC E1–E9, после первого запуска, смены папки, способа детекции, изменения окружения, потери sync root и по запросу пользователя.
-- Запросы метаданных sync root (E5 и проверка владельца регистрации) выполняет краткоживущий процесс `FilterLight.exe` без повышения прав. Хост передаёт ограниченный запрос через унаследованный канал ввода и получает только код результата. Таймаут 2 с, ошибка или неполный ответ не подтверждают безопасность пути или владение root. Цепочка родителей проверяется полностью, результаты между запусками не кэшируются.
-- Подключение Cloud Files живёт в отдельном процессе `FilterLight.exe` без повышения прав. Процесс повторно проверяет локальный каталог, маркер и зарегистрированный идентификатор владельца перед подключением. Унаследованные каналы передают один запрос и ограниченный поток уведомлений с временем исходного callback. Открытия процесса хоста и процесса-провайдера отбрасываются. Закрытие входного канала при остановке или выходе хоста приводит к отключению. Таймауты запуска и остановки ограничены, аварийный выход или переполнение потока отражаются в состоянии источника.
-- Cloud Files проверяем через отдельный процесс, служебный `_probe.wav`, известный PID и таймаут 2 с. Самотест не попадает в пользовательские пайплайны.
-- Звуки полностью доступны на диске. Экспериментальную дегидратацию из LedDrop в рабочую версию не переносим.
-- Oplock сначала подтверждает разрыв. Диагностика, логирование и FFI идут после ACK. Следим за временем повторного получения блокировки.
-- Для `Client.txt` хост сопровождает `(fileIdentity, byteOffset, partialBytes)`, читает ограниченными блоками, передаёт завершённые строки. Смещение считается по исходным байтам.
-- Невалидная UTF-8 строка пропускается с диагностикой. Частичная строка сохраняется до следующего чтения. Ограничение строки 64 КиБ, при превышении пропускаем до следующего `\n`.
-- Ротация, усечение файла и смена сессии сбрасывают соответствующий контекст. Старые смерти при запуске не воспроизводятся.
-- При отсутствии контекста `isTown`, `isHideout`, `zone` принимают `Unknown`. Условие `not isTown` при неизвестном значении также остаётся неизвестным. По умолчанию такое условие не проходит.
-
-### 4.5. Проверки плагинов
-
-| Плагин | Активная проверка | Ограничения |
-|---|---|---|
-| Webhook | По умолчанию пассивная. При наличии отдельного `healthUrl` — GET раз в 60 с | Никаких пробных POST на рабочий webhook. DNS/TCP/TLS подтверждают только доступность транспорта |
-| MQTT | Существующее соединение, CONNACK, keepalive 30 с, PINGRESP | Не создаём второго клиента ради проверки. Не публикуем тестовые сообщения без команды пользователя |
-| Home Assistant | Авторизованный `GET /api/` раз в 60 с, при необходимости чтение состояния выбранной сущности | 401/403 — проблема доступа, 429 — выдержать ограничение, 5xx — временный отказ. [REST API HA](https://developers.home-assistant.io/docs/api/rest/) |
-| Tuya | Чтение состояния DPS через существующего исполнителя, когда устройство свободно. Интервал 60 с | Один владелец соединения на физическое устройство. Проверка, setup, действие и восстановление сериализованы |
-
-Для Tuya особенно важно:
-
-- Многие устройства допускают только одно локальное соединение, что отмечено и в [Tuya Local](https://github.com/make-all/tuya-local).
-- Проверка из мастера использует того же исполнителя, что и обычные действия.
-- При занятом устройстве проверка откладывается. Во время вспышки проверка не меняет состояние лампы.
-- При конфликте с внешним клиентом показываем `tuya.connection_busy` при наличии подтверждения, иначе — общую ошибку соединения с возможными причинами.
-- Смена IP требует повторной идентификации по `deviceId`. Нельзя отправлять команды новому устройству, случайно получившему старый адрес.
-- Ошибка авторизации после перепривязки требует проверки `localKey`, версии протокола и DPS. Не следует диагностировать смену ключа только по таймауту.
-
-### 4.6. Предохранитель и восстановление
-
-```text
-Closed → Degraded → Open → HalfOpen → Closed
-                         ↑          │
-                         └──────────┘
-```
-
-- Первая временная ошибка фиксируется в результате действия. После трёх подряд — `Degraded`, после пяти — `Open / Unavailable`.
-- Подтверждённая ошибка авторизации или конфигурации сразу переводит зависимую функцию в `Blocked`.
-- При `Open` новые намерения завершаются `Skipped(target_unavailable)`. Очередь старых дропов не копится.
-- Первая попытка восстановления через 5 с, затем 10, 20, 30, 60, 120, максимум 300 с.
-- **Jitter** (решение владельца): каждая пауза — и плановые пробы, и паузы восстановления — умножается на случайный множитель в пределах ±`health.jitterPct` (по умолчанию 20%). Так пробы разных целей не бьют в сеть одновременно после её возвращения или после выхода из сна. Первая плановая проба после старта тоже сдвинута случайно внутри интервала. В тестах генератор случайных чисел задаётся seed-ом, чтобы прогоны были воспроизводимы.
-- `HalfOpen` допускает одну проверку. Для webhook без безопасного health endpoint — одно следующее реальное действие после выдержки.
-- Два успешных подтверждения закрывают устойчивую проблему. Для редких webhook достаточно одного успешного реального запроса.
-- Ручная проверка, изменение конфигурации, появление сети и выход из сна инициируют внеочередную проверку.
-- Один компонент имеет максимум одну активную проверку. Реальные действия приоритетнее фоновых проб.
-- После сна инвалидируем устаревшие соединения, закрываем просроченные окна и намерения, сверяем процессы и источники. Пропущенные проверки не проигрываем пачкой.
-
-Сетевой статус учитывает доступность конкретных маршрутов. Исчезновение интернета не должно отключать локальную Tuya или локальный HA.
-
----
-
-## 5. Состояние ядра и MVC
-
-### 5.1. Model — AppState
-
-```rust
-struct AppState {
-    lifecycle: CoreLifecycle,
-    config: Arc<ConfigSnapshot>,
-    pending_commit: Option<PendingCommit>,
-
-    games: Map<GameId, GameState>,
-    sessions: Map<SessionId, GameSession>,
-    sources: Map<SourceKey, SourceState>,
-    filters: Map<GameId, FilterState>,
-    sounds: Map<SoundKey, SoundState>,
-
-    pipelines: Arc<PipelineSet>,
-    stage_state: Map<StageKey, StageState>,
-    pending_verify: Map<EventId, PendingVerify>,
-    held_runs: Map<RunId, HeldRun>,
-    arbiters: Map<ResourceKey, ArbiterState>,
-    targets: Map<TargetId, TargetState>,
-    plugins: Map<PluginId, PluginState>,
-
-    health: HealthManager,
-    problems: ProblemRegistry,
-    notifications: NotificationState,
-    metrics: Metrics,
-    recent_runs: Ring<RunSummary, 1000>,
-
-    execution_mode: ExecutionMode,
-    environment: EnvironmentFacts,
-    state_revision: u64,
-}
-```
-
-Секретные значения, файловые handles, сокеты, потоки и HTTP-клиенты не входят в сериализуемую модель состояния. Они принадлежат соответствующим исполнителям.
-
-### 5.2. Контекст события и прогона
-
-```rust
-struct Event {
-    id: EventId,
-    seq: u64,
-    occurred_at: Option<Timestamp>,
-    received_at: Instant,
-    game: GameId,
-    source: SourceId,
-    kind: EventKind,
-    name: Option<EventName>,
-    origin: Origin,
-    test: bool,
-}
-
-struct RunCtx {
-    run_id: RunId,
-    event: Arc<Event>,
-    session: Option<SessionSnapshot>,
-    context: GameContext,
-    confidence: Confidence,
-    config_revision: u64,
-    pipeline_id: PipelineId,
-    mode: ExecutionMode,
-    count: u32,
-    vars: TypedVariables,
-    held_duration: Duration,
-    trace: BoundedTrace<32>,
-}
-```
-
-- `Origin` содержит факты источника: PID, время запуска, путь exe, файл, `ShareMode`, `AccessMode`, поколение источника.
-- `GameContext` — зона, город, убежище, последняя смерть, время обновления и достоверность каждого поля.
-- Контекст фиксируется на момент обработки события. Смена зоны во время `delay` не изменяет ранее принятое решение.
-- Перед исполнением повторно проверяются актуальность намерения, жизненный цикл сессии, поколение цели и возможность действия.
-- `count` принадлежит прогону. Два пайплайна могут по-разному склеивать одно событие.
-- `StageState` живёт отдельно от `RunCtx`, ключ — `(pipelineId, stageId, sessionId, groupingKey)`.
-- Ограничения из ревью сохраняются: `Held` ≤ 256, ключи окон ≤ 1024, трасса ≤ 32, подписчиков ≤ 8, снимков конфига ≤ 2. При исчерпании лимита снимков новый swap откладывается либо получает `Busy`.
-
-### 5.3. View — производное представление
-
-```rust
-struct AppView {
-    revision: u64,
-    config_revision: u64,
-    summary: OverallStatus,
-    games: Vec<GameView>,
-    sources: Vec<SourceView>,
-    targets: Vec<TargetView>,
-    problems: Vec<ProblemView>,
-    metrics: MetricsView,
-    recent_runs: Vec<RunSummary>,
-    capabilities: Capabilities,
-}
-
-struct StateDelta {
-    from_revision: u64,
-    to_revision: u64,
-    changes: Vec<ViewChange>,
-}
-```
-
-UI получает начальный snapshot и подписывается на изменения. При `lagged`, разрыве последовательности ревизий или переподключении запрашивает новый snapshot.
-
-Трей получает сокращённый `TrayView { color, mode, tooltip, activeProblems, availableCommands }`. Правила расчёта статуса общие для UI и трея.
-
-Изменения статистики можно отправлять порциями каждые 250 мс. Смена рабочего режима, новые проблемы и восстановление передаются сразу.
-
-### 5.4. Controller — JSON-RPC
-
-| Методы | Назначение |
-|---|---|
-| `status.snapshot`, `status.subscribe`, `status.unsubscribe` | Получить и сопровождать состояние |
-| `problems.list`, `problems.ack` | Прочитать и подтвердить проблемы |
-| `health.check`, `health.checkAll` | Запросить безопасную проверку |
-| `config.get`, `config.validate`, `config.patch` | Конфигурация с optimistic concurrency |
-| `app.pause`, `app.resume`, `app.setMode` | Управление исполнением |
-| `sources.recheck`, `sources.restart` | Повторная диагностика источников |
-| `filters.inspect`, `filters.generate`, `filters.regenerate` | Анализ и создание собственной копии фильтра |
-| `sounds.import`, `sounds.upload.*`, `sounds.preview`, `sounds.restore` | Управление звуковыми ресурсами |
-| `plugins.list`, `plugins.validate`, `plugins.testAction` | Манифесты, проверка подключения и настоящее тестовое действие |
-| `pipeline.dryRun`, `pipeline.testEvent`, `runs.get` | Симуляция, реальный тест и трассировка |
-| `tests.feedback` | Пользовательское подтверждение результата теста |
-| `secrets.set`, `secrets.delete` | Запись и удаление секрета без возможности чтения |
-| `diagnostics.export` | Обезличенный диагностический отчёт |
-
-FFI дополнительно имеет закрытые методы `core.init`, `config.load`, `events.push`, `log.lines`, `game.*`, `env.report`, `host.*`, `storage.*`, `sources.status`, `system.resume`.
-
-Долгие команды возвращают `operationId`, завершение — через уведомление. UI не изменяет `AppState` напрямую.
-
-**Разделение ответственности:** ядро принимает смысловые решения, UI отображает состояние и отправляет команды, хост выполняет операции ОС. Единственное исключение — аварийное поведение хоста при недоступном ядре.
-
-### 5.5. Ядро не зависит от интерфейса (решение владельца)
-
-Интерфейсов может быть несколько и разных: веб-UI, трей Windows-хоста, будущий «UI v2», окно на macOS/Linux. **Редизайн интерфейса или новая фича в Windows-программе не должны требовать изменений ядра.**
-
-Как это обеспечиваем:
-
-1. **Контракт — данные, а не экраны.** `AppView`, `TrayView`, проблемы, трассы — это факты и состояния (`severity`, `code`, `params`, `impact`, `actions`). В ядре нет текстов, цветов, порядка колонок, раскладки, «какой экран открыть». Тексты локализует UI по `code`.
-2. **Версия и возможности.** `core.hello` отдаёт `apiVersion` (semver) и `capabilities[]`. UI сам решает, что показывать. Внутри одной major-версии ядро только **добавляет** поля и методы, ничего не удаляет и не меняет смысл. UI обязан игнорировать незнакомые поля и коды (неизвестный `code` показывает как «Ошибка {code}» с уровнем).
-3. **Все клиенты равны.** Веб-UI, трей и будущие интерфейсы — одинаковые подписчики на snapshot + дельты. Ядро не знает, сколько их и какие.
-4. **Настройки интерфейса — не в ядре.** Тема, размер окна, порядок колонок, свёрнутые панели хранит сам UI (localStorage / настройки хоста). В конфиге ядра — только то, что меняет поведение: пайплайны, цели, детекторы, уровни.
-5. **Фича UI ≠ изменение ядра.** Новый экран, фильтрация журнала, графики считаются в UI из уже отдаваемых данных. Ядро меняется, только когда появляется новая **бизнес-возможность** (новый плагин, новая стадия, новый источник) — и тогда это расширение контракта, а не правка под конкретный UI.
-6. **Контрактные тесты** (C01): общий JSON Schema для Rust, C# и TypeScript. Плюс тест «старый UI × новое ядро» внутри major-версии.
-
----
-
-## 6. Конфигурация v1
-
-Ниже — предлагаемый полный пользовательский набор. Численные пределы, которых нет в SPEC и core.md, являются моими проектными значениями.
-
-### 6.1. Приложение, игры и источники
-
-| Параметр | По умолчанию | Валидация |
-|---|---|---|
-| `app.language` | `auto` | `auto`, `ru`, `en` при наличии перевода |
-| `app.uiPort` | 55505 | 1024–65535, автоматический fallback |
-| `app.logLevel` | `info` | `error/warn/info/debug/trace` |
-| `app.logRetentionDays` | 7 | 1–30 |
-| `app.logMaxTotalMiB` | 100 | 10–1000, ротация |
-| `app.executionMode` | `live` | `live/logOnly` |
-| `app.acceptMaxAgeMs` | 1500 | 100–10000 |
-| `games.<id>.enabled` | Для подтверждённых установок | Boolean, отдельно PoE1/PoE2 |
-| `installPath`, `myGamesPath`, `logPath`, `iniPath` | Автоопределение | Абсолютные разрешённые пути соответствующего назначения |
-| `sources.<game>.filterSound.mode` | `auto` | `auto/cloudfiles/oplock/off` |
-| `sources.<game>.allowOplockFallback` | `false` | Явное согласие после M7 |
-| `sources.<game>.clientLog.enabled` | `true` | Boolean |
-| `sources.<game>.checkGameSettings` | `true` | Чтение выбранных ключей INI |
-| `sources.<game>.soundsDir` | `%LOCALAPPDATA%\FilterLight\sounds\<game>` | Проверки E4–E7, отдельная область каждой игры |
-| `sources.<game>.logPollMs` | 250 | 100–2000 |
-| `sources.<game>.processPollMs` | 1000 | 250–5000 |
-
-Наблюдение за процессами остаётся обязательным для `filterSound`, даже при отключённом `clientLog`.
-
-### 6.2. Фильтры и звуки
-
-| Параметр | По умолчанию | Валидация |
-|---|---|---|
-| `filters.<game>.source` | Выбранный локальный фильтр или минимальный шаблон | Читаемый `.filter`, исходник не перезаписывается |
-| `generatedName` | `<source>-FilterLight` | Без разделителей пути, зарезервированных имён и совпадения с исходником |
-| `regeneration` | `notify` | `notify/automatic`, автоматическая только для принадлежащей нам копии |
-| `bindings[]` | Выбор пользователя | Стабильная привязка блока к событию, неоднозначное сопоставление требует проверки |
-| `sounds.<game>.<event>.mode` | `original`, иначе `default` | `original/default/custom` |
-| `custom.source` | — | `localPath` или `uploadedAssetId` |
-| `restoreMissing` | `true` | Восстановление только из проверенной собственной копии |
-
-**Семантика звука:**
-
-- `original` — копирование существующего пользовательского звукового файла из исходного фильтра. Встроенный `PlayAlertSound` не извлекаем из игры. При невозможности сохранить оригинал явно предлагаем `default`.
-- `default` — поставляемый с приложением лицензированный звук.
-- `custom` — импорт с локального пути через хост либо загрузка файла через UI. Работа после импорта не зависит от исходного пути.
-
-**Тихого режима нет** (решение владельца). Ядро не решает, слышит ли игрок звук: громкость в фильтре берём из исходного блока как есть, громкость и mute игры не трогаем и не проверяем. Кому нужен «только свет» — поставит свой беззвучный файл через `custom`. Ядро реагирует только на факт открытия файла игрой.
-
-**Валидация импорта** (R7 утверждено): WAV PCM или MP3, максимум 5 МиБ, 50 мс–10 с (при длине > 3 с — `Warning`: пока звук играет, файл открыт, и повтор того же дропа в это время может не поймать), mono/stereo, частота 8–48 кГц. Проверять декодированием содержимого с ограничением памяти, без доверия расширению. Рабочий формат — PCM WAV 16 bit, 44,1/48 кГц. Отдельный файл на событие даже при одинаковом аудио.
-
-Загрузку через JSON-RPC разбить на части до 32 КиБ исходных данных с общим идентификатором, лимитом размера, контрольной суммой и очисткой незавершённых загрузок. Это сохраняет ограничение сообщения 64 КиБ.
-
-При генерации сначала готовим и проверяем звуки, затем атомарно заменяем собственную копию фильтра. Старый комплект сохраняем, пока он может использоваться игрой. Удаление внешнего оригинала после импорта не ломает работающий комплект.
-
-**Решение владельца от 2026-12-20.** Сохраняем активное и предыдущее поколения для каждой игры. Удалять более старые проверенные комплекты FilterLight можно только после подтверждения наблюдателем, что ни одна игра не запущена. Если состояние неизвестно или принадлежность файлов не подтверждена, оставляем их на месте.
-
-### 6.3. Пайплайны и арбитры
-
-| Параметр | По умолчанию | Валидация |
-|---|---|---|
-| `pipeline.enabled/name/priority` | `true`, имя пользователя, 50 | Имя 1–100 символов, приоритет 0–100 |
-| `trigger.game/type/name` | Любая включённая игра, выбранное событие | Из известных типов и привязок |
-| `conditions` | Пусто | `all/any/not`, типизированные поля, глубина ≤ 8 |
-| `unknownContext` | `skip` | `skip/pass`, явно для условия |
-| `coalesce.windowMs` | 500 | 0 — выкл., иначе 10–10000 |
-| `coalesce.edge` | `leading` | `leading/trailing` |
-| `throttleMs` | 0 | 0–60000 |
-| `delayMs` | 0 | 0–30000, суммарная задержка ограничена |
-| `actions[]` | Пользователь задаёт | Цель, действие, параметры по манифесту, 1–32 действия |
-| `durationMs` | По действию | 0–30000 для поддерживаемых длительных действий |
-| `target.enabled/name` | `true`, имя пользователя | Уникальный ID и валидный плагин |
-| `arbiter.onConflict` | `priority` | `priority/queue/latest/drop` |
-| `arbiter.maxQueue` | 4 | 0–64 |
-| `arbiter.startDeadlineMs` | 3000 | 100–30000 |
-| `arbiter.restoreAfter` | `true` | Для поддерживаемых эффектов |
-| `arbiter.resourceKey` | Вычисляется плагином | Разрешено объединить ресурсы, запрещено разъединить известное одно устройство |
-| `target.parallelism` | 1 | 1–8, Tuya строго 1 |
-| `target.timeoutMs` | 3000 | 250–30000, таймаут операции I/O |
-| `target.connectTimeoutMs` | 2000 | 100–`timeoutMs` |
-| `target.retryCount` | 0 | 0–2, только безопасные по контракту операции |
-| `target.retryDelayMs` | 250 | 50–5000, без нарушения срока актуальности |
-
-Для `priority` при заполнении рассматривается также новое намерение. Выбывает худшее по правилам §5.2. Для FIFO при заполнении отклоняется новое. Для `latest` сохраняется только последнее ожидающее намерение. Право отмены задаёт манифест плагина.
-
-### 6.4. Настройки плагинов
-
-| Плагин | Пользовательские поля |
-|---|---|
-| Webhook | URL, POST, заголовки, JSON-шаблон тела, ссылки на секреты, ожидаемые статусы по умолчанию 2xx, необязательный health URL, поддержка idempotency key по явной настройке |
-| MQTT | Broker, port 1883/8883, TLS, доверенный CA при необходимости, clientId, username, пароль-ссылка, keepalive 30 с (10–300), topic, payload, QoS 0/1 по умолчанию 0, retain по умолчанию false |
-| HA | Base URL, token-ссылка, тип действия `fire_event/call_service`, event type, domain, service, entityId и JSON data |
-| Tuya | IP/hostname, deviceId, localKey-ссылка, протокол 3.3/3.4/3.5 при поддержке, соответствие DPS, параметры цвета, уровня яркости, количества вспышек и длительности |
-
-Проверка TLS включена. Секретные части webhook URL также хранятся через secret reference. Шаблоны декларативные, без исполнения пользовательского кода. Офлайн-буферизация устаревающих MQTT-событий отключена.
-
-### 6.5. Health и уведомления
-
-| Параметр | По умолчанию | Валидация |
-|---|---|---|
-| `health.sourceIntervalSec` | 60 | 10–600 |
-| `health.gameSettingsIntervalSec` | 30 | 5–300 |
-| `health.targetIntervalSec` | 60 | 10–3600, 0 — только пассивная диагностика |
-| `target.healthIntervalSec` | Наследовать | Индивидуальное переопределение при поддержке |
-| `health.probeTimeoutMs` | 2000 | 250–10000 |
-| `health.degradedAfter/unavailableAfter` | 3 / 5 | 1–20, второй порог ≥ первого |
-| `health.backoffInitialSec/maxSec` | 5 / 300 | 1–60 / 30–3600, max ≥ initial |
-| `health.jitterPct` | 20 | 0–50, ±% к каждой паузе (§4.6) |
-| `notifications.deferWhileFullscreen` | `true` | Boolean — откладывать модальное окно `Critical`, пока игра в полноэкранном режиме |
-| `notifications.windowsEventLog` | `true` | Boolean — писать `Error` и `Critical` в журнал событий Windows |
-
-**Не предоставляем пользователю** изменение ABI, внутренних лимитов памяти, размеров Q1/Q3/Q4, механизмов защиты localhost, правил владения памятью, проверок подлинности процесса и аварийного watchdog.
-
-### 6.6. Режимы тестирования
-
-| Режим | Реальные источники | Реальные действия | Рабочее состояние стадий |
-|---|---|---|---|
-| `Live` | Да | Да | Изменяется |
-| `LogOnly` | Да | Нет | Изменяется в отдельном состоянии режима |
-| `DryRun` | Синтетическое событие | Нет | Изолированная копия |
-| `TestEvent` | Синтетическое `test:true` | Да, по явной команде | Изолированные окна, реальные арбитры |
-| `Paused` | Поддерживаем наблюдение и health | Нет | Ожидающие действия отменяются |
-
-Тестовое действие не должно скрытно преодолевать `Paused` или `LogOnly`. Для реального выполнения требуется отдельная явная команда.
-
----
-
-## 7. Каталог тестов
-
-Формат строк — **дано / когда / тогда**. Это проект тестового набора, без утверждения о прохождении.
-
-### A. Бизнес-логика ядра — unit, property, scenario
-
-| ID | Дано / Когда / Тогда |
-|---|---|
-| A01 | Живая PoE1 и корректный PID / открыт divine.wav / один Event с подтверждённой сессией |
-| A02 | Файл открыл Explorer / пришёл open / `foreign_process`, действий нет |
-| A03 | Игра закрыта / поступил oplock / `game_not_running` |
-| A04 | Две сессии одной игры / oplock без PID / `ambiguous_session` |
-| A05 | PID использован повторно / пришёл старый `game.exited` / новая сессия сохраняется |
-| A06 | Одинаковые ID событий / повторная доставка / ровно одно принятое событие в пределах TTL |
-| A07 | Восемь chaos за 400 мс / leading 500 мс / один немедленный запуск и `batch_end.count=8` |
-| A08 | Та же пачка / trailing 500 мс / один запуск с `count=8` |
-| A09 | События на границе окна / `t=499,500` / корректные полуоткрытые интервалы |
-| A09a | Окно 3 с, 7 событий в [0;3) и 3 на t=6 / прогон / ровно 2 вспышки, два `batch_end` (count 7 и 3) |
-| A09b | Окно 3 с, событие каждую 1 с в течение 10 с / прогон / 4 вспышки (t=0,3,6,9): окно не продлевается |
-| A09c | Divine и chaos в одном окне, `groupBy` по умолчанию / прогон / 1 вспышка; с `groupBy:"name"` — 2 |
-| A10 | Одинаковые события двух игр / общий pipeline / независимые окна |
-| A11 | Неизвестен город / условие `not isTown` / пропуск по политике Unknown |
-| A12 | Смена зоны во время delay / таймер сработал / контекст исходного события сохранён |
-| A13 | Совпали три pipeline / одно событие / три Run с детерминированным порядком намерений |
-| A14 | Дивайн 80, смерть 90 через 20 мс / `priority`, отмена поддержана / корректное вытеснение |
-| A15 | Та же последовательность / `queue` / строгий FIFO |
-| A16 | Занятая цель / `drop` или `latest` / соответствующая судьба ожидающих намерений |
-| A17 | Цель не поддерживает cancel / пришло более важное действие / активное не прерывается |
-| A18 | Заполненная Q2 / новое низкоприоритетное намерение / лучшие ожидающие сохранены |
-| A19 | Просроченное намерение высокого приоритета / проверка перед стартом / активная задача не вытеснена |
-| A20 | Две цели с одним resourceKey / одновременные действия / один физический исполнитель |
-| A21 | Цепочка из трёх вспышек / последняя завершена / исходное состояние восстановлено один раз |
-| A22 | Вытесненный I1 / поздний Done и restore / I2 не затронут |
-| A23 | Webhook успешен, Tuya недоступна / завершены оба / Run=`partial` |
-| A24 | Закрытие одной игры / есть Held и Q2 обеих игр / очищается только соответствующая сессия |
-| A25 | Неизменные stageId, trigger и префикс / swap / совместимое окно сохранено |
-| A26 | Изменился предыдущий stage / swap / зависимые окна и таймеры сброшены |
-| A27 | Смена подключения с тем же targetId / старое намерение / не уходит на новое устройство |
-| A28 | DryRun / выполнена симуляция / нет внешнего I/O и изменений рабочих окон |
-| A29 | LogOnly / настоящий дроп / трасса предполагаемых действий, отправок нет |
-| A30 | TestEvent / тест без запущенной игры / разрешён тестовый путь с реальным арбитражем |
-| A31 | Одна ошибка повторяется 100 раз / `raise` / одна проблема, счётчик 100 |
-| A32 | Проблема подтверждена / `ack` / остаётся активной, уровень и трей не меняются, модалка `Critical` не повторяется |
-| A33 | Проблема разрешена и вернулась / `raise` / новый эпизод без старого ack |
-| A34 | Пять целей потеряли сеть / выявлена общая причина / одна запись `network.offline` с `cause`, пять целей ссылаются на неё |
-| A35 | Полноэкранная игра / два `Critical`, один из них ушёл до выхода / через 5 с после выхода из полноэкрана — одна модалка со сводкой только оставшегося |
-| A36 | Случайные последовательности событий / property replay / очереди и память не превышают лимитов |
-| A37 | Случайные delay, отмены и отказы / виртуальные часы доведены до дедлайнов / все Run терминальны |
-| A38 | Одинаковые входные сообщения, время и seed / два реплея / одинаковые решения, трассы и состояния |
-| A39 (Claude) | INI: `item_filter` = наш, `loaded_successfully` = наш / разбор / `Ours`, проблем нет. Варианты: не наш → `FilterNotSelected`; `loaded_successfully` ≠ `item_filter` → `FilterLoadFailed`; исправили → `Resolved` |
-| A40 (Claude) | Цель Tuya `Unavailable`, на неё ссылаются 2 пайплайна из 5 / пересчёт / `impact` = эти 2, их `effectiveHealth=down`, уровень `Error`, но не `Critical` (3 цепочки работают) |
-| A41 (Claude) | `Paused` / пришёл дроп / Run не создан, health и проблемы продолжают обновляться, ожидающие намерения `Cancelled` |
-| A43 (Claude) | `game.started` / все цели проверяются заранее / проблема о недоступной лампе есть **до** первого дропа |
-| A44 | Cloud Files не проходит E1–E7, oplock проходит / старт / работаем на oplock, `Warning source.fallback_oplock` с конкретной причиной и действием |
-| A45 | Ни Cloud Files, ни oplock / старт / `Critical source.no_detector`, модалка (или отложена до выхода из полноэкрана) |
-| A46 | Работали на oplock, Cloud Files починили / «Проверить снова» / переход на Cloud Files, `Warning` закрыт сам |
-| A47 | Генератор jitter с seed / 10 целей восстанавливаются после сети / моменты проб разные, все в пределах ±`jitterPct`, повтор с тем же seed даёт те же моменты |
-| A48 | Только `Warning` / пересчёт уровней / в журнал событий Windows ничего не записано; `Error` — записан один раз на эпизод |
-### B. Технические отказы — fault injection
-
-| ID | Дано / Когда / Тогда |
-|---|---|
-| B01 | Нет config.json / запуск / firstRun без сообщения о повреждении |
-| B02 | Битый JSON, исправный last-good / запуск / восстановление, предупреждение, исходный файл сохранён |
-| B03 | Оба файла повреждены / запуск / безопасная настройка без исполнения неизвестных правил |
-| B04 | Будущая schemaVersion / запуск / отказ несовместимого чтения, без перезаписи или автоматического downgrade |
-| B05 | Старая схема / миграция / валидный результат и сохранение предыдущей версии |
-| B06 | Невалидный pipeline в файле / загрузка / локальная изоляция, остальные валидные работают |
-| B07 | Невалидный RPC patch / изменение / отказ всего patch с указанием поля |
-| B08 | Два patch одной revision / конкурентная запись / один commit, второй conflict |
-| B09 | Storage write вернул AccessDenied / сохранение / прежняя revision продолжает работать |
-| B10 | Диск заполнен / запись конфига и логов / сохранён старый конфиг, ограниченный лог в памяти |
-| B11 | Timeout storage.write / поздний rename / сверка commitId до следующей записи |
-| B12 | Секрет отсутствует или DPAPI не расшифровывает / setup / заблокирована только зависимая цель |
-| B13 | Client.txt отсутствует / запуск и последующее появление / контекст Unknown, затем автоматическое подключение |
-| B14 | Client.txt усечён / очередное чтение / корректный сброс смещения и контекста |
-| B15 | Файл заменён другим той же длины / poll / обнаружена смена fileIdentity |
-| B16 | Невалидная UTF-8 между строками / чтение / повреждённая строка пропущена, последующие обработаны |
-| B17 | Разрыв строки посреди многобайтного символа / два poll / одна корректная строка |
-| B18 | Строка без `\n` размером 20 МиБ / чтение / ограниченная память, диагностика превышения |
-| B19 | Process watcher запаздывает / Cloud Files приносит PID / асинхронная верификация без блокировки loop |
-| B20 | Process.info завис / прошло 200 мс / PendingVerify завершён, поздний ответ безопасно проигнорирован |
-| B21 | CldFlt отключён или отсутствует cldapi.dll / проверка / M3 и доступный разрешённый fallback |
-| B22 | Исключение внутри cfapi callback / open / исключение не покидает C#, проблема зарегистрирована |
-| B23 | Sync root удалён извне / очередная проверка / переоценка окружения, восстановление либо fallback |
-| B24 | Сбой регистрации одного игрового каталога / запуск / источник другой игры продолжает работать |
-| B25 | Oplock не удаётся переустановить 400 мс / повторное открытие / ограниченный retry и видимая деградация |
-| B26 | `CancelIoEx` завершился с задержкой / shutdown / OVERLAPPED освобождён только после завершения I/O |
-| B27 | Рабочий звук удалён / E9 / восстановление из локального проверенного ресурса |
-| B28 | Звук занят игрой / попытка восстановления / отложенный retry без повреждения файла |
-| B29 | Повреждены звук и резервная копия / E9 / проблема только соответствующего события, предложение замены |
-| B30 | INI временно пуст при перезаписи / watcher / отсутствие ложного вывода «выбран другой фильтр» |
-| B31 | Сон на час при активных таймерах / resume / устаревшие эффекты не запускаются |
-| B32 | Системные часы переведены назад / активная склейка / монотонные дедлайны остаются корректными |
-| B33 | Потерян интернет, LAN доступна / обработка / локальные цели продолжают работать |
-| B34 | Полная потеря сети / пять ошибок / предохранитель открыт, очередь устаревших событий отсутствует |
-| B35 | Сеть восстановлена / событие ОС / внеочередные проверки с ограничением параллелизма |
-| B36 | HA возвращает 401 / действие / `Blocked`, запрос смены токена, без непрерывных повторов |
-| B37 | HA возвращает 5xx или 429 / действие / соответствующий backoff, учтён Retry-After |
-| B38 | HA обработал запрос, ответ потерян / timeout / `delivery=Unknown`, повторный вызов не отправлен |
-| B39 | Webhook не имеет health endpoint / фоновая диагностика / отсутствуют побочные POST |
-| B40 | MQTT broker остановлен / публикация и восстановление / reconnect без воспроизведения старой очереди |
-| B41 | MQTT PUBACK потерян / QoS 1 / допустимый дубликат имеет прежний идентификатор события |
-| B42 | Tuya занята другим клиентом / проверка / нет шторма подключений и параллельных сокетов |
-| B43 | Tuya сменила IP / старый адрес занят другим устройством / команда чужому устройству не отправлена |
-| B44 | Tuya после перепривязки с новым ключом / авторизация / диагностируется доступ, требуется обновить секрет |
-| B45 | Tuya отключена во время восстановления / restore / отдельная проблема незавершённого восстановления |
-| B46 | Panic в плагине / execute / терминальный результат, изоляция плагина, остальные цели работают |
-| B47 | Плагин игнорирует отмену / истёк deadline / ресурс изолирован, параллельный исполнитель не создаётся |
-| B48 | Host callback завис / другие события поступают / core loop продолжает обработку, watchdog фиксирует отказ |
-| B49 | Q1-data заполнена / всплеск событий / ограниченная потеря данных, счётчики, сохранены служебные ответы |
-| B50 | Исчерпан резерв Q1-ctl / новая команда / отказ приёма до создания незавершённой операции |
-| B51 | Медленный подписчик Q3 / переполнение / `lagged`, восстановление snapshot |
-| B52 | Перегружена Q4 / уведомления и commit / уведомления объединены, commit не потерян, loop не блокирован |
-| B53 | Через FFI передан плохой JSON, UTF-8 или слишком большой пакет / разбор / контролируемый отказ без panic |
-| B54 | Внешний клиент подделывает `events.push` через WS / запрос / отказ авторизации метода |
-| B55 | Неверный Origin, Host или повтор одноразового кода / соединение / отказ доступа |
-| B56 | Все порты заняты или bind запрещён / запуск / fallback либо управляемый режим без UI |
-| B57 | WebView2 отсутствует / открытие настроек / рабочий браузерный fallback |
-| B58 | Несовместимый ABI или DLL отсутствует / запуск / нативная диагностика без вызова несовместимого API |
-| B59 | Превышены лимиты Held, окон или снимков / нагрузка / предсказуемый отказ без роста памяти |
-| B60 | Процесс аварийно завершён между подготовкой звуков и заменой фильтра / повторный запуск / доступен целостный комплект |
-| B61 (Claude) | Хост шлёт ≥10 некорректных сообщений за минуту / FFI / ответы-ошибки + `Internal` проблема `host.protocol_errors` (баг хоста, а не пользователя) |
-| B62 (Claude) | Shutdown при активной вспышке и зависшем плагине / выход / завершение за ≤ `timeoutMs` + запас, `teardown` вызван, используемые объекты не освобождены раньше времени |
-| B63 (Claude) | Пользователь загрузил «WAV», который на деле текст/обрезанный файл / `sounds.import` / отказ по декодированию с понятной причиной, старый звук не тронут |
-| B64 (Claude) | Конфиг недоступен на чтение (нет прав на `%APPDATA%`) / запуск / работа на конфиге по умолчанию в памяти, запись запрещена, однократный нативный диалог «настройки не сохраняются» |
-
-### C. Контрактные, интеграционные и ручные проверки
-
-| ID | Дано / Когда / Тогда |
-|---|---|
-| C01 | Rust, C# и TypeScript / общий набор JSON Schema / одинаковая трактовка сообщений и ошибок |
-| C02 | Интенсивный GC хоста / тысячи FFI callback / делегаты и память остаются валидными |
-| C03 | Незавершённые I/O / многократный shutdown / нет вызовов после освобождения handle |
-| C04 | Два экземпляра FilterLight / запуск второго / активируется первый, источники не дублируются |
-| C05 | Windows 10 22H2 и Windows 11 без админа / E1–E9 / корректное определение возможностей |
-| C06 | Documents перенаправлен в OneDrive / установка / звуки вне чужого sync root, фильтр доступен игре |
-| C07 | Cloud Files / отдельный probe-процесс / совпадает PID, пользовательских действий нет |
-| C08 | Реальные TSV LedDrop / воспроизведение последовательности / ожидаемая классификация открытий |
-| C09 | PoE1 и PoE2 / валюты, уники, белые предметы / проверена детекция каждого выбранного блока |
-| C10 | Карта и бой / пачка 10+ дропов / измерены пропуски, склейка и задержки |
-| C11 | Перезагрузка фильтра / Cloud Files и oplock / измерены ложные срабатывания и различия флагов |
-| C12 | Повтор одного звука через 50–500 мс / оба детектора / установлена фактическая граница потерь |
-| C13 | Вход в зону с предметами на земле / загрузка / зафиксировано реальное поведение детектора |
-| C14 | Меняем фильтр в игре / читаем пользовательский INI / проверены формат `item_filter` и момент сохранения обеих игр |
-| C16 | Original, default, импорт WAV/MP3 / настоящий дроп / игра открыла наш файл в каждом режиме (детекция; слышимость не проверяем) |
-| C19 | Реальные HA и MQTT / тестовое действие / сопоставлены ответы API, доставка и наблюдаемый результат |
-| C20 | Реальная Tuya с поддерживаемыми версиями протокола / серия вспышек и отмен / один клиент и корректное восстановление |
-| C21 | Полноэкранная игра / сетевой отказ и ошибка фильтра / нет потери фокуса, после выхода корректная сводка |
-| C22 | Исходный фильтр со сложными блоками / генерация копии / сохранены Show/Hide, порядок, условия и оформление |
-| C23 | Непрерывная нагрузка 24 часа / изменения конфигурации, sleep/resume, reconnect / память и число handles ограничены |
-| C24 | Диагностический экспорт / конфиг с секретами и личным чатом / секреты, учётные данные и чат отсутствуют |
-
-**Блокирующие выпуск MVP проверки** — C11, C14, C16 и испытание зависания oplock. По решению владельца C20 блокирует выпуск прямой интеграции Tuya по LAN после MVP ([план MVP](../plan/mvp-roadmap.md)). Громкость, mute и слышимость звука не проверяем — это поведение игры (решение владельца).
-
----
-
-## 8. Противоречия и необходимые поправки к core.md
-
-| Раздел | Проблема | Предлагаемое решение |
-|---|---|---|
-| §1 | «Хост ничего не решает» невозможно соблюсти при отсутствии DLL | Разрешить минимальную автономную аварийную политику |
-| §3.1–3.2 | Одновременно описаны `Full` и вытеснение старейшего элемента | Для v1 выбрать `try_push → Full`, отклонять новое, потерю считать на стороне хоста |
-| §3.1 | `seq` определяется и при извлечении, и при попадании в очередь | Только при извлечении. Для готовых намерений отдельный порядок |
-| §3.2 | `Q1-ctl` объявлена гарантированно надёжной без формальной схемы резервирования | Резервировать место ответа до запуска каждой асинхронной операции |
-| §3.2 | Q4 допускает блокирующую запись | Асинхронный commit, отдельный резерв для хранилища и критических операций |
-| §3.2, §4.3 | Сохранились `max_wait`, `maxWait` наряду с новыми сроками | Оставить `acceptMaxAgeMs`, `startDeadlineMs`, `timeoutMs` с разной семантикой |
-| §4.2 | `Stage` не может вернуть ошибку | `Result<StageDecision, StageFault>` |
-| §4.3 | Нет неоднозначной доставки, пропуска недоступной цели и частичного состояния восстановления | Расширить модель Intent и результат исполнения |
-| §5.1, D10 | Параллелизм по умолчанию одновременно 4 и 1 | Принять D10 — 1 |
-| §5.2 | Поколение защищает состояние ядра, но не отменяет отправленную устройству команду | Единственный физический исполнитель, сериализация отмены и восстановления |
-| §5.4–5.5 | Описаны `correlate` и `exclusive`, хотя D5 исключает их | Убрать из нормативной части v1 |
-| §6 | Диаграмма по-прежнему содержит синхронные 5 мс и эвристику трёх звуков | Применить поправки ревью: 200 мс асинхронно, сначала флаги, затем осторожная эвристика полного набора |
-| §6 | `game.exited {pid}` недостаточно | Передавать полный `sessionId` во всех lifecycle-сообщениях |
-| §7 | Источники глобальные, отсутствуют фильтры, модель ресурсов и политика health | Настройки источников и фильтров отдельно по каждой игре |
-| §7–8 | Нет поведения при будущей схеме, неопределённом commit и недоступных секретах | Явный recovery mode, сериализация commit, версионированные ссылки секретов |
-| §8 | Недоступность обоих детекторов всегда делает трей красным | Учитывать оставшиеся работоспособные цепочки, включая game-context |
-| §8 | Автоматический oplock потенциально задерживает игру | Предлагаю явное согласие до включения. Это изменение текущего сценария запуска |
-| §8–10, §14 | Token в URL, cookie и LAN противоречат одноразовому коду и loopback-only | Нормативным считать §14 |
-| §13 | При зависшем callback нельзя одновременно гарантировать короткий shutdown и безопасное освобождение | При таймауте не освобождать используемые объекты. Завершение процесса под контролем хоста как крайняя мера |
-| §14 | Слишком узкий перечень разрешённых методов WS для диагностики и управления | Расширить явный allowlist методами из §5.4 предложения |
-| SPEC §5, §12 | Тишина была исключена | Остаётся исключённой (владелец подтвердил: свой беззвучный файл — через `custom`) |
-| SPEC §3.2, core §4 | `isTown` и `inTown` | Единое `context.isTown` с поддержкой `Unknown` |
-| SPEC §8 | Изоляция плагинов сформулирована как абсолютная гарантия | В одном процессе гарантируем обработку штатных ошибок, timeout и перехватываемого panic. Полная изоляция аварий нативного кода требует отдельного процесса |
-
-**Моя итоговая рекомендация:** сделать `Problem`, `Health`, `ActionResult` и производный `AppView` частью контракта ядра уже в первой реализации. Особенно важно сохранить независимость трёх оценок — состояния компонента, результата конкретного действия и фактического подтверждения пользователем. Именно их смешение приведёт к ложным зелёным статусам, повторным вспышкам и бесполезным предупреждениям.
-
-_Примечание Астры: прототип изучен статически, игровые и аппаратные испытания не выполнялись._
-
----
-
-## 9. Решения владельца (2026-12-20)
-
-- `filter.source_changed` (`Warning`) охватывает и изменение исходного фильтра, и несовпадение событий в ранее созданной копии с текущими привязками. Во втором случае до повторной генерации отключается обнаружение по звукам только для этой игры. Остальные автоматизации продолжают работать.
-
-### 9.1. По предложениям
-
-| # | Вопрос | Решение |
-|---|---|---|
-| — | Модель ошибок | **Уровни `Warning` / `Error` / `Critical`**, без категорий «операционная / конфигурационная / внутренняя». Штатные исходы — не ошибки (§2.1) |
-| — | Уведомления | **Два способа:** модальное окно — только `Critical`; всё остальное — внутренний список уведомлений (есть запись или нет). Toast ОС не используем (§3.1) |
-| — | Health | Добавить **jitter** ко всем паузам проб и восстановления (§4.6) |
-| — | Интерфейсы | Ядро хранит всё состояние и не меняется от редизайна UI или новых фич Windows-программы (§5.5) |
-| R1 | Тихий режим | **Не делаем.** Ядро реагирует только на то, открыла ли игра наш звуковой файл. Громкость, mute, слышимость не проверяем. Свой беззвучный файл — через `custom` (§6.2) |
-| R2 | Oplock | **Автоматически**, если не прошла проверка Cloud Files при старте, с `Warning`: причина + «oplock менее надёжен, лучше восстановить Cloud Files» (§4.4) |
-| R3 | «Понял» | Гасит «новое» и повтор модалки; уровень и трей не меняет |
-| R5 | Цель недоступна | Очередь к ней не копим: новые намерения `Skipped(target_unavailable)` до успешной пробы. Таймауты — как предложено |
-| R6 | Две копии игры + oplock | Отбрасываем `ambiguous_session` (не возражал) |
-| R7 | Свой звук | ≤ 5 МиБ, 50 мс – 10 с, `Warning` при > 3 с |
-| R8 | Полноэкранная игра | Модалку `Critical` откладываем, после выхода — одна сводка |
-| — | Журнал событий Windows | Пишем **только `Error` и `Critical`** |
-| R4 | Слишком много событий | Гасится **склейкой**: окно фиксированное, 10 событий при окне 3 с (7 за первые 3 с + 3 на 6-й) → 2 вспышки ([core.md §9 D2](core.md)). Технический предел очереди Q1-data: при переполнении выкидываются самые старые |
-
-### 9.2. Принято пакетом
-
-1. `ProblemRegistry`: дедупликация по `(code, subject)`, авто-`Resolved`, `cause` + `impact`, тексты локализует UI.
-2. Здоровье = пассивное + активные пробы с паузой и jitter + внеочередные по сети/сну/старту игры. Webhook не «пингуем» POST-ом.
-3. «Наш фильтр выбран / загрузился» — только пользовательский ini в Documents.
-4. Таймаут после отправки = `delivery: Unknown`, повторов по умолчанию нет.
-5. MVC: модель `AppState` в ядре, вид `AppView`/`TrayView`, контроллер JSON-RPC.
-6. Режимы `Live`, `LogOnly`, `DryRun`, `TestEvent`, `Paused`. Тесты и пробные прогоны владелец разберёт отдельно.
-7. Поправки к core.md из §8.
-
-### 9.3. Открыто
-
-- **C14.** Как PoE2 записывает выбранный фильтр в `poe2_production_Config.ini` — владелец проверит в игре.
+The saved `item_filter` selection, `item_filter_loaded_successfully`,
+an observed opening of the generated sound and in-game confirmation are
+distinct evidence. Debounce saves for 500 ms and require two stable reads and
+ten seconds after game start before reporting a selection mismatch. An unreadable,
+missing, unsupported or transiently empty value remains `Unknown`. Report
+conflicting evidence without suppressing a valid attributed drop.
+
+PoE2 1.0.0c on Windows 11 saved a local filename with spaces and the
+`.filter` extension after Save, and saved `None` when cleared. Selecting an
+item without Save left the INI unchanged. Both keys could match even when a
+test filter contained an unknown directive. Leave load status `Unknown` when
+the only evidence is menu activity or matching saved keys. Apply PoE1 load-key
+interpretation only to verified formats.
+
+### Source readiness and native I/O
+
+- At startup, prefer Cloud Files after checking CldFlt, the platform API,
+  NTFS, path ownership, registration and a separate known-PID open of the
+  owned probe file. The probe has a two-second deadline and never enters a
+  user pipeline. Run the environment and file checks again after relevant
+  changes, a missing sync root or a user-requested recheck.
+- If Cloud Files fails, automatically try Oplock. An available fallback raises
+  `source.fallback_oplock` at Warning with the cause, lower reliability and
+  the concrete repair action. Resolve it when Cloud Files is restored.
+  Raise `source.no_detector` at Critical if both methods fail.
+- Query Cloud Files root metadata through a short-lived unelevated apphost.
+  Check the full ancestor chain and use only a bounded status reply with a
+  two-second deadline. A failed or partial reply establishes no ownership.
+  Use a separate unelevated apphost to own each Cloud Files connection.
+  Recheck the root marker and registered owner before connecting, preserve
+  native callback times, ignore host and provider opens, and stop on input
+  EOF. Bound startup, shutdown and the observation pipe. Report provider
+  failure or overflow in source health.
+- Acknowledge an Oplock break before diagnostics, FFI or sink work.
+  Yield briefly after successful delivery before rearming. Use an
+  independent watchdog and retain the pending native operation's buffers and
+  handles until terminal completion. Cancellation and shutdown have bounded
+  waits. Leave resources owned by in-flight native work when a deadline runs
+  out. Controlled process termination is the host's last resort.
+- Tail only the approved user log and preserve file identity, byte offset
+  and partial bytes. Read bounded chunks, publish complete UTF-8 lines,
+  and skip malformed or oversized lines with diagnostics. Cap a line at
+  64 KiB. Detect rotation, truncation and session changes. Start from the
+  current tail to avoid replaying historic deaths. Missing context produces
+  `Unknown`, including for a negated condition such as `not isTown`.
+
+## State, configuration and modes
+
+The core owns revisions, session and pipeline state, target generations and
+the meaning of each notification. It exposes `AppView`, a tray projection
+and bounded traces as data. Use snapshots and ordered deltas. Refresh after
+`lagged`, a revision gap or reconnect. Presentation preferences stay with the
+UI. `core.hello` advertises the API major and capabilities. Within a major,
+keep existing field semantics and make compatible additions.
+
+The shared [wire contracts](../../schemas/README.md) define the current
+settings, capabilities and JSON-RPC methods. Use the explicit authenticated
+WebSocket method allowlist and keep host operations private to FFI.
+Long operations return an ID and publish correlated completion. Use a
+one-time launch code on loopback. Keep authentication, authorization and
+transport limits in effect regardless of which client renders the view.
+
+Apply configuration patches atomically against a committed revision. Pass
+typed field violations back to the editor. On write failure retain the last
+committed settings. Reconcile an indeterminate write by rereading its commit
+identity before a subsequent write. A damaged file can recover from a valid
+last-good copy while preserving evidence. Preserve unsupported future schemas
+without automatic downgrade. Persist only versioned secret references, with
+credential bytes in the OS store and worker leases.
+
+The modes define which inputs can cause external effects.
+
+| Mode | Behavior |
+| --- | --- |
+| `Live` | Process real events and execute authorized actions. |
+| `LogOnly` | Observe real events and produce traces without sending actions. |
+| `DryRun` | Replay a synthetic event in isolated pipeline state without external I/O. |
+| `TestEvent` | Use a marked synthetic event and isolated stage state. Any real action requires separate explicit confirmation and normal arbitration. |
+| `Paused` | Continue observation and health, cancel waiting intents and suppress new actions. |
+
+Real test actions cannot bypass Paused or LogOnly. Keep event-time context
+stable for a run. Revalidate session, target generation and freshness before
+execution. Assign event sequence at dequeue. Drop the oldest item on data
+queue overflow and count the loss. Reserve a control completion slot before
+launching asynchronous work. Keep accept age, start deadline and I/O timeout
+separate. Use fixed coalescing windows, keyed by pipeline and game within a
+session, with optional grouping by name. Coalescing takes place after ingress.
+
+### Owned filters and sounds
+
+Treat the original filter and its sound assets as read-only. Work from a
+separate generated copy and files owned by FilterLight. Report
+`filter.source_changed` when an original changes or existing generated
+bindings no longer match. Stale bindings disable sound detection for the
+affected game until regeneration. Other automation remains available.
+
+`original` copies an approved user sound, `default` uses the bundled
+licensed sound, and `custom` imports a user-selected file. Validate content by
+decoding, with a 5 MiB limit, WAV PCM or MP3, mono or stereo, 8–48 kHz and
+50 ms–10 s. Normalize output to 16-bit PCM WAV at 44.1 or 48 kHz.
+Warn when the sound exceeds three seconds because an open file can hide
+repeat detections. Stage uploads as
+bounded 32 KiB chunks within the 64 KiB message limit. Clean up abandoned
+uploads. Store imported sounds separately from their source.
+
+Prepare and verify the owned sound set before atomically replacing the
+generated filter. Keep the active and previous generation per game. Remove
+older sets only after ownership is verified and the watcher confirms neither
+game is running. Keep them if ownership or session state is unknown. Use
+fully available files and an owned sound per event. Preserve filter semantics
+and the selected block's volume. Detection records whether the game opened a
+sound. Reading or modifying volume, mute or audibility is out of scope.
+A user can import their own silent file with `custom`.
+
+Read user settings, watch owned sound files and use documented OS APIs only.
+Leave game memory, binaries, assets, archives and network traffic untouched.
+Do not inject, hook or use screen capture. Run without elevation or a custom
+driver.
+
+## Test catalogue and release gates
+
+Run the repository Makefile checks locally. Use deterministic replay with
+virtual time, dependency and fault injection, common JSON Schema fixtures
+across Rust, C# and TypeScript, and controlled integration peers. Automated
+tests must avoid real external actions. For user-visible failures, assert the
+code, severity and rendered English text, plus deduplication and recovery when
+applicable.
+
+| Suite | Coverage |
+| --- | --- |
+| Core behavior | Process attribution and PID reuse, bounded verification, deduplication, fixed leading and trailing windows, exact window boundaries, session and optional name grouping, unknown context, ordering and delayed runs, arbitration and expiry, cancellation and restoration, compatible state reuse on config changes, mode isolation, and deterministic seeded replay. |
+| Fault isolation | Missing and corrupt config, stale revision, failed and indeterminate commits, inaccessible secrets, malformed or rotating logs, detector or sync-root loss, cancellation of native requests, interrupted asset publication, resume and stale effects, target recovery without replay, plugin panic or stall, and shutdown with in-flight callbacks. |
+| Transport and security | Independent control-queue capacity, bounded data loss, lagged subscribers, malformed FFI requests, delegated host operation lifetime, rejected unauthorized WebSocket methods, one-time code and origin checks, loopback and browser fallback, and redacted diagnostics. |
+
+| Evidence ID | Acceptance subject |
+| --- | --- |
+| C01–C04 | Cross-language contracts, callback lifetimes during GC, repeated shutdown during I/O and single-instance activation. |
+| C05–C08 | Standard-user Windows 10 22H2 and Windows 11 environment checks, redirected Documents and sync-root ownership, independent native probe and recorded observation replay. |
+| C09–C10 | Both games and selected drop classes, attributed opens, and measured loss, coalescing and latency in a natural burst. |
+| C11 | Filter reload with both detectors and a genuine drop as positive control. Record false drops and available native flags. |
+| C12–C13 | Observe repeat opens across 50–500 ms intervals and zone entry with existing items. Report evidence for the tested conditions. |
+| C14 | Saved filter representation and Save timing in both games. Record load evidence independently. |
+| C16 | A real attributable open for original, bundled default, custom WAV and custom MP3 modes. Preserve the source. |
+| C19 | Authorized Home Assistant and MQTT trials that document API response, delivery and separate downstream observation. |
+| C20 | Hardware validation for a future direct Tuya release, covering each claimed protocol, a single connection, cancellation and verified restoration. |
+| C21–C22 | Fullscreen focus and deferred summary, and preservation of original filter semantics in a generated copy. |
+| C23–C24 | 24-hour resource and recovery evidence, and redaction of secrets, user identifiers and private chat. |
+
+Release acceptance requires local checks, controlled smoke, diagnostics
+redaction, C11, C14, C16 and the independent Oplock safety gate. For the gate,
+exercise an independent opener while the sink is stalled, delayed native
+completion, cancellation races and a hung worker. Verify the opener is
+released on time and pending native memory is retained until safe cleanup.
+Use the known detector deadlines and record measured latency and losses
+without assuming a universal threshold. C19 supports separate integration
+validation claims. C23 is required for a production-readiness claim, and
+C20 applies to direct Tuya only.
+
+Record the candidate, environment, applicable variants, redacted evidence and
+a verdict of pass, fail, blocked or unverified. A required blocked or
+unverified result leaves its gate pending. [Manual checklist](../testing/game-manual-checklist.md) · [Release evidence template](../testing/release-evidence.md)

@@ -1,7 +1,7 @@
 # Desktop smoke fixture
 
-Run this opt-in check from an interactive Windows x64 desktop after merging the
-FL-33 host composition. It runs the production WinForms tray, native core,
+Run this opt-in check from an interactive Windows x64 desktop.
+It runs the production WinForms tray, native core,
 loopback server and built React dashboard. Its single-instance identity is
 `FilterLight.DesktopSmoke`. Start with the installed FilterLight closed so the
 notification icons are easy to distinguish.

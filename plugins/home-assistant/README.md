@@ -8,6 +8,10 @@ The common `validate` port checks configuration locally. After the user confirms
 | --- | --- | --- |
 | `fire_event` | `POST /api/events/<event>` | `event` and optional JSON object `data` |
 | `call_service` | `POST /api/services/<domain>/<service>` | `domain`, `service`, optional `entityId` and JSON object `data` |
+| `miboxer_scene` | `POST /api/services/scene/turn_on` | One `scene.*` entity in `entityId`. Runs the entire scene. |
+| `miboxer_flash` | `GET /api/states/<entityId>` then `POST /api/services/light/turn_on` | One available `light.*` entity advertising native flash. Requests a short flash. |
+
+See the [MiBoxer guide](../../docs/testing/miboxer.md) for controller compatibility and examples.
 
 `entityId` becomes `entity_id` in the service data. Supply the entity through one field only. A 2xx response indicates `Accepted`, so the physical result remains unverified. A response timeout or lost connection after dispatch leaves delivery `Unknown`. The plugin drops action response bodies and disables replay, redirects and automatic proxies. HTTPS uses standard platform verification. Explicit HTTP endpoints send the bearer token in cleartext. Keep transport wire logging disabled.
 
@@ -19,7 +23,7 @@ Each action request is bounded to 64 KiB. Status response bodies are bounded to 
 
 ## Dependency review
 
-- Reqwest 0.13.5 uses the same pinned `native-tls-no-alpn` feature graph as FL-20. It is an asynchronous, maintained MIT-or-Apache-2.0 HTTP client with a stable 0.13 API, a published release history, and a private vulnerability reporting channel. The registry reported roughly 1.07 billion total downloads and 80 million for 0.13.5 during the FL-20 review. On Windows the locked graph uses Schannel and ordinary system trust APIs without elevation. [Registry metadata](https://crates.io/api/v1/crates/reqwest) · [Reqwest releases](https://github.com/seanmonstar/reqwest/releases) · [Security reporting](https://github.com/seanmonstar/reqwest/security)
+- Reqwest 0.13.5 uses the same pinned `native-tls-no-alpn` feature graph as the webhook plugin. It is an asynchronous, maintained MIT-or-Apache-2.0 HTTP client with a stable 0.13 API, a published release history, and a private vulnerability reporting channel. The registry reported roughly 1.07 billion total downloads and 80 million for 0.13.5 at review time. On Windows the locked graph uses Schannel and ordinary system trust APIs without elevation. [Registry metadata](https://crates.io/api/v1/crates/reqwest) · [Reqwest releases](https://github.com/seanmonstar/reqwest/releases) · [Security reporting](https://github.com/seanmonstar/reqwest/security)
 - `httpdate` 1.0.4 supports standardized HTTP dates using Rust's `SystemTime` on Windows and other Rust targets. It was released December 14, 2026 after 1.0.3 in August 2023. It has a stable 1.x API, no runtime dependencies, and MIT or Apache-2.0 licensing. The registry reported roughly 850 million cumulative downloads and 2.6 million for the selected release during review. Upstream tracks feedback in GitHub Issues. [Registry metadata](https://crates.io/api/v1/crates/httpdate) · [Source and issue tracker](https://github.com/pyfisch/httpdate)
 
 Preserve applicable package and platform notices when distributing the binary. The controlled fakes and loopback tests use synthetic setup data. Live Home Assistant and the Windows TLS handshake require separate acceptance testing.

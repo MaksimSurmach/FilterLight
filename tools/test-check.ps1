@@ -14,7 +14,7 @@ edition = "2024"
     @"
 #[test]
 fn deliberately_fails() {
-    panic!("expected FL-01 test failure");
+    panic!("expected verification test failure");
 }
 "@ | Set-Content "$fixture/src/lib.rs"
     cargo generate-lockfile --manifest-path "$fixture/Cargo.toml"
@@ -22,7 +22,7 @@ fn deliberately_fails() {
     # The child process is expected to fail. Verify both its exit code and its cause.
     $PSNativeCommandUseErrorActionPreference = $false
     $log = pwsh -NoProfile -File "$fixture/tools/check.ps1" -RustOnly 2>&1
-    if ($LASTEXITCODE -eq 0 -or "$log" -notmatch 'expected FL-01 test failure') {
+    if ($LASTEXITCODE -eq 0 -or "$log" -notmatch 'expected verification test failure') {
         throw "Failure propagation check failed. Output was $log"
     }
     Write-Output 'Verified that a failing test stops check.ps1 with a nonzero exit.'

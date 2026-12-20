@@ -2,7 +2,7 @@
 
 ## `default-whistle.wav`
 
-FilterLight selected this original two-note whistle for OWNER-3 on 2026-12-20. The checked-in [generator](generate-default-whistle.mjs) creates each note from a sine oscillator, a quiet second harmonic, a short upward pitch glide, and smooth attack and release envelopes. It uses Node.js standard libraries and synthesizes the complete waveform from equations. It uses no recordings, samples, downloads, game audio, or third-party assets.
+FilterLight uses an original two-note whistle. The checked-in [generator](generate-default-whistle.mjs) creates each note from a sine oscillator, a quiet second harmonic, a short upward pitch glide, and smooth attack and release envelopes. It uses Node.js standard libraries and synthesizes the complete waveform from equations. It uses no recordings, samples, downloads, game audio, or third-party assets.
 
 Copyright (c) 2026 Maksim Surmach. The WAV and generator are distributed under the project MIT license. It permits use, copying, modification, redistribution, sublicensing, and sale. Include the copyright notice and complete MIT permission notice with copies or substantial portions, including when distributing the WAV separately. The license provides the work as is, without warranty. [Full project MIT license](../LICENSE)
 

@@ -1,4 +1,4 @@
-//! Replays synthetic service fields against the FL-35 discovery boundary.
+//! Replays synthetic service fields against the discovery provider boundary.
 
 use std::{net::IpAddr, num::NonZeroU16};
 

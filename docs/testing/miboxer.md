@@ -1,6 +1,6 @@
 # MiBoxer LED strips
 
-MAX-1371 covers the owner-requested extension to the existing Home Assistant and MQTT plugins.
+Use the route that matches your strip's controller and its configured Home Assistant or MQTT integration.
 
 ## Wi-Fi with Smart Life or Tuya
 
@@ -32,15 +32,8 @@ Choose **one** route per strip. There is no automatic fallback or power cycling.
 {"target":"mqtt","action":"miboxer_blink","params":{"device":"desk_strip"}}
 ```
 
-## Protocol and library review
+## Controller compatibility
 
-The controller determines the protocol. FilterLight reuses its two registered plugins and their existing credentials, deadlines and delivery reporting. No additional library or account is required by FilterLight.
+For a MiLight or LimitlessLED bridge, select the bridge's Home Assistant light if that light advertises FLASH. A 2.4 GHz RF controller needs its own radio bridge, which uses different MQTT commands from Zigbee2MQTT. For a Zigbee controller, check the exact model's supported effects. [Home Assistant LimitlessLED](https://www.home-assistant.io/integrations/limitlessled/) · [ESP8266 MiLight Hub](https://github.com/sidoh/esp8266_milight_hub) · [Zigbee2MQTT supported devices](https://www.zigbee2mqtt.io/supported-devices/)
 
-| Family | References and decision |
-|---|---|
-| Direct Tuya Wi-Fi | [TinyTuya](https://github.com/jasonacox/tinytuya) and [Tuya Local](https://github.com/make-all/tuya-local) depend on device-specific compatibility and credentials. Confirm the model, local protocol and data points before considering direct LAN control. The experimental Tuya adapter stays outside the production registry. |
-| MiLight / LimitlessLED bridges | [Home Assistant LimitlessLED](https://www.home-assistant.io/integrations/limitlessled/), [milight-rs](https://github.com/squidpickles/milight-rs), [node-milight-promise](https://github.com/mwittig/node-milight-promise) and [python-limitlessled](https://github.com/happyleavesaoc/python-limitlessled) target dedicated bridges. Legacy UDP 8899 and v6 UDP 5987 are unsuitable assumptions for Smart Life Wi-Fi. Use a configured HA bridge light if it advertises flash. |
-| 2.4 GHz RF | [ESP8266 MiLight Hub](https://github.com/sidoh/esp8266_milight_hub) needs a radio bridge with its own API and addressing. Its MQTT commands differ from Zigbee2MQTT. |
-| Zigbee | Use the exact model's Zigbee2MQTT capabilities. A shared MiBoxer brand or similar model number does not establish support. |
-
-Automated checks use synthetic entities and loopback transports. Record hardware acceptance separately with model, integration, observed effect, latency, affected lights and final state. Keep keys, tokens and real connection settings private.
+Automated checks use synthetic entities and loopback transports. Record hardware acceptance separately with the model, integration, observed effect, latency, affected lights and final state. Keep keys, tokens and real connection settings private. [Integration acceptance checklist](game-manual-checklist.md#c19--home-assistant-and-mqtt)

@@ -1,28 +1,58 @@
-# FilterLight development
+# Build and test FilterLight
 
-## Windows x64 setup
+Use Windows x64 for the full desktop app. The [README](../README.md) covers installation and the first alert.
 
-Use Git with SHA-256 repository support, PowerShell 7.3 or later, Rust 1.100.1 via rustup with the x86_64-pc-windows-msvc target, Visual Studio C++ x64 build tools and Windows SDK, .NET 10 SDK, Node 26 and npm. Restart the shell after installing tools so it sees the new PATH.
+## Prerequisites
 
-Run from the checkout root in Developer PowerShell for Visual Studio. GNU Make users can substitute `make` for `nmake`. Use `nmake build` for builds only.
+Open Developer PowerShell for Visual Studio with the x64 C++ tools and Windows SDK on the path. Use PowerShell 7.3 or later and Git with SHA-256 repository support.
+
+| Component | Toolchain |
+| --- | --- |
+| Native core | Rustup with the [pinned MSVC toolchain](../rust-toolchain.toml) and the `x86_64-pc-windows-msvc` target |
+| Windows host | [.NET 10 SDK](../global.json) and WebView2 Runtime for the embedded dashboard |
+| Dashboard and contracts | Node.js 24 or 26 and npm |
+
+Run commands from the repository root. The examples use Visual Studio's NMAKE. GNU Make also works with the same targets.
+
+## Run locally
 
 ```powershell
-rustup show active-toolchain
+nmake build
+.\host\FilterLight.Host\bin\Debug\net10.0-windows\FilterLight.exe
+```
+
+The build compiles the Rust workspace, installs locked UI dependencies, builds the dashboard, then builds the Windows host. Keep the executable with its DLLs and `ui` directory.
+
+For UI work without a running game or smart-home connection, use the [dashboard preview](../ui/README.md). It uses synthetic data and a memory-only configuration.
+
+## Windows preview packaging
+
+The [0.1.0 preview](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.1) is a self-contained, single-file Release build for `win-x64`. The executable extracts its bundled runtime, native core, dashboard and notices under the current user profile. The embedded dashboard uses the installed WebView2 Runtime.
+
+The preview used a local MSBuild publish override to include the optimized `filterlight_core.dll` and notices as content before bundling. A plain `dotnet publish` can leave the native DLL beside the EXE. Check a single-file package by launching it from an empty directory with a disposable profile and verifying the extracted files against the build outputs.
+
+## Verify changes
+
+Install the two Rust audit tools once, then run all checks locally. Dependency restores and audits require network access.
+
+```powershell
 cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
 nmake check
 ```
 
-`nmake check` runs `tools/check.ps1` and `tools/test-check.ps1` locally. The first script builds and checks the Rust workspace, verifies the x64 DLL, restores the locked Windows solution, runs analyzers and formatting, and installs, tests and builds the UI. Audits need network access. The second runs a deliberately failing Rust test in a disposable directory and requires the check runner to exit unsuccessfully for that specific reason.
+| Command | Coverage |
+| --- | --- |
+| `nmake check` | All checks below, including a deliberate test failure in a disposable directory to verify that failures propagate |
+| `nmake verify` | Rust workspace, Windows x64 DLL, .NET solution and UI builds, tests, formatting, static checks and dependency audits |
+| `nmake contracts` | Generated contract consistency, strict fixtures, reader compatibility and tooling audits |
+| `nmake rust` | Portable Rust checks without the Windows host or UI |
 
-For portable Rust, use `make rust` or `pwsh -File tools/check.ps1 -RustOnly` with the pinned toolchain. Verify from a clean local Windows checkout before closing FL-01. Hosted workflows are excluded by owner decision.
+Run `nmake build` after changing the dashboard so the host output contains the current assets. For intentional NuGet updates, regenerate locks with `dotnet restore FilterLight.slnx -p:RestoreLockedMode=false`, review the diff and rerun locked checks.
 
-## Outputs and dependency changes
+## Where to look
 
-- Windows native library at `target/x86_64-pc-windows-msvc/debug/filterlight_core.dll` with the default Cargo target directory.
-- Empty WinForms entry point at `host/FilterLight.Host/bin/Debug/net10.0-windows/FilterLight.Host.exe`. The process exits immediately. The test project is reserved for the first managed tests.
-- React build at `ui/dist/`. See the [UI package notes](../ui/README.md#dependency-review) for dependency evidence.
-- Rust and .NET currently use only workspace code and SDK components. After an approved package change, regenerate NuGet locks with `dotnet restore FilterLight.slnx -p:RestoreLockedMode=false`. Review the lockfile diff, then run locked verification again.
-
-## Local build tools for FL-01
-
-The roadmap requires two command-line checks. [cargo-deny 0.22.3](https://crates.io/crates/cargo-deny/0.22.3) enforces source, ban, advisory and license policy. [cargo-audit 0.23.0](https://crates.io/crates/cargo-audit/0.23.0) checks the lock against RustSec. Both are MIT or Apache-2.0. Their crates.io totals exceeded 9 million and 17 million downloads respectively, with releases in December and November. See [cargo-deny #945](https://github.com/EmbarkStudios/cargo-deny/issues/945) and [RustSec #1807](https://github.com/rustsec/rustsec/issues/1807) for recent issue handling. Both ran locally as ordinary Windows tools. Cargo installs their locked dependency graphs separately from the product. Application audits do not cover the tools' own complete dependency trees. Neither tool ships in FilterLight.
+- [Product behavior](spec/SPEC.md) and [core architecture](architecture/core.md) describe the path from an observation to an action.
+- [Engineering decisions](architecture/ADR.md) and [discovery boundaries](architecture/discovery.md) explain implementation constraints.
+- [Shared schemas](../schemas/README.md) and [contract generation](../tools/contracts/README.md) define the Rust, C# and TypeScript interfaces.
+- [Controlled smoke test](testing/m1-smoke.md) and [desktop smoke test](../tests/desktop/README.md) cover the assembled application.
+- [Manual verification](testing/game-manual-checklist.md) and [release evidence](testing/release-evidence.md) cover behavior that automated tests cannot establish.

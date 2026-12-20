@@ -60,7 +60,7 @@ Upstream tool packages also carry notices for components outside the npm lock.
 Vite's `LICENSE.md` lists CC0-1.0 for `string-hash`. The Windows Rollup binary
 lists 0BSD for `tslib`, BSL-1.0 for `xxhash-rust` and Apache-2.0 WITH
 LLVM-exception OR BSL-1.0 for `dragonbox_ecma`. TypeScript's `NOTICE.txt`
-includes W3C notices and CC-BY-4.0 for material derived from standards. The owner approved these notices only for the locked FL-01 build tools on 2026-12-20. The exception does not cover runtime dependencies, other packages or upgrades.
+includes W3C notices and CC-BY-4.0 for material derived from standards. The owner approved these notices only for the locked build tools on 2026-12-20. The exception does not cover runtime dependencies, other packages or upgrades.
 
 The npm commands and a headless Chrome render of the production page passed on
 Windows x64 with Node 26.15.1 and npm 11.21.3. The native package metadata
@@ -75,7 +75,7 @@ host's same-origin script policy. The fixture corpus exercises the same
 compilation in Vitest. The WebSocket client reauthenticates and subscribes
 on reconnect, then takes a new snapshot. It never resends pending mutations.
 
-FL-32 adds these Windows-compatible, unprivileged development dependencies.
+These development dependencies run on Windows without elevation.
 They run only in Vitest and add no distributed browser code or notices.
 
 | Package                         | Use                                                                                     | Published  | Weekly npm downloads |

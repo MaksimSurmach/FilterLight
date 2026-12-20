@@ -13,8 +13,7 @@ data, and clocks.
 [Proptest 1.12.0](https://crates.io/crates/proptest/1.12.0) is pinned as a Rust
 development dependency. It provides reproducible generation and shrinking
 through the public 1.x strategies and runner. Rust 1.88 is the published
-minimum for this release. The roadmap specifies property-based temporal
-tests. The deterministic unit scenarios and existing testkit clock still
+minimum for this release. The deterministic unit scenarios and existing testkit clock still
 cover named cases and virtual time.
 
 As of 2026-12-20, crates.io reported approximately 296 million total and

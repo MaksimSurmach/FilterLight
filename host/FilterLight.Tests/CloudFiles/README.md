@@ -1,4 +1,4 @@
-# FL-14 Windows verification
+# Cloud Files verification on Windows
 
 Run `dotnet test FilterLight.slnx --filter CloudFiles` on unprivileged x64 Windows with Cloud Files available and an NTFS temp folder outside existing sync roots. NativeCloudTests registers a fresh per-game test directory and uses a separate Node process to read the bundled WAV. It verifies the PID, observed file identity, generation, forced collection and exact data after disconnection. It unregisters only its own matching temporary registration. Eight tests passed locally on 2026-12-20. The real game remains a separate manual gate.
 

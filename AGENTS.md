@@ -21,16 +21,15 @@ Read the relevant documents before making changes:
 - [Discovery](docs/architecture/discovery.md) — local device discovery, identification, matching, capabilities.
 
 Owner-approved decisions take precedence over earlier drafts and proposals.
-In particular, consult reliability.md §9 for decisions affecting core.md and SPEC.md.
+Consult the [engineering decisions](docs/architecture/ADR.md) for implementation constraints.
 Never silently deviate from the specification or architecture.
 If documents conflict or a change is needed, identify the affected sections,
 propose a documentation change and obtain approval before implementing it.
 Open questions, proposed solutions and TODOs are not approved requirements.
 
-## 2. Current stage — MVP IMPLEMENTATION (approved 2026-12-20)
+## 2. Scope and coordination
 
-- Implementation is authorized only for tasks within the approved MVP scope
-  ([docs/plan/mvp-roadmap.md](docs/plan/mvp-roadmap.md), mirrored in the Linear project "FilterLight MVP").
+- Implement only owner-approved work. Keep task status and dependencies in Linear.
 - Take one task at a time. Respect its "Blocked by" list; do not start a blocked task.
 - Stay inside the task's scope and files. Anything else is a proposal for the owner, not a change.
 - Do not restore the historical prototype into the working tree; port ideas from history only when a task says so.
@@ -106,7 +105,7 @@ Prioritize correctness, maintainability and architectural consistency over speed
 - Define typed errors per module. Map reportable failures to the shared Problem model.
 - Use stable, lowercase dotted codes, e.g. `source.cloudfiles.root_missing`.
 - Never reuse an existing code for a different meaning.
-- Assign Warning, Error or Critical according to actual impact (reliability.md §2).
+- Assign Warning, Error or Critical according to actual impact (see the reliability guide).
 - Expected business outcomes belong in traces, not the Problem registry.
 - Every failure path must have an explicit handling and reporting policy.
 - Never silently swallow errors or expose raw exceptions as user-facing messages.
@@ -135,7 +134,7 @@ Prioritize correctness, maintainability and architectural consistency over speed
 - Use shared JSON Schema definitions in schemas/ for Rust, C# and TypeScript.
 - Run contract tests across FFI and WebSocket transports, including invalid input,
   error responses and backward compatibility within a major version.
-- Follow the test catalogue and release gates in reliability.md §7.
+- Follow the test catalogue and release gates in the reliability guide.
 - Every bug fix requires a regression test.
 - Run automated verification locally through the Makefile `check` target. Use
   `nmake check` or `make check`. Hosted CI is outside the approved scope.
@@ -151,8 +150,7 @@ Never claim that an unexecuted test or hardware scenario passed.
 - Use English for code, identifiers, comments, logs, error codes, default UI text,
   test names, commit messages and engineering decision records.
 - Russian and other UI languages are translations of the English source.
-- Existing Russian specification and architecture documents remain in Russian,
-  the owner's working language. Preserve their terminology and decision markers.
+- Maintain the specification, architecture and user guides in English. Preserve approved decisions.
 - Rust: rustfmt, cargo clippy --all-targets -- -D warnings, no unwrap() or expect()
   in non-test code. Justify and document every unsafe block.
 - C#: enable nullable reference types and .NET analyzers. Address analyzer warnings.

@@ -1,10 +1,8 @@
-# FilterLight MVP manual acceptance checklist
+# FilterLight manual acceptance checklist
 
-OWNER-9 runs acceptance against one candidate revision. Use the
-[release evidence template](release-evidence.md) to record results. The
-[roadmap release gates](../plan/mvp-roadmap.md#64-release-gates) and
-[reliability test catalogue](../architecture/reliability.md#7-каталог-тестов)
-define the release criteria.
+Run acceptance against one candidate revision and record the results in the
+[release evidence template](release-evidence.md). Find the release gates and
+scenario IDs in the [reliability test catalogue](../architecture/reliability.md#test-catalogue-and-release-gates).
 
 ## Setup and order
 
@@ -24,8 +22,8 @@ define the release criteria.
    that the generated file is distinct and record the checksum comparison after
    testing. Keep paths and raw checksums out of shared evidence.
 4. From the candidate checkout run `nmake check` in Developer PowerShell for
-   Visual Studio. Run both FL-22 smoke modes with the owned test inputs and
-   loopback recorder.
+   Visual Studio. Run both [Windows file-open smoke modes](m1-smoke.md) with
+   the owned test inputs and loopback recorder.
 
    ```powershell
    pwsh -File tools/smoke.ps1 -Detector CloudFiles
@@ -86,7 +84,7 @@ including a result for each C16 sound mode. Every row starts as `unverified`.
 ## Oplock safety gate
 
 **Prerequisites and setup.** Close both games. On each Windows environment,
-use the FL-15 controlled helper-process harness with a temporary
+use the [controlled helper-process harness](../../host/FilterLight.Tests/Oplock/README.md) with a temporary
 FilterLight-owned NTFS directory and one readable test sound. The harness must
 allow an independent process to open that file and simulate a blocked event
 sink, delayed I/O completion and a stalled worker. Record the harness
@@ -108,7 +106,7 @@ fixture fault and confirm the test sound can be opened independently with the
 detector detached. Remove only the test directories. Record one verdict per
 subcase and the final gate verdict. Do not reproduce a deliberate hang while
 a game has a watched file open.
-[FL-15](../plan/mvp-roadmap.md#fl-15--port-oplock-fallback-with-safe-cancellation-and-watchdog)
+[Oplock recovery and release criteria](../architecture/reliability.md#test-catalogue-and-release-gates)
 
 ## In-game release gates
 
@@ -176,7 +174,7 @@ a game has a watched file open.
   acceptance gate unverified until the saved and loaded representation is
   established. An open of A’s sound remains separate from the INI result.
 - **Cleanup.** Restore the original selection through the game UI. Keep only
-  the redacted key evidence and timing. [INI evidence policy](../architecture/reliability.md#43-проверка-игры-и-фильтра)
+  the redacted key evidence and timing. [INI evidence policy](../architecture/reliability.md#game-and-saved-filter-evidence)
 
 ### C16 — Real opens for original, default and custom sounds
 
@@ -211,7 +209,7 @@ complete its cleanup before the next test.
 | C04 | Candidate host and one disposable profile. | Launch a second instance while the first is running. | First instance activates. Only one host owns the sources and trace stream. | Exit the first host normally. |
 | C05, A44–A46 | Standard user on each OS and the candidate's controlled environment-fault fixture. Leave system services and firewall settings intact. | Run the normal environment self-test. Separately inject primary failure with oplock available, then both detector failures. Restore the primary and use recheck. | Record E1–E9 as supported by the complete candidate. Successful fallback selects oplock and shows `source.fallback_oplock` (Warning) with cause and remedy. Loss of both shows `source.no_detector` (Critical), with UI impact limited to affected functions. Successful recheck selects Cloud Files and resolves the fallback warning. | Restore fixture health and verify normal startup without elevation. |
 | C06 | A standard-user test profile where Documents already redirects to OneDrive, and disposable filter and sound files. | Generate and select a copy from redirected Documents through the game UI. Check the effective sound directory. | The game can select the generated filter. Sounds are outside OneDrive and other sync roots. Record only path categories. | Restore the previous game selection and remove test copies only. |
-| C07 | Cloud Files on owned NTFS and the FL-16 candidate probe harness. | Run the normal subprocess self-test on the owned probe. Compare the observed process with the helper. | Helper can open the file within the approved two-second probe timeout, the Cloud Files PID matches the helper, and the probe produces zero pipeline actions. Record PID match as a boolean. | Stop the helper and clear the test trace. |
+| C07 | Cloud Files on owned NTFS and the candidate probe harness. | Run the normal subprocess self-test on the owned probe. Compare the observed process with the helper. | Helper can open the file within the approved two-second probe timeout, the Cloud Files PID matches the helper, and the probe produces zero pipeline actions. Record PID match as a boolean. | Stop the helper and clear the test trace. |
 | C09 | A generated filter with separately identified currency, unique and white-item blocks, plus a generic `Show` block. | Obtain a known item matching each block. Test the generic block in a separate filter variant where an earlier block cannot mask it. | For each rule record the real match, open evidence and expected trace. Distinguish a missing sample from a matching item whose open or trace was missed. | Restore the original selection and test filter variant. |
 | C10 | A known mapping, visible item labels during play, a fixed-window coalescing rule, and a game area that supports a burst. | Observe a map combat sample with at least 10 visible matching drops in a burst. Record the window and any uncertainty in the manual count. | Record manually counted drops, attributable opens, accepted events, coalesced runs, misses and available timing. Check run counts against accepted events and the configured windows. Treat natural timing and missed-open rate as measurements, with no invented acceptance threshold. | Stop the trace and remove the temporary coalescing rule. |
 | C12 | Controlled separate-process opener and one owned file. Run on both modes where supported. | Repeat opens at controlled intervals spanning 50–500 ms and record actual intervals and completed attempts. Use the same input sequence for each mode and distinguish detector losses from pipeline coalescing. | Record attempted opens, receipts, detector opens, accepted events and observed loss boundary. Check the fixture actually issued the requested sequence. No minimum loss-free rate is approved. | Stop the helper and drop temporary files after the detector shuts down. |
@@ -222,9 +220,9 @@ complete its cleanup before the next test.
 
 ### C19 — Home Assistant and MQTT
 
-- **Prerequisites and setup.** OWNER-5 supplies a trusted Home Assistant
-  endpoint with a safe test entity or event. OWNER-6 supplies an authorized
-  broker and dedicated test topic with a separate subscriber. Use isolated
+- **Prerequisites and setup.** Use a trusted Home Assistant endpoint with
+  a safe test entity or event, and an authorized MQTT broker with a
+  dedicated test topic and separate subscriber. Use isolated
   targets and the OS credential store. Agree on the expected state change or
   subscriber result before authorizing each real test action.
 - **Operation.** Use the candidate's explicit test-action control for one HA
@@ -259,7 +257,7 @@ complete its cleanup before the next test.
   and severities, any deferred modal, and the summary after leaving fullscreen.
   Expected warning/error updates remain visible through the relevant
   notification channels, with a Critical modal deferred under fullscreen
-  policy. [Notification policy](../architecture/reliability.md#32-игра-в-полноэкранном-режиме)
+  policy. [Notification policy](../architecture/reliability.md#notifications-and-emergency-operation)
 - **Cleanup.** Restore the loopback recorder and correct filter, clear the
   fixture fault, and record resolution of affected problems.
 
@@ -278,8 +276,8 @@ complete its cleanup before the next test.
   resume and reconnect. Record baseline, high-water mark, settled counts and
   trend across comparable cycles. Sustained growth without recovery or a
   locked-up detector fails the soak. A short run or missing trend evidence
-  remains unverified. The roadmap sets a duration and boundedness
-  requirement, without specifying new numeric limits.
+  remains unverified. Use the duration and resource bounds criterion in
+  the [reliability test catalogue](../architecture/reliability.md#test-catalogue-and-release-gates).
 - **Cleanup.** Stop the workload and exit the test host normally. Record final
   settled counts or cleanup status before removing the temporary fixture.
 
@@ -313,13 +311,12 @@ complete its cleanup before the next test.
 | C01 | Link cross-language contract results for the candidate. C01 remains unverified until the applicable Rust, C# and TypeScript checks have run. |
 | C02, C03 | Link the FFI callback lifetime/GC tests and interrupted-I/O shutdown tests from the candidate. Review pending I/O ordering with the oplock safety gate. |
 | C08 | Link the controlled classification replay of authorized, sanitized LedDrop samples. Mark missing or unusable replay input blocked. |
-| C15, C17, C18 | IDs absent from the current reliability catalogue. |
-| C20 | Deferred to the direct Tuya release after the MVP. HA-mediated validation belongs to C19. |
-| D37–D42, D44 | Deferred to production discovery. Discovery feasibility work is tracked in FL-35 and OWNER-8. |
+| C20 | Record hardware acceptance for a direct Tuya release. Record Home Assistant-mediated validation under C19. |
+| D37–D42, D44 | Record separate results for a production discovery release. |
 | D43 | The local HA case may be exercised as part of C19. Direct Tuya is deferred. |
 | D45 | Cover secret redaction for manual target setup in C24. Discovery wizard coverage is deferred. |
 | D46 | Cover expired MQTT actions on reconnect in C19. |
 | D47 | C05 covers unprivileged manual configuration and detector probes. Discovery firewall prompt/refusal remains deferred. |
 
-[Reliability catalogue C01–C24](../architecture/reliability.md#7-каталог-тестов) ·
-[Discovery catalogue D37–D47](../architecture/discovery.md#9-каталог-тестов-discovery)
+[Reliability catalogue C01–C24](../architecture/reliability.md#test-catalogue-and-release-gates) ·
+[Discovery catalogue D37–D47](../architecture/discovery.md#failure-behavior-and-acceptance)

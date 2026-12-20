@@ -12,7 +12,6 @@ The English zone-entry and death messages use the colon-prefixed system
 channel. The same words in chat, NPC dialogue, whispers and global notices have
 no meaning to FilterLight. A death fact carries no character name.
 [Sanitized PoE1 death example](https://www.reddit.com/r/pathofexile/comments/h9z4x5)
-[PoE2 project observations](../../../docs/research/research.md#6-что-ещё-можно-повесить-на-свет-бонус-из-clienttxt)
 
 PoE2 scene messages are recognized only as zone events for the exact known
 area names in the profile. A scene can also identify the Atlas interface, so
@@ -30,7 +29,7 @@ Unknown. Missing, empty or unverified variants supply no mismatch evidence.
 The repeated reads use injected monotonic time. The 500 ms stability window
 and the 10-second session grace period must both expire before a mismatch is
 reported. A verified sound open remains independent evidence across INI
-changes. [Saved filter evidence and timing](../../../docs/architecture/reliability.md#43-проверка-игры-и-фильтра)
+changes. [Saved filter evidence and timing](../../../docs/architecture/reliability.md)
 
 PoE2 1.0.0c on Windows 11 saved both keys as `Sample A.filter` after Save
 in the pre-login menu. Selecting without saving left both absent. A second
@@ -39,4 +38,4 @@ with an unknown directive produced matching names and no visible rejection.
 Returning to None saved both keys as `None`. These sanitized observations
 support local filename selection only. Keep load status Unknown until C14
 captures an actual rejection. Live gameplay remains unverified.
-[Manual acceptance](../../../docs/testing/game-manual-checklist.md#c14--saved-and-loaded-filter-selection)
+[Manual acceptance](../../../docs/testing/game-manual-checklist.md)

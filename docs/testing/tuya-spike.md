@@ -1,12 +1,6 @@
 # Tuya LED strip LAN experiment
 
-**Hardware verdict pending.** This is an isolated post-MVP experiment for
-[OWNER-4](https://linear.app/maxsurm/issue/MAX-1330) and
-[FL-28](https://linear.app/maxsurm/issue/MAX-1341). The owner requested
-the LED strip prototype after MVP implementation. It does not enable
-[FL-29](https://linear.app/maxsurm/issue/MAX-1342) in the desktop app.
-No live device, credentials, account, broadcast discovery or cloud action
-was used in the automated checks.
+The [standalone experiment](../../spikes/tuya/) tests a direct LAN connection to a Wi-Fi strip. It is excluded from the desktop app. For the shipped integration, use [Home Assistant scenes](miboxer.md).
 
 ## Operator procedure
 
@@ -114,13 +108,4 @@ Pop-Location
 nmake check
 ```
 
-Windows 11 x64 MSVC, standard user. All 19 tests passed. A synthetic
-protocol 3.3 peer on loopback exercised the real driver and verified
-only DP 20 changed, then returned to its original value. A different
-identity received no write. A late reply after an abandoned query could
-not permit another read or write. The peer shares the library's frame
-implementation, so interoperability with an independent device is unproven.
-Virtual-time tests cover both starting states, unsupported fields, busy
-workers, generation mismatch, timeout, cancellation, ambiguous send,
-manual change and failed restoration. Protocols 3.4 and 3.5, real hardware
-and console interruption during a live pulse remain unverified.
+The loopback peer exercises protocol 3.3 and shares the driver's frame implementation. Check the target identity, the DP 20 power change and restoration, and rejection of stale replies. Virtual-time tests cover cancellation, ambiguous delivery, manual changes and failed restoration. These tests cannot establish compatibility with a physical strip.
