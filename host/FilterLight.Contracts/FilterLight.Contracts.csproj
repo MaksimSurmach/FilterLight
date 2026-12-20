@@ -1,1 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Corvus.Text.Json" />
+    <PackageReference Include="Corvus.Text.Json.Validator" />
+    <EmbeddedResource Include="../../schemas/**/*.schema.json" LogicalName="FilterLight.Schema.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
