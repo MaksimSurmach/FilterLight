@@ -152,6 +152,16 @@ impl<C: Send + 'static> Bootstrap<C> {
         self.effects(effects);
         self.app.tick();
     }
+    pub(crate) fn next_deadline(&self, fallback: MonoTime) -> MonoTime {
+        [
+            self.app.next_deadline(),
+            self.sources.deadline(),
+            self.pending.as_ref().map(|p| p.deadline),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(fallback, MonoTime::min)
+    }
     fn effects(&mut self, effects: Vec<SessionEffect<Candidate>>) {
         for effect in effects {
             match effect {
@@ -166,7 +176,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                     session,
                     payload,
                     confidence,
-                }) if !self.stopping => {
+                }) if !self.stopping && self.sources.current(&payload) => {
                     self.last_origin = Some(match confidence {
                         fl_engine::sessions::AttributionConfidence::High => "high",
                         fl_engine::sessions::AttributionConfidence::Low => "low",

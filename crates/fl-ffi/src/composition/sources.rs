@@ -15,6 +15,7 @@ use std::{
 };
 
 pub(super) struct Candidate {
+    generation: u64,
     pub seq: u64,
     pub id: EventId,
     pub received: MonoTime,
@@ -79,6 +80,20 @@ fn probe(v: &Value) -> Result<Probe> {
 }
 
 impl Sources {
+    pub fn deadline(&self) -> Option<MonoTime> {
+        self.active
+            .values()
+            .filter_map(|a| a.classifier.deadline())
+            .chain(self.sessions.next_deadline())
+            .min()
+    }
+
+    pub fn current(&self, candidate: &Candidate) -> bool {
+        self.active
+            .get(&candidate.origin.game)
+            .is_some_and(|active| active.generation == candidate.generation)
+    }
+
     pub fn environment(&mut self, p: &Value) -> Result<Value> {
         let choice = select_detector(&EnvironmentFacts {
             windows_supported: flag(p, "windowsSupported")?,
@@ -246,6 +261,7 @@ impl Sources {
         };
         let event = text(p, "fileId")?.to_owned();
         let payload = Candidate {
+            generation: active.generation,
             seq,
             id,
             received,

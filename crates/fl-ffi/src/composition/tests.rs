@@ -144,6 +144,30 @@ fn startup_loads_config_before_sources() {
 }
 
 #[test]
+fn stopped_source_rejects_late_process_completion() {
+    use super::sources::Sources;
+    use fl_domain::{ids::EventId, time::MonoTime};
+    use fl_engine::sessions::{SessionEffect, VerifyDecision};
+    use fl_runtime::host_dispatch::Outbox;
+    let mut sources = Sources::default();
+    sources.environment(&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"})).unwrap();
+    let exe = r"C:\Fixture\Controlled.exe";
+    sources.status(&json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}),&config()).unwrap();
+    let t = MonoTime::default();
+    let mut ready=sources.observe(1,EventId(1),t,&json!({"kind":"fileOpen","game":"poe1","sourceGeneration":1,"detector":"cloudfiles","fileId":"currency","observedAt":"2026-01-01T01:02:03Z","origin":{"pid":37}})).unwrap();
+    let effects = sources.verify(ready.pop().unwrap(), t, &Outbox::default());
+    assert!(matches!(
+        effects.last(),
+        Some(SessionEffect::Verification(VerifyDecision::Pending(_)))
+    ));
+    sources
+        .status(&json!({"game":"poe1","running":false}), &config())
+        .unwrap();
+    let events=sources.processes("process.complete",&json!({"operationId":1,"process":{"pid":37,"processStartTime":"2026-01-01T01:00:00Z","exePath":exe}}),t,humantime::parse_rfc3339("2026-01-01T01:02:04Z").unwrap()).unwrap();
+    assert!(events.iter().any(|e|matches!(e,SessionEffect::Verification(VerifyDecision::Accepted{payload,..}) if !sources.current(payload))));
+}
+
+#[test]
 fn storage_failure_preserves_previous_pipeline() {
     let mut host = Host::new();
     host.init();

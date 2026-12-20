@@ -149,13 +149,11 @@ pub(super) fn start(table: HostVTable, context: *mut c_void) -> Result<Box<Core>
                         Err(Refusal::Stopping) => return Ok(()),
                         Err(other) => return Err(other),
                         Ok(0) => {
-                            driver
-                                .wait(if app.is_some() {
-                                    Duration::from_millis(5)
-                                } else {
-                                    Duration::from_millis(1000)
-                                })
-                                .await
+                            let mut deadline = driver.core().next_deadline();
+                            if let Some(app) = &app {
+                                deadline = app.next_deadline(deadline);
+                            }
+                            driver.wait(deadline.0.saturating_sub(clock.now().0)).await
                         }
                         Ok(_) => tokio::task::yield_now().await,
                     }

@@ -12,7 +12,7 @@ pub(super) struct Pending {
     id: u64,
     key: CommitKey,
     attempt: Option<u64>,
-    deadline: MonoTime,
+    pub(super) deadline: MonoTime,
 }
 
 fn primary<'a>(status: &str, data: &'a [u8]) -> Result<Primary<'a>> {
