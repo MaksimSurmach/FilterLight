@@ -1,15 +1,19 @@
 //! Single-owner application flow from a verified sound event to a plugin result.
 
 mod bindings;
+mod commands;
 mod context;
 mod projection;
+use fl_engine::modes::{Execution, ExecutionMode as Mode, Modes};
 mod registration;
 mod supervisor;
+mod test_action;
 mod traces;
 
-pub use bindings::Bindings;
+pub use bindings::{Bindings, validation};
 pub use projection::{parse_utc, stamp};
-pub use registration::{RegisteredPlugins, register_plugins};
+pub use registration::{RegisteredPlugins, manifest_view, register_plugins};
+pub use test_action::TestActionFault;
 
 use crate::plugins::{
     EffectDispatch, PluginRuntime, RuntimeEvent, ShutdownProgress, WorkerCommand, WorkerReport,
@@ -67,6 +71,7 @@ pub struct Application<C> {
     observed_sessions: BTreeSet<SessionId>,
     generation: Option<Generation>,
     log_only: bool,
+    modes: Modes,
     stopping: bool,
     revision: u64,
     observations: u64,
@@ -155,6 +160,7 @@ impl<C: Send + 'static> Application<C> {
             observed_sessions: BTreeSet::new(),
             generation: None,
             log_only: true,
+            modes: Modes::for_actor(),
             stopping: false,
             revision: 0,
             observations: 0,
@@ -211,6 +217,17 @@ impl<C: Send + 'static> Application<C> {
             .as_ref()
             .and_then(|app| app.execution_mode.as_ref())
             .is_some_and(|mode| matches!(mode, ExecutionMode::LogOnly));
+        let configured = if self.log_only {
+            Mode::LogOnly
+        } else {
+            Mode::Live
+        };
+        if self.modes.current() != Mode::Paused
+            && let Some(live) = &mut self.pipeline
+            && let Ok(effects) = self.modes.set_mode(configured, live, &mut self.arbiter)
+        {
+            self.apply_modes(effects);
+        }
         self.install_health(&document, generation);
         for (code, subject) in issues {
             self.report(code, subject);
@@ -336,7 +353,7 @@ impl<C: Send + 'static> Application<C> {
             runs: Vec::new(),
         });
         if let Some(pipeline) = &mut self.pipeline {
-            let outputs = pipeline.process_event(
+            let outputs = self.modes.observe_event(
                 Arc::new(Event {
                     id,
                     seq,
@@ -355,9 +372,13 @@ impl<C: Send + 'static> Application<C> {
                         .game_context,
                 },
                 self.clock.now(),
-                &mut self.scheduling,
+                &mut Execution {
+                    live: pipeline,
+                    arbiter: &mut self.arbiter,
+                    context: &mut self.scheduling,
+                },
             );
-            self.runs(outputs);
+            self.apply_modes(outputs);
         }
     }
 
@@ -367,6 +388,8 @@ impl<C: Send + 'static> Application<C> {
             self.clear_observation(verified.game, verified.id);
         }
         self.observed_sessions.remove(&verified.id);
+        let cancelled = self.modes.cancel_session(verified.id);
+        self.apply_modes(cancelled);
         if let Some(pipeline) = &mut self.pipeline {
             let outputs = pipeline.cancel_session(verified.id);
             self.runs(outputs);
@@ -396,7 +419,7 @@ impl<C: Send + 'static> Application<C> {
         [
             self.pipeline
                 .as_ref()
-                .and_then(PipelineRuntime::next_deadline),
+                .and_then(|live| self.modes.next_deadline(live)),
             self.arbiter.next_deadline(),
             self.health.manager.next_deadline(),
         ]
@@ -413,8 +436,15 @@ impl<C: Send + 'static> Application<C> {
         if !self.stopping
             && let Some(pipeline) = &mut self.pipeline
         {
-            let outputs = pipeline.advance(now, &mut self.scheduling);
-            self.runs(outputs);
+            let effects = self.modes.advance(
+                now,
+                &mut Execution {
+                    live: pipeline,
+                    arbiter: &mut self.arbiter,
+                    context: &mut self.scheduling,
+                },
+            );
+            self.apply_modes(effects);
         }
         self.drive_health();
         let effects = self.arbiter.tick(
@@ -471,14 +501,16 @@ impl<C: Send + 'static> Application<C> {
     }
 
     fn runs(&mut self, outputs: Vec<RunOutput>) {
+        self.mode_runs(self.modes.current(), outputs);
+    }
+
+    fn mode_runs(&mut self, mode: Mode, outputs: Vec<RunOutput>) {
         for output in outputs {
             match output {
                 RunOutput::Run(record) => {
-                    let event = self
-                        .events
-                        .iter_mut()
-                        .rev()
-                        .find(|event| event.id == record.context.event_id);
+                    let event = self.events.iter_mut().rev().find(|event| {
+                        mode != Mode::TestEvent && event.id == record.context.event_id
+                    });
                     let started_at = if let Some(event) = event {
                         if event.runs.last() != Some(&record.context.run_id)
                             && !event.runs.contains(&record.context.run_id)
@@ -490,15 +522,7 @@ impl<C: Send + 'static> Application<C> {
                     } else {
                         stamp(self.clock.utc_now())
                     };
-                    self.traces.record(&record, &started_at, self.log_only);
-                    if let RunState::Scheduled(intents) = record.state {
-                        let event = action_event(&record.context, &started_at);
-                        self.traces
-                            .schedule(record.context.run_id, &intents, self.clock.now());
-                        for intent in intents {
-                            self.schedule(intent, &event);
-                        }
-                    }
+                    self.dispatch_run(record, &started_at, mode, false);
                 }
                 RunOutput::Problem { pipeline, problem } => {
                     self.report(problem.diagnostic(), Subject::Pipeline(pipeline))
@@ -508,22 +532,51 @@ impl<C: Send + 'static> Application<C> {
         }
     }
 
-    fn schedule(&mut self, mut work: PreparedIntent, event: &Value) {
-        let now = self.clock.now();
-        let reason = if self.log_only || self.stopping {
-            Some("runtime.log_only")
-        } else if let Some(target) = self.scheduling.targets.get(&work.intent.target.id)
-            && target.handle == work.intent.target
-        {
-            if let Some(encoded) = (self.encode)(target.plugin, event, &work.intent.params) {
-                work.intent.params = Arc::from(encoded);
-                None
-            } else {
-                Some("intent.invalid_invocation")
+    fn dispatch_run(
+        &mut self,
+        record: fl_engine::pipeline::RunRecord,
+        started_at: &str,
+        mode: Mode,
+        direct_test: bool,
+    ) {
+        let run = record.context.run_id;
+        self.traces.record(&record, started_at, mode);
+        if direct_test {
+            self.traces.mark_direct_test(run);
+        }
+        if let RunState::Scheduled(intents) = record.state {
+            let mut event = action_event(&record.context, started_at);
+            if mode == Mode::TestEvent {
+                event["test"] = json!(true);
+                event["source"] = json!("test");
             }
-        } else {
-            None
-        };
+            if direct_test {
+                event["type"] = json!("test_action");
+            }
+            self.traces.schedule(run, &intents, self.clock.now());
+            for intent in intents {
+                self.schedule(intent, &event, mode);
+            }
+        }
+    }
+
+    fn schedule(&mut self, mut work: PreparedIntent, event: &Value, mode: Mode) {
+        let now = self.clock.now();
+        let reason =
+            if self.log_only || self.stopping || !matches!(mode, Mode::Live | Mode::TestEvent) {
+                Some("runtime.log_only")
+            } else if let Some(target) = self.scheduling.targets.get(&work.intent.target.id)
+                && target.handle == work.intent.target
+            {
+                if let Some(encoded) = (self.encode)(target.plugin, event, &work.intent.params) {
+                    work.intent.params = Arc::from(encoded);
+                    None
+                } else {
+                    Some("intent.invalid_invocation")
+                }
+            } else {
+                None
+            };
         if let Some(reason) = reason {
             self.traces.terminal(
                 IntentTerminal {
@@ -813,7 +866,7 @@ impl<C: Send + 'static> Application<C> {
             })
             .collect();
         let mut summary = json!({
-            "mode": if self.log_only {"LogOnly"} else {"Live"},
+            "mode": format!("{:?}",self.modes.current()),
             "state": self.overall()
         });
         if let Some(severity) = self.problems.active().map(|problem| problem.severity).max() {

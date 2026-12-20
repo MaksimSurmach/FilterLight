@@ -80,6 +80,7 @@ pub enum ModeFault {
 
 #[derive(Default)]
 pub struct Modes {
+    defer_submission: bool,
     current: ExecutionMode,
     before_pause: ExecutionMode,
     log: Option<PipelineRuntime>,
@@ -87,6 +88,29 @@ pub struct Modes {
 }
 
 impl Modes {
+    /// The production actor must encode plugin parameters and start traces
+    /// before submitting prepared actions to the shared arbiter.
+    pub fn for_actor() -> Self {
+        Self {
+            defer_submission: true,
+            ..Self::default()
+        }
+    }
+
+    fn effects(&self) -> ModeEffects {
+        ModeEffects {
+            deferred: self.defer_submission.then(Vec::new),
+            ..ModeEffects::default()
+        }
+    }
+
+    pub fn cancel_session(&mut self, session: fl_domain::ids::SessionId) -> ModeEffects {
+        let mut effects = self.effects();
+        if let Some(log) = &mut self.log {
+            effects.record(ExecutionMode::LogOnly, log.cancel_session(session));
+        }
+        effects
+    }
     pub fn current(&self) -> ExecutionMode {
         self.current
     }
@@ -124,7 +148,7 @@ impl Modes {
         arbiter: &mut ArbiterState,
     ) -> ModeEffects {
         let before = self.current;
-        let mut effects = ModeEffects::default();
+        let mut effects = self.effects();
         if before == mode {
             return effects;
         }
@@ -246,7 +270,7 @@ impl Modes {
         } else {
             session
         };
-        let mut effects = ModeEffects::default();
+        let mut effects = self.effects();
         let outputs = copy.process_event(event.build(id, u64::MAX, now), session, now, &mut ids);
         effects.record_preview(id, outputs);
         effects
@@ -295,7 +319,7 @@ impl Modes {
     /// Invalidate isolated executions built against an older config. Live
     /// stage compatibility remains owned by PipelineRuntime::install.
     fn refresh(&mut self, live: &PipelineRuntime) -> ModeEffects {
-        let mut effects = ModeEffects::default();
+        let mut effects = self.effects();
         let replace_log = self.current == ExecutionMode::LogOnly
             && self
                 .log

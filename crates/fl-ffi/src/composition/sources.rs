@@ -30,6 +30,7 @@ struct Active {
 }
 pub(super) struct Sources {
     decisions: BTreeMap<Game, &'static str>,
+    fallback: BTreeMap<Game, Value>,
     active: BTreeMap<Game, Active>,
     diagnostics: BTreeMap<Game, BTreeSet<&'static str>>,
     configured: BTreeMap<Game, Vec<String>>,
@@ -41,6 +42,7 @@ impl Default for Sources {
     fn default() -> Self {
         Self {
             decisions: BTreeMap::new(),
+            fallback: BTreeMap::new(),
             active: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             configured: BTreeMap::new(),
@@ -121,6 +123,16 @@ impl Sources {
     }
 
     pub fn project(&self, view: &mut Value, document: &Value) {
+        if let Some(problems) = view["problems"].as_array_mut() {
+            for entry in problems {
+                if entry["code"] == "source.fallback_oplock"
+                    && let Ok(g) = game(&entry["subject"])
+                    && let Some(details) = self.fallback.get(&g)
+                {
+                    entry["details"] = details.clone();
+                }
+            }
+        }
         if let Some(sources) = view["sources"].as_array_mut() {
             sources.retain_mut(|source| {
                 let Ok(g) = game(source) else {
@@ -254,21 +266,26 @@ impl Sources {
             && requested == "auto"
         {
             result["parameters"] = json!({"reason":reason,"remedy":remedy});
+            self.fallback.insert(g, result["parameters"].clone());
         }
         Ok(result)
     }
 
-    pub fn status(&mut self, p: &Value, document: &Value) -> Result<()> {
+    pub fn status(&mut self, p: &Value, document: &Value) -> Result<Vec<SessionEffect<Candidate>>> {
         let g = game(p)?;
         let name = text(p, "game")?;
         let running = flag(p, "running")?;
         if !running {
             self.active.remove(&g);
-            if p["executables"].as_array().is_none_or(Vec::is_empty) {
-                return Ok(());
+            if p.get("executables").is_none() {
+                return Ok(Vec::new());
             }
         }
-        let detector = text(p, "detector")?;
+        let detector = if running {
+            text(p, "detector")?
+        } else {
+            "none"
+        };
         if running
             && (!matches!(detector, "cloudfiles" | "oplock")
                 || self.decisions.get(&g).copied() != Some(detector)
@@ -301,8 +318,7 @@ impl Sources {
         .map_err(|_| Fault::Invalid)?;
         if !running {
             self.configured = configured;
-            self.sessions = Sessions::new(confirmed);
-            return Ok(());
+            return Ok(self.sessions.reconfigure(confirmed));
         }
         let files = strings("fileIds")?;
         let allowed: BTreeSet<_> = document["filters"][name]["bindings"]
@@ -326,8 +342,7 @@ impl Sources {
                 classifier: ProbeClassifier::new(files),
             },
         );
-        self.sessions = Sessions::new(confirmed);
-        Ok(())
+        Ok(self.sessions.reconfigure(confirmed))
     }
 
     pub fn confirmed(&self, p: &Value) -> Result<VerifiedSession> {

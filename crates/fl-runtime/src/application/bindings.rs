@@ -107,15 +107,24 @@ pub(super) fn setup(target: &TargetConfig, generation: Generation) -> Option<Set
     Some(SetupRequest {
         target: handle(target, generation),
         plugin: PluginId(plugin_name(&target.plugin).into()),
-        settings: ValidateContext {
-            config: Arc::from(serde_json::to_string(&target.config).ok()?),
-            references: match target.secrets.as_ref() {
-                Some(secrets) => references(secrets)?,
-                None => BTreeMap::new(),
-            },
-        },
+        settings: settings(target)?,
         resources: [resource].into(),
         timeout,
+    })
+}
+
+/// Prepare the same non-secret settings and references used during setup.
+pub fn validation(target: &Value) -> Option<ValidateContext> {
+    settings(&serde_json::from_value(target.clone()).ok()?)
+}
+
+fn settings(target: &TargetConfig) -> Option<ValidateContext> {
+    Some(ValidateContext {
+        config: Arc::from(serde_json::to_string(&target.config).ok()?),
+        references: match target.secrets.as_ref() {
+            Some(secrets) => references(secrets)?,
+            None => BTreeMap::new(),
+        },
     })
 }
 

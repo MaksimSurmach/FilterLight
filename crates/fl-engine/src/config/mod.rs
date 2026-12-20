@@ -164,6 +164,15 @@ pub struct ConfigService {
 }
 
 impl ConfigService {
+    /// Validate an editor draft without staging a write or mutating the live state.
+    pub fn validate_document(
+        &self,
+        document: Value,
+        manifests: &impl ManifestRegistry,
+    ) -> Result<(), ConfigFault> {
+        validation::validate(document, &self.validator, manifests, CompileMode::LivePatch)
+            .map(|_| ())
+    }
     pub fn new() -> Result<Self, SchemaSetupError> {
         Ok(Self {
             validator: ContractValidator::new()?,

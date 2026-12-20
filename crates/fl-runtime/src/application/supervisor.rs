@@ -214,6 +214,43 @@ fn chains(document: &ConfigDocument) -> DependencyIndex {
 }
 
 impl<C: Send + 'static> Application<C> {
+    /// Accept a bounded health recheck. The supervisor schedules only safe
+    /// probes and respects disabled targets, offline routes, and backoff.
+    pub fn check_health(&mut self, subject: Option<&serde_json::Value>) -> bool {
+        if self.stopping || self.health.suspended {
+            return false;
+        }
+        let target_id = if let Some(subject) = subject {
+            let (Some("Target"), Some(id)) =
+                (subject["kind"].as_str(), subject["targetId"].as_str())
+            else {
+                return false;
+            };
+            let id = TargetId(id.into());
+            if !self.scheduling.targets.contains_key(&id) {
+                return false;
+            }
+            Some(id)
+        } else {
+            None
+        };
+        for target in self
+            .scheduling
+            .targets
+            .values()
+            .filter(|target| target_id.as_ref().is_none_or(|id| *id == target.handle.id))
+        {
+            self.health.manager.request_check(
+                &ComponentKey::from(&target.handle),
+                &*self.clock,
+                &mut self.health.jitter,
+            );
+        }
+        self.drive_health();
+        self.bump();
+        true
+    }
+
     pub fn system(&mut self, observation: SystemObservation) {
         if self.stopping {
             return;
