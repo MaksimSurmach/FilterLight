@@ -32,6 +32,16 @@
       "text": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check."
     }
   },
+  "network.offline": {
+    "code": "network.offline",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "network.offline",
+      "severity": "Error",
+      "text": "FilterLight detected a network outage. Actions that depend on the affected connections are unavailable. Check the network connection, then run a health check."
+    }
+  },
   "plugin.execution_failed": {
     "code": "plugin.execution_failed",
     "severity": "Error",
@@ -93,6 +103,16 @@
       "code": "core.invariant_failed",
       "severity": "Critical",
       "text": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs."
+    }
+  },
+  "core.no_working_chains": {
+    "code": "core.no_working_chains",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "core.no_working_chains",
+      "severity": "Critical",
+      "text": "None of the applicable configured automations can run. Review the active problems in FilterLight and restore the affected sources or targets."
     }
   },
   "core.unresponsive": {

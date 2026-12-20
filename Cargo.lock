@@ -33,6 +33,11 @@ dependencies = [
 [[package]]
 name = "fl-engine"
 version = "0.1.0"
+dependencies = [
+ "fl-domain",
+ "fl-testkit",
+ "thiserror",
+]
 
 [[package]]
 name = "fl-ffi"
