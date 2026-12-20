@@ -1,0 +1,5 @@
+{
+  "broker": "broker.example.invalid",
+  "username": "fixture-user",
+  "password": "intentional-plaintext-negative-fixture"
+}

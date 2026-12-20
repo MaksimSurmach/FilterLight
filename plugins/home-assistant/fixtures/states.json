@@ -1,0 +1,6 @@
+[
+  {"entity_id":"light.plain","state":"off","attributes":{"supported_features":32,"supported_color_modes":["onoff"]}},
+  {"entity_id":"light.flash_fixture","state":"off","attributes":{"supported_features":8}},
+  {"entity_id":"light.unknown","state":"unavailable","attributes":{}},
+  {"entity_id":"sensor.outside_scope","state":"unknown","attributes":{}}
+]
