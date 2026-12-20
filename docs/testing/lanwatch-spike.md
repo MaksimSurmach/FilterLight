@@ -1,6 +1,6 @@
 # FL-35 — LANwatch Windows feasibility spike
 
-**Recommendation for OWNER-8:** Decline LANwatch v0.21.1 for FilterLight.
+**[OWNER-8 decision](https://linear.app/maxsurm/issue/MAX-1369)** — Decline LANwatch v0.21.1 for FilterLight.
 Evaluate mdns-sd first for Home Assistant and MQTT. Keep manual target
 configuration available. Decide any SSDP adoption separately after verifying
 strict interface selection.
@@ -91,11 +91,13 @@ result only. Product code has no new Problem entries or discovery registrations.
 Production versions and their transitive graphs require approval and audits in
 the introducing task. No fallback package was added or tested here.
 
-### Proposed ADR entry
+### Scope after OWNER-8
 
-| Date | Component | Alternatives | Proposed decision | Evidence and rationale |
-| --- | --- | --- | --- | --- |
-| 2026-12-20 | Discovery provider | LANwatch v0.21.1 or separate discovery adapters | Decline LANwatch. Evaluate mdns-sd for HA and MQTT under `Discoverer`. Defer SSDP selection and use host-provided interface facts. | The pinned LANwatch Git consumer failed to link without Packet.lib on MSVC. Its unconditional capture dependency conflicts with P5 and its Git source fails repository policy. |
+The [decision record](../architecture/ADR.md) keeps production discovery
+after MVP. Preserve the distinction in [discovery §2.6](../architecture/discovery.md)
+between identification and control. For example, when a fingerprint identifies
+a TP-Link or Yandex device without a matching integration, show it as
+`Unsupported` and offer no control actions. No fallback library was adopted.
 
 ## Local checks
 
@@ -112,4 +114,5 @@ git diff --check
 
 The isolated MSVC build, replay tests, Clippy, formatting and lockfile checks
 passed. The workspace Makefile checks and failure-propagation test passed.
-Independent review and the OWNER-8 decision remain pending.
+The owner delegated the provider decision on 2026-12-20. The offline checks
+do not establish live network discovery support.
