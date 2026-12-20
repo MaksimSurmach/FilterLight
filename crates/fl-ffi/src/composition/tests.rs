@@ -1,0 +1,235 @@
+use crate::abi::*;
+use fl_rpc::bootstrap::encode;
+use serde_json::{Value, json};
+use std::{
+    ffi::c_void,
+    io::{Read, Write},
+    net::TcpListener,
+    sync::mpsc::{self, Receiver, SyncSender},
+    time::{Duration, Instant},
+};
+
+extern "C" fn callback(context: *mut c_void, ptr: *mut u8, len: usize) -> i32 {
+    // SAFETY: the fixture owns the sender through shutdown. Free every transferred buffer once.
+    let result = unsafe {
+        let sender = &*context.cast::<SyncSender<Value>>();
+        let data = serde_json::from_slice(std::slice::from_raw_parts(ptr, len));
+        fl_free(ptr);
+        data.ok().is_some_and(|p| sender.try_send(p).is_ok())
+    };
+    i32::from(!result)
+}
+
+struct Host {
+    core: *mut Core,
+    sender: *mut SyncSender<Value>,
+    packets: Receiver<Value>,
+    notifications: Vec<Value>,
+}
+impl Drop for Host {
+    fn drop(&mut self) {
+        // SAFETY: no other thread can submit now. Preserve callback storage if shutdown times out.
+        unsafe {
+            if fl_core_shutdown(self.core, 5000) == Status::Ok
+                && fl_core_destroy(self.core) == Status::Ok
+            {
+                drop(Box::from_raw(self.sender));
+            }
+        }
+    }
+}
+impl Host {
+    fn new() -> Self {
+        let (tx, packets) = mpsc::sync_channel(64);
+        let sender = Box::into_raw(Box::new(tx));
+        // SAFETY: stable boxed context outlives every callback, including on panic.
+        let created = unsafe {
+            fl_core_create(
+                HostVTable {
+                    receive: Some(callback),
+                },
+                sender.cast(),
+            )
+        };
+        assert_eq!(created.status, Status::Ok);
+        Self {
+            core: created.handle,
+            sender,
+            packets,
+            notifications: vec![],
+        }
+    }
+    fn rpc(&mut self, method: &str, params: Value) -> Value {
+        let data =
+            serde_json::to_vec(&json!({"jsonrpc":"2.0","id":9,"method":method,"params":params}))
+                .unwrap();
+        // SAFETY: synchronous input copy and valid live handle.
+        assert_eq!(
+            unsafe { fl_core_call(self.core, data.as_ptr(), data.len()) },
+            Status::Ok
+        );
+        loop {
+            let value = self.packets.recv_timeout(Duration::from_secs(8)).unwrap();
+            if value["id"] == 9 {
+                return value;
+            }
+            self.notifications.push(value);
+        }
+    }
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let v = self.rpc(method, params);
+        assert!(
+            v.get("result").is_some(),
+            "{method} failed: {:?}",
+            v.get("error")
+        );
+        v["result"].clone()
+    }
+    fn init(&mut self) {
+        self.call("core.init",json!({"os":"windows","hostVersion":"1","capabilities":["storage","process","src.filterSound"]}));
+    }
+    fn load(&mut self, config: Value) {
+        self.call("config.chunk",json!({"slot":"primary","offset":0,"data":encode(&serde_json::to_vec(&config).unwrap())}));
+        let loaded = self.call(
+            "config.load",
+            json!({"primary":"found","lastGood":"missing"}),
+        );
+        assert_eq!(loaded["revision"], 1);
+        assert_eq!(loaded["problems"], json!([]));
+    }
+    fn push(&self, exe: &str) {
+        let input = serde_json::to_vec(
+            &json!({"kind":"fileOpen","game":"poe1","sourceGeneration":1,
+       "fileId":"currency","observedAt":"2026-01-01T01:02:03Z","detector":"cloudfiles",
+       "origin":{"pid":37,"processStartTime":"2026-01-01T01:00:00.1234567Z","exePath":exe}}),
+        )
+        .unwrap();
+        // SAFETY: the ABI copies the bytes before returning.
+        assert_eq!(
+            unsafe { fl_core_try_push(self.core, input.as_ptr(), input.len()) },
+            Status::Ok
+        );
+    }
+    fn until(&mut self, method: &str, condition: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let v = self.call(method, json!({}));
+            if condition(&v) {
+                return v;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {method}");
+            std::thread::yield_now();
+        }
+    }
+}
+
+fn config() -> Value {
+    json!({"schemaVersion":1,"revision":1,"commitId":"test",
+    "games":{"poe1":{"enabled":true}},
+    "filters":{"poe1":{"source":{"kind":"template"},"generatedName":"own.filter",
+        "bindings":[{"blockId":"first","eventName":"currency"}]}},
+    "targets":[],"pipelines":[]})
+}
+
+#[test]
+fn startup_loads_config_before_sources() {
+    let mut host = Host::new();
+    host.init();
+    assert_eq!(
+        host.rpc("sources.status", json!({}))["error"]["data"]["code"],
+        "core.startup_failed"
+    );
+    host.load(config());
+    assert_eq!(host.call("config.get", json!({}))["revision"], 1);
+}
+
+#[test]
+fn storage_failure_preserves_previous_pipeline() {
+    let mut host = Host::new();
+    host.init();
+    host.load(config());
+    let saved = host.call(
+        "config.patch",
+        json!({"revision":1,"patch":[{"op":"add","path":"/app","value":{"uiPort":54321}}]}),
+    );
+    host.call(
+        "storage.complete",
+        json!({"operationId":saved["operationId"],"outcome":"DiskFull"}),
+    );
+    assert_eq!(host.call("config.get", json!({})), config());
+    assert!(
+        host.notifications
+            .iter()
+            .any(|n| n["method"] == "storage.write")
+    );
+}
+
+#[test]
+fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut document = config();
+    document["targets"] = json!([{"id":"local","name":"Fixture","plugin":"webhook","config":{"url":format!("http://{}/capture",listener.local_addr().unwrap())}}]);
+    document["pipelines"] = json!([{"id":"notify","name":"Notify","trigger":{"type":"drop"},"stages":[],"actions":[{"target":"local","action":"post","params":{}}]}]);
+    let mut host = Host::new();
+    host.init();
+    host.load(document);
+    let env=host.call("env.report",json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"}));
+    assert_eq!(env["decision"], "cloudfiles");
+    let exe = r"C:\Fixture\Controlled.exe";
+    host.call("sources.status",json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}));
+    host.call("process.snapshot",json!({"startedAt":"2026-01-01T01:01:00Z","processes":[{"pid":37,"processStartTime":"2026-01-01T01:00:00.1234567Z","exePath":exe}],"uninspected":[]}));
+    host.push(r"C:\Fixture\Foreign.exe");
+    host.until("status.snapshot", |v| v["lastOrigin"] == "foreign_process");
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    host.push(exe);
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((s, _)) => break s,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                std::thread::yield_now()
+            }
+            _ => panic!("no webhook: {:?}", host.call("status.snapshot", json!({}))),
+        }
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut header = Vec::new();
+    while !header.ends_with(b"\r\n\r\n") {
+        let mut b = [0];
+        stream.read_exact(&mut b).unwrap();
+        header.push(b[0]);
+        assert!(header.len() < 16384);
+    }
+    assert!(header.starts_with(b"POST /capture HTTP/1.1"));
+    let length = String::from_utf8(header)
+        .unwrap()
+        .lines()
+        .find_map(|s| {
+            s.to_ascii_lowercase()
+                .strip_prefix("content-length: ")?
+                .parse::<usize>()
+                .ok()
+        })
+        .unwrap();
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).unwrap();
+    assert!(String::from_utf8(body).unwrap().contains("currency"));
+    stream
+        .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let snapshot = host.until("status.snapshot", |v| {
+        v["runTraces"].as_array().is_some_and(|r| !r.is_empty())
+    });
+    assert_eq!(snapshot["lastOrigin"], "high");
+    host.until("core.stop", |v| v["stopped"] == true);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

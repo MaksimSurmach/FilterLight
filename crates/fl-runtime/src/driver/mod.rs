@@ -17,6 +17,10 @@ impl<D, C> Driver<D, C> {
         &self.core
     }
 
+    pub async fn wait(&self, delay: std::time::Duration) {
+        self.inbox.wait(delay).await;
+    }
+
     /// Dispatch synchronously to a nonblocking sink, outside the queue lock.
     pub fn batch(
         &mut self,

@@ -17,15 +17,13 @@ impl Workers {
     }
 }
 
-fn response(mut packet: Value) -> Result<Vec<u8>, Status> {
-    let id = packet["id"].take();
-    let value = match packet["method"].as_str() {
-        Some("core.hello") => {
-            json!({"jsonrpc":"2.0","id":id,"result":{"apiVersion":"1.0.0","capabilities":[]}})
-        }
-        _ => {
-            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found","data":{"code":"rpc.method_not_found"}}})
-        }
+use crate::composition::{Bootstrap, Secrets};
+use fl_rpc::bootstrap::{Fault, Result as RpcResult};
+
+pub(super) fn answer(id: &Value, result: RpcResult<Value>) -> Result<Vec<u8>, Status> {
+    let value = match result {
+        Ok(value) => json!({"jsonrpc":"2.0","id":id,"result":value}),
+        Err(error) => json!({"jsonrpc":"2.0","id":id,"error":error.response()}),
     };
     serde_json::to_vec(&value).map_err(|_| Status::Faulted)
 }
@@ -39,7 +37,7 @@ pub(super) fn start(table: HostVTable, context: *mut c_void) -> Result<Box<Core>
         .enable_time()
         .build()
         .map_err(|_| Status::Faulted)?;
-    let (input, rx) = channel::<Value, Request>();
+    let (input, rx) = channel::<Value, Control>();
     let output = Outbox::default();
     let epoch = Arc::new(Epoch(Instant::now()));
     let health = Arc::new(Health::default());
@@ -73,26 +71,98 @@ pub(super) fn start(table: HostVTable, context: *mut c_void) -> Result<Box<Core>
     let clock = epoch.clone();
     let out = output.clone();
     let state = health.clone();
+    let secrets = Secrets::new(out.clone(), clock.clone());
+    let worker_secrets = secrets.clone();
+    let inbox = input.clone();
     let actor = Builder::new().name("fl-core".into()).spawn(move || {
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut driver = Driver::new(CoreLoop::default(), rx);
-            rt.block_on(driver.run(clock.as_ref(), |effect| {
-                match effect {
-                    Effect::Control { command, .. } => {
-                        if response(command.packet)
-                            .and_then(|v| command.reply.send(v).map_err(Status::from))
-                            .is_err()
-                        {
-                            state.fault.store(true, Ordering::Release);
+            let executor = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .thread_name("fl-actions")
+                .build()
+                .map_err(|_| Refusal::Faulted)?;
+            let result = rt.block_on(async {
+                let mut app: Option<Bootstrap<Control>> = None;
+                loop {
+                    let processed = driver.batch(clock.as_ref(), |effect| match effect {
+                        Effect::Control {
+                            command: Control::Worker(report),
+                            ..
+                        } => {
+                            if let Some(app) = &mut app {
+                                app.worker(*report);
+                            }
                         }
+                        Effect::Control {
+                            command: Control::Host(command),
+                            ..
+                        } => {
+                            let p = command.packet;
+                            let method = p["method"].as_str().unwrap_or_default();
+                            let result = if method == "core.hello" {
+                                Ok(json!({"apiVersion":"1.0.0","capabilities":[]}))
+                            } else {
+                                if method == "core.init" && app.is_none() {
+                                    app = Bootstrap::new(
+                                        clock.clone(),
+                                        out.clone(),
+                                        inbox.clone(),
+                                        |report| Control::Worker(Box::new(report)),
+                                        executor.handle().clone(),
+                                        worker_secrets.clone(),
+                                    )
+                                    .ok();
+                                }
+                                match app.as_mut() {
+                                    Some(app) => app.request(method, &p["params"]),
+                                    None if method == "core.init" || method == "config.load" => {
+                                        Err(Fault::Startup)
+                                    }
+                                    None => Err(Fault::Unknown),
+                                }
+                            };
+                            if answer(&p["id"], result)
+                                .and_then(|v| command.reply.send(v).map_err(Status::from))
+                                .is_err()
+                            {
+                                state.fault.store(true, Ordering::Release);
+                            }
+                        }
+                        Effect::Accepted { seq, fact } => {
+                            state.processed.fetch_add(1, Ordering::Relaxed);
+                            if let Some(app) = &mut app {
+                                app.source(seq, fact.id, fact.received, &fact.data);
+                            }
+                        }
+                        Effect::SequenceExhausted => state.fault.store(true, Ordering::Release),
+                        Effect::Timer(_) => {}
+                    });
+                    if let Some(app) = &mut app {
+                        if inbox.stats()?.stopping {
+                            app.stop();
+                        }
+                        app.tick();
                     }
-                    Effect::Accepted { .. } => {
-                        state.processed.fetch_add(1, Ordering::Relaxed);
+                    match processed {
+                        Err(Refusal::Stopping) => return Ok(()),
+                        Err(other) => return Err(other),
+                        Ok(0) => {
+                            driver
+                                .wait(if app.is_some() {
+                                    Duration::from_millis(5)
+                                } else {
+                                    Duration::from_millis(1000)
+                                })
+                                .await
+                        }
+                        Ok(_) => tokio::task::yield_now().await,
                     }
-                    Effect::SequenceExhausted => state.fault.store(true, Ordering::Release),
-                    Effect::Timer(_) => {} // No business timers are registered at this boundary.
                 }
-            }))
+            });
+            executor.shutdown_timeout(Duration::from_secs(2));
+            result
         }));
         if !matches!(result, Ok(Ok(()))) {
             state.fault.store(true, Ordering::Release);
@@ -118,6 +188,7 @@ pub(super) fn start(table: HostVTable, context: *mut c_void) -> Result<Box<Core>
     };
     Ok(Box::new(Core {
         input,
+        secrets,
         output,
         epoch,
         health,

@@ -114,6 +114,14 @@ pub struct ConfigSnapshot {
 }
 
 impl ConfigSnapshot {
+    /// Runtime settings never include unvalidated authored pipeline fragments.
+    /// The compiled PipelineSet supplies all executable rules.
+    pub fn runtime_settings(&self) -> Value {
+        let mut settings = self.value.clone();
+        settings["pipelines"] = json!([]);
+        settings
+    }
+
     pub const fn revision(&self) -> Revision {
         self.revision
     }

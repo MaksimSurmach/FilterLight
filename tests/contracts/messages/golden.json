@@ -1,4 +1,14 @@
 {
+  "host.capability_missing": {
+    "code": "host.capability_missing",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "host.capability_missing",
+      "severity": "Error",
+      "text": "A Windows host capability is unavailable. Related actions may be paused. Check the host installation and restart FilterLight."
+    }
+  },
   "webhook.invalid_config": {
     "code": "webhook.invalid_config",
     "severity": "Error",

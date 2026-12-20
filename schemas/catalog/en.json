@@ -6,6 +6,11 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "host.capability_missing": {
+      "defaultSeverity": "Error",
+      "template": "A Windows host capability is unavailable. Related actions may be paused. Check the host installation and restart FilterLight.",
+      "parameters": {}
+    },
     "webhook.invalid_config": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not prepare the webhook request. Check the endpoint, headers, and action body settings.",
