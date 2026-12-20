@@ -12,6 +12,7 @@ internal sealed unsafe class RootConnection : IDisposable
     private readonly Action<long, uint?, string?, string> receive;
     private readonly Action failure;
     private readonly Entry[] entries;
+    private readonly (string Drive, string Device)[] imagePaths;
     private readonly long connection;
     private GCHandle lifetime;
     private readonly object gate = new();
@@ -21,6 +22,7 @@ internal sealed unsafe class RootConnection : IDisposable
     {
         this.receive = receive;
         this.failure = failure;
+        imagePaths = CloudImagePaths.ReadMappings();
         callback = OnOpen;
         entries = GC.AllocateArray<Entry>(2, pinned: true);
         entries[0] = new Entry { Kind = 5, Callback = Marshal.GetFunctionPointerForDelegate(callback) };
@@ -50,7 +52,7 @@ internal sealed unsafe class RootConnection : IDisposable
             {
                 pid = process->Pid;
                 if (pid == Environment.ProcessId) return;
-                if (process->Image != null) image = new string(process->Image);
+                if (process->Image != null) image = CloudImagePaths.Project(new string(process->Image), imagePaths);
             }
             receive(info->FileId, pid, image, new string(info->Path));
         }

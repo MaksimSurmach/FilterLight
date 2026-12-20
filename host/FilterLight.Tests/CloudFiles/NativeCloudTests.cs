@@ -58,6 +58,8 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             var pid = await ReadAsync(path, bytes, token);
             var fact = await opened.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
             Assert.Equal(pid, fact.ProcessId);
+            Assert.NotNull(fact.ImagePath);
+            Assert.True(Path.IsPathFullyQualified(fact.ImagePath));
             Assert.Equal(9UL, fact.Generation);
             Assert.Equal("probe", fact.FileId);
             Assert.EndsWith("probe.wav", fact.Path, StringComparison.OrdinalIgnoreCase);
