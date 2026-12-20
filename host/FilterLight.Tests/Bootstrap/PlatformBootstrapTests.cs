@@ -88,7 +88,7 @@ public sealed class PlatformBootstrapTests
         {
             Reject = (method, fields) => rejectOldGeneration && method == "sources.status" &&
                 fields.GetProperty("running"u8).GetBoolean() && fields.GetProperty("sourceGeneration"u8).GetUInt64() > 1
-                ? new Error { Code = -32602, Message = "Invalid", Data = new Data { Code = "rpc.invalid_params" } }
+                ? StaleSource()
                 : null,
         };
         core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(initial));
@@ -110,9 +110,130 @@ public sealed class PlatformBootstrapTests
         if (rejectOldGeneration)
         {
             Assert.Contains(core.Observations, item => item.Observation.GetProperty("kind"u8).ValueEquals("sourceFault"u8) &&
-                item.Observation.GetProperty("code"u8).ValueEquals("host.capability_missing"u8));
+                item.Observation.GetProperty("code"u8).ValueEquals("filter.source_changed"u8));
         }
     }
+
+    [Fact]
+    public async Task StaleStartupKeepsOtherGameAndTargetsRunningUntilExplicitRegeneration()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = JsonSerializer.SerializeToElement(new
+        {
+            revision = 1,
+            games = new
+            {
+                poe1 = new { enabled = true, installPath = profile.Install, myGamesPath = profile.MyGames },
+                poe2 = new
+                {
+                    enabled = true,
+                    installPath = Path.Combine(profile.Root, "poe2-install"),
+                    myGamesPath = Path.Combine(profile.Root, "poe2-my-games")
+                },
+            },
+            sources = new { },
+            filters = new
+            {
+                poe1 = new
+                {
+                    source = new { kind = "template" },
+                    generatedName = "poe1-owned.filter",
+                    bindings = new[] { new { blockId = "new", eventName = "currency" } }
+                },
+                poe2 = new
+                {
+                    source = new { kind = "template" },
+                    generatedName = "poe2-owned.filter",
+                    bindings = new[] { new { blockId = "valid", eventName = "currency" } }
+                },
+            },
+            sounds = new { },
+        });
+        var core = new TestCore(order, configuration)
+        {
+            Reject = (method, fields) => method == "sources.status" &&
+                fields.GetProperty("running"u8).GetBoolean() && fields.GetProperty("fileIds"u8)[0].ValueEquals("old"u8)
+                ? StaleSource()
+                : null,
+        };
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        var sources = new FixtureAssets(order, staleGame: "poe1");
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        JsonElement Reported(string game) => core.Requests
+            .Last(request => request.Method == "sources.status" && request.Fields.GetProperty("game"u8).GetString() == game).Fields;
+
+        var stale = sources.Started["poe1"];
+        var healthy = sources.Started["poe2"];
+        Assert.True(stale.Disposed.IsCompletedSuccessfully);
+        Assert.False(healthy.Disposed.IsCompleted);
+        Assert.False(Reported("poe1").GetProperty("running"u8).GetBoolean());
+        Assert.True(Reported("poe2").GetProperty("running"u8).GetBoolean());
+        Assert.Contains("targets.start", order);
+
+        var rearm = await Request(core, 1, "sources.restart", new { game = "poe1", config = 1 });
+        Assert.Equal("filter.source_changed", ErrorCode(rearm));
+        Assert.False(Reported("poe1").GetProperty("running"u8).GetBoolean());
+        Assert.Contains(core.Observations, item => item.Observation.GetProperty("kind"u8).ValueEquals("sourceFault"u8) &&
+            item.Observation.GetProperty("game"u8).ValueEquals("poe1"u8) &&
+            item.Observation.GetProperty("code"u8).ValueEquals("filter.source_changed"u8));
+        Assert.DoesNotContain("publish", order);
+
+        var regenerated = await Request(core, 2, "filters.regenerate", new { game = "poe1", config = 1 });
+        Assert.True(regenerated.TryGetProperty("result"u8, out _));
+        Assert.True(Reported("poe1").GetProperty("running"u8).GetBoolean());
+        Assert.True(Reported("poe2").GetProperty("running"u8).GetBoolean());
+        Assert.Same(healthy, sources.Started["poe2"]);
+        Assert.False(healthy.Disposed.IsCompleted);
+        healthy.Emit(21, Path.Combine(profile.Root, "poe2-install", "PathOfExileSteam.exe"));
+        Assert.Contains(core.Observations, item => item.Observation.GetProperty("kind"u8).ValueEquals("fileOpen"u8) &&
+            item.Observation.GetProperty("game"u8).ValueEquals("poe2"u8));
+    }
+
+    [Fact]
+    public async Task NoPublishedGenerationLeavesSetupUsableWithoutAStaleBindingFault()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration);
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        var sources = new FixtureAssets(order) { NoPublishedGeneration = true };
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        Assert.False(core.Last("sources.status").GetProperty("running"u8).GetBoolean());
+        Assert.Contains("targets.start", order);
+        Assert.DoesNotContain(core.Observations, item => item.Observation.GetProperty("kind"u8).ValueEquals("sourceFault"u8));
+        Assert.DoesNotContain("publish", order);
+        var inspection = await Request(core, 1, "filters.inspect", new { game = "poe1", config = 1, path = Original(profile) });
+        Assert.True(inspection.TryGetProperty("result"u8, out _));
+    }
+
+    [Fact]
+    public async Task OtherRegistrationFailuresStillFailStartupAndDisposeTheSource()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration)
+        {
+            Reject = (method, fields) => method == "sources.status" && fields.GetProperty("running"u8).GetBoolean()
+                ? new Error { Code = -32602, Message = "Invalid", Data = new Data { Code = "rpc.invalid_params" } }
+                : null,
+        };
+        var sources = new FixtureAssets(order);
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        var failure = await Assert.ThrowsAsync<BootstrapException>(() => application.StartAsync(TestCancellation));
+        Assert.Equal("rpc.invalid_params", failure.Code);
+        Assert.True(sources.Started["poe1"].Disposed.IsCompletedSuccessfully);
+        Assert.DoesNotContain("targets.start", order);
+    }
+
+    private static Error StaleSource() =>
+        new() { Code = -32000, Message = "Stale generation", Data = new Data { Code = "rpc.stale_generation" } };
 
     [Theory]
     [InlineData("win32", "host.capability_missing")]
@@ -297,15 +418,23 @@ public sealed class PlatformBootstrapTests
 
     private static string? ErrorCode(JsonElement response) => response.GetProperty("error"u8).GetProperty("code"u8).GetString();
 
-    private sealed class FixtureAssets(ConcurrentQueue<string> order) : IGameSources, IPlatformGameAssets
+    private sealed class FixtureAssets(ConcurrentQueue<string> order, string? staleGame = null) : IGameSources, IPlatformGameAssets
     {
         private readonly TestSources sources = new(order);
         internal long LastRevision { get; private set; }
         internal byte[]? Uploaded { get; private set; }
         internal Exception? InspectFailure { get; set; }
+        internal bool NoPublishedGeneration { get; init; }
 
-        public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
-            sources.StartAsync(game, generation, rpc, ct);
+        internal ConcurrentDictionary<string, TestSource> Started { get; } = new(StringComparer.Ordinal);
+
+        public async Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct)
+        {
+            if (NoPublishedGeneration) return new SourceStart("unavailable", []);
+            var source = await sources.StartAsync(game, generation, rpc, ct);
+            if (source.Running is TestSource running) Started[game.Key] = running;
+            return game.Key == staleGame ? source with { FileIds = ["old"] } : source;
+        }
 
         public Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
         {
@@ -317,7 +446,11 @@ public sealed class PlatformBootstrapTests
         public Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct)
         {
             LastRevision = revision;
-            if (publish) order.Enqueue("publish");
+            if (publish)
+            {
+                order.Enqueue("publish");
+                if (game.Key == staleGame) staleGame = null;
+            }
             return StartAsync(game, generation, rpc, ct);
         }
 
