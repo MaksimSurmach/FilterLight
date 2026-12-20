@@ -127,11 +127,15 @@ impl<D: Send + 'static, C: Send + 'static> PluginRuntime<D, C> {
         Ok(())
     }
 
-    pub(super) fn probe(
+    pub(crate) fn probe(
         &mut self,
         target: TargetHandle,
         id: OperationId,
+        health_deadline: Option<MonoTime>,
     ) -> Result<(), DispatchError> {
+        if self.shutdown.is_some() {
+            return Err(DispatchError::Stopping);
+        }
         let current = self.ready(&target)?;
         if !self.lifecycle_idle(&current.plan.request)
             || self.snapshot_blocks(&current.plan.request)
@@ -147,6 +151,10 @@ impl<D: Send + 'static, C: Send + 'static> PluginRuntime<D, C> {
         let plugin = current.plan.registration.plugin.clone();
         let clock = self.worker.clock.clone();
         let deadline = clock.now().after(current.plan.request.timeout.duration());
+        let deadline = health_deadline.map_or(deadline, |health| health.min(deadline));
+        if clock.now() >= deadline {
+            return Err(DispatchError::Unavailable);
+        }
         self.launch(target.clone(), JobKind::Probe(id), deadline, async move {
             let outcome = if clock.now() >= deadline {
                 Err(TARGET_TIMEOUT)
@@ -155,6 +163,15 @@ impl<D: Send + 'static, C: Send + 'static> PluginRuntime<D, C> {
             };
             WorkOutcome::Lifecycle(outcome)
         })
+    }
+
+    pub(crate) fn cancel_probe(&mut self, target: &TargetHandle, id: OperationId) {
+        if let Some(job) = self.jobs.values_mut().find(|job| {
+            job.target == *target && matches!(job.job, JobKind::Probe(probe) if probe == id)
+        }) {
+            job.probe_interrupted = true;
+            job.abort.abort();
+        }
     }
 
     pub(super) fn ready(&self, target: &TargetHandle) -> Result<&Target, DispatchError> {

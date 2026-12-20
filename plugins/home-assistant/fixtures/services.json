@@ -1,0 +1,3 @@
+[
+  {"domain":"light","services":{"turn_on":{"description":"Turn a fixture light on"},"turn_off":{}}}
+]
