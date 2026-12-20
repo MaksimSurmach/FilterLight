@@ -13,7 +13,7 @@ internal static class Program
     private const int WarmupCycles = 8;
     private const int MeasuredCycles = 6;
     private const int HandleAllowance = 3;
-    private const int SampleWorkers = 8;
+    private const int SampleWorkers = 6;
 
     private static Task<int> Main(string[] args) =>
         args is ["--reader", var root, var token] ? Task.FromResult(ReadOwnedSound(root, token)) : RunFixtureAsync(args);
@@ -27,8 +27,12 @@ internal static class Program
         }
         try
         {
-            ThreadPool.GetMinThreads(out int workers, out int io);
-            Require(workers >= SampleWorkers || ThreadPool.SetMinThreads(SampleWorkers, io), "fixture worker minimum");
+            // Fix concurrency only in this disposable smoke process. Leave I/O
+            // completion settings, the real app and all reader processes alone.
+            ThreadPool.GetMinThreads(out _, out int minIo);
+            ThreadPool.GetMaxThreads(out _, out int maxIo);
+            Require(ThreadPool.SetMinThreads(SampleWorkers, minIo) && ThreadPool.SetMaxThreads(SampleWorkers, maxIo),
+                "fixture worker bounds");
             using var profile = new SmokeProfile();
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             return await RunAsync(profile, args[0], timeout.Token);
