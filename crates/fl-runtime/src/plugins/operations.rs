@@ -132,12 +132,22 @@ impl<D: Send + 'static, C: Send + 'static> PluginRuntime<D, C> {
         if let Some(error) = rejection {
             return Some(rejected_action(action, dispatch_fault(error)));
         }
-        if let Some(job) = self.jobs.get_mut(&probe) {
+        let interrupted = self.jobs.get_mut(&probe).and_then(|job| {
+            if job.probe_interrupted || job.deadline_elapsed {
+                return None;
+            }
+            let JobKind::Probe(id) = job.job else {
+                return None;
+            };
             job.probe_interrupted = true;
             job.abort.abort();
-        }
+            Some(RuntimeEvent::ProbeInterrupted {
+                target: job.target.clone(),
+                id,
+            })
+        });
         self.deferred.push_back(action);
-        None
+        interrupted
     }
 
     fn covering_probe(&self, resource: &ResourceKey) -> Option<u64> {

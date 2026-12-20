@@ -390,7 +390,9 @@ impl Scenario {
                     resource,
                     operation,
                 } => self.core.executor_stopped(resource, *operation),
-                RuntimeEvent::Probe { .. } | RuntimeEvent::Panicked { .. } => Vec::new(),
+                RuntimeEvent::Probe { .. }
+                | RuntimeEvent::ProbeInterrupted { .. }
+                | RuntimeEvent::Panicked { .. } => Vec::new(),
             };
             self.events.push(event);
             self.dispatch(effects);

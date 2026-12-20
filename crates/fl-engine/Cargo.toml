@@ -37,3 +37,7 @@ path = "../../tests/scenarios/pipeline/replay.rs"
 [[test]]
 name = "sessions_replay"
 path = "../../tests/scenarios/sessions/replay.rs"
+
+[[test]]
+name = "health_scenarios"
+path = "../../tests/scenarios/health/core.rs"

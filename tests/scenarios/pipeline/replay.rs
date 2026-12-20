@@ -869,3 +869,18 @@ fn simultaneous_deadlines_do_not_depend_on_stage_names() {
         }
     }
 }
+
+#[test]
+fn health_resume_closes_elapsed_trailing_windows_without_replaying() {
+    let mut pipeline = running(500, "trailing", false);
+    let mut ids = Ids::default();
+    feed(&mut pipeline, &mut ids, 1, "chaos");
+    assert_eq!(pipeline.held_runs(), 1);
+    let wake = ms(3_600_000);
+    let discarded = pipeline.discard_expired_after_sleep(wake);
+    assert!(
+        matches!(discarded.as_slice(), [RunOutput::Run(record)] if matches!(record.state, RunState::Dropped(DropReason::TooOld)))
+    );
+    assert!(pipeline.advance(wake, &mut ids).is_empty());
+    assert_eq!(pipeline.held_runs(), 0);
+}

@@ -3,6 +3,7 @@ pub mod context;
 #[path = "loop/mod.rs"]
 pub mod core_loop;
 pub mod filters;
+pub mod health;
 pub mod intents;
 pub mod metrics;
 pub mod notifications;

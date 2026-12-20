@@ -147,7 +147,10 @@
         }
       },
       "filterlight.host": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "FilterLight.Platform": "[1.0.0, )"
+        }
       },
       "filterlight.interop": {
         "type": "Project",

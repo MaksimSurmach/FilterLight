@@ -166,6 +166,11 @@
       "template": "FilterLight lost the game context source. Zone and death conditions may be unavailable. Recheck the Client.txt path in FilterLight settings.",
       "parameters": {}
     },
+    "target.degraded": {
+      "defaultSeverity": "Warning",
+      "template": "This target has failed several checks. FilterLight will keep checking its connection. Review the target settings if the failures continue.",
+      "parameters": {}
+    },
     "target.unavailable": {
       "defaultSeverity": "Error",
       "template": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check.",
