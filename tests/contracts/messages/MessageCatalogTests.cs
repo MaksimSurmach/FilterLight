@@ -71,6 +71,22 @@ public sealed class MessageCatalogTests
         Assert.Equal("FilterLight could not start because its core library is incompatible. Reinstall FilterLight.", message.Text);
     }
 
+    [Theory]
+    [InlineData("core.startup_failed", "FilterLight could not start its core library. Restart FilterLight. If the problem persists, reinstall the application.")]
+    [InlineData("core.faulted", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
+    [InlineData("core.invariant_failed", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
+    [InlineData("core.unresponsive", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
+    [InlineData("ui.setup_unavailable", "FilterLight setup is unavailable. Retry setup or copy the diagnostic report.")]
+    public void MissingCatalogPreservesEachCriticalEmergencyMessage(string code, string expectedText)
+    {
+        var catalog = MessageCatalog.FromResource(() => null);
+        var message = catalog.Render(code, Severity.Critical, new Dictionary<string, JsonElement>());
+
+        Assert.Equal(code, message.Code);
+        Assert.Equal(Severity.Critical, message.Severity);
+        Assert.Equal(expectedText, message.Text);
+    }
+
     [Fact]
     public void ResourceReadFailureUsesSafeCodeAndSuppliedSeverity()
     {
