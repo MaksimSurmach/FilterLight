@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Media;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,39 +21,61 @@ internal interface IGameSources
     Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct);
 }
 
+internal interface IPlatformGameAssets
+{
+    Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct);
+    Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct);
+    Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct);
+    Task RestoreAsync(GameSettings game, string detector, string eventName, CancellationToken ct);
+    Task PreviewAsync(GameSettings game, string eventName, CancellationToken ct);
+    Task<string> UploadAsync(byte[] bytes, CancellationToken ct);
+}
+
 internal interface IRunningSource : IAsyncDisposable
 {
     void EnableObservations();
     void DisableObservations();
+    Task RecheckAsync(CancellationToken ct) => Task.CompletedTask;
     Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct);
 }
 
 internal sealed record SourceStart(string Detector, string[] FileIds, IRunningSource? Running = null, string? Fault = null);
 
-internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioImporter audio, string uploads) : IGameSources
+internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioImporter audio, string uploads) : IGameSources, IPlatformGameAssets
 {
-    public async Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct)
+    public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
+        StartCoreAsync(game, generation, null, null, rpc, ct);
+
+    public Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct) =>
+        StartCoreAsync(game, generation, revision, publish, rpc, ct);
+
+    private async Task<SourceStart> StartCoreAsync(GameSettings game, ulong generation, long? revision, bool? publish, HostRpc rpc, CancellationToken ct)
     {
-        if (game.Mode == "off") return new SourceStart("off", []);
+        if (game.Mode == "off" && publish != true) return new SourceStart("off", []);
         if (game.GeneratedFilter is null) return new SourceStart("unavailable", [], Fault: "host.capability_missing");
 
+        string? detector = null;
         try
         {
             GameSettings.CreateDirectory(game.Sounds);
             GameSettings.CreateDirectory(game.GameDirectory);
-            var files = new GamePaths(game.Sounds, game.GameDirectory);
-            var facts = await environment.InspectAsync(files, ct).ConfigureAwait(false);
-            var detector = await SelectDetectorAsync(game, facts, rpc, ct).ConfigureAwait(false);
+            if (game.Mode == "off") detector = "oplock";
+            else
+            {
+                var files = new GamePaths(game.Sounds, game.GameDirectory);
+                var facts = await environment.InspectAsync(files, ct).ConfigureAwait(false);
+                detector = await SelectDetectorAsync(game, facts, revision, rpc, ct).ConfigureAwait(false);
+            }
             if (detector is null) return new SourceStart("unavailable", [], Fault: "host.capability_missing");
 
             var relay = new ObservationRelay(game, generation, detector, rpc);
-            var publisher = new FilterPublisher(game.Id, game.Sounds, game.OriginalFilter, game.GeneratedFilter, audio,
-                detector == "cloudfiles" ? (path, name) => PreparePlaceholder(game, path, name) : null);
-            var active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
-            if (active is null)
+            var publisher = Publisher(game, detector);
+            var active = publish == true ? null : await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
+            if (active is null && publish != false)
             {
-                string? error = await PublishAsync(game, detector, publisher, rpc, ct).ConfigureAwait(false);
+                string? error = await PublishAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
                 if (error is not null) return new SourceStart(detector, [], Fault: error);
+                if (game.Mode == "off") return new SourceStart("off", []);
                 active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
             }
             if (active is null) return new SourceStart(detector, [], Fault: "filter.publish_failed");
@@ -62,19 +85,130 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
                 ? await StartCloudAsync(game, generation, active.Id, names, publisher, relay, ct).ConfigureAwait(false)
                 : await StartOplockAsync(generation, active.Id, names, publisher, relay, ct).ConfigureAwait(false);
         }
+        catch (BootstrapException ex) when (revision.HasValue)
+        {
+            return new SourceStart(detector ?? "unavailable", [], Fault: ex.Code);
+        }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             JsonException or FormatException or DllNotFoundException or EntryPointNotFoundException or BootstrapException or CoreException)
         {
-            return new SourceStart("unavailable", [], Fault: "host.capability_missing");
+            return new SourceStart(detector ?? "unavailable", [], Fault: "host.capability_missing");
         }
     }
 
-    private async Task<string?> SelectDetectorAsync(GameSettings game, EnvironmentFacts facts, HostRpc rpc, CancellationToken ct)
+    public async Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
+    {
+        await UploadFilterAsync(game.OriginalFilter, rpc, ct).ConfigureAwait(false);
+        return await rpc.CallAsync("filters.inspect_uploaded", new()
+        {
+            ["game"] = game.Key,
+            ["originalFilename"] = game.OriginalFilter is null ? HostRpc.Null : Path.GetFileName(game.OriginalFilter),
+            ["revision"] = revision,
+        }, ct).ConfigureAwait(false);
+    }
+
+    internal static void AuthorizeInspectPath(GameSettings game, string path)
+    {
+        if (game.OriginalFilter is null ? path != "template" || game.GeneratedFilter is null
+            : !path.Equals(game.OriginalFilter, StringComparison.OrdinalIgnoreCase))
+            throw new BootstrapException("rpc.invalid_params");
+    }
+
+    public async Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
+    {
+        if (game.Mode == "off") return;
+        GameSettings.CreateDirectory(game.Sounds);
+        GameSettings.CreateDirectory(game.GameDirectory);
+        var facts = await environment.InspectAsync(new GamePaths(game.Sounds, game.GameDirectory), ct).ConfigureAwait(false);
+        if (await SelectDetectorAsync(game, facts, revision, rpc, ct).ConfigureAwait(false) is null)
+            throw new BootstrapException("host.capability_missing");
+    }
+
+    public async Task RestoreAsync(GameSettings game, string detector, string eventName, CancellationToken ct)
+    {
+        if (detector is not ("cloudfiles" or "oplock"))
+            detector = await Publisher(game, "off").UsesCloudFilesAsync(ct).ConfigureAwait(false) ? "cloudfiles" : "oplock";
+        var result = await Publisher(game, detector).RestoreSoundAsync(eventName, ct).ConfigureAwait(false);
+        if (result.State is Integrity.Busy) throw new BootstrapException("rpc.busy");
+        if (result.State is Integrity.Failed) throw new BootstrapException("sound.restore_failed");
+    }
+
+    public async Task PreviewAsync(GameSettings game, string eventName, CancellationToken ct)
+    {
+        byte[] wave;
+        try { wave = await Publisher(game, "off").ReadSoundBackupAsync(eventName, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new BootstrapException("sound.invalid_audio");
+        }
+        await Task.Run(() =>
+        {
+            using var input = new MemoryStream(wave, writable: false);
+            using var player = new SoundPlayer(input);
+            using var cancellation = ct.Register(player.Stop);
+            ct.ThrowIfCancellationRequested();
+            player.PlaySync();
+            ct.ThrowIfCancellationRequested();
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<string> UploadAsync(byte[] bytes, CancellationToken ct)
+    {
+        if (bytes.Length is < 1 or > AudioImporter.Limit) throw new BootstrapException("sound.invalid_audio");
+        GameSettings.CreateDirectory(uploads);
+        var id = Guid.NewGuid().ToString("N");
+        var staging = GameSettings.LocalPath(Path.Combine(uploads, id + ".input"));
+        var normalized = GameSettings.LocalPath(Path.Combine(uploads, id + ".staged"));
+        bool ownsInput = false;
+        bool ownsOutput = false;
+        try
+        {
+            await WriteAssetAsync(staging, bytes, ct).ConfigureAwait(false);
+            ownsInput = true;
+            var wave = await audio.ImportAsync(new ApprovedAudioInput(staging), ct).ConfigureAwait(false);
+            await WriteAssetAsync(normalized, wave.Wave, ct).ConfigureAwait(false);
+            ownsOutput = true;
+            ct.ThrowIfCancellationRequested();
+            File.Move(normalized, Path.Combine(uploads, id));
+            ownsOutput = false;
+            return id;
+        }
+        catch (InvalidAudioException) { throw new BootstrapException("sound.invalid_audio"); }
+        finally
+        {
+            if (ownsInput) File.Delete(staging);
+            if (ownsOutput) File.Delete(normalized);
+        }
+    }
+
+    private static async Task WriteAssetAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken ct)
+    {
+        var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+        try
+        {
+            using (file)
+            {
+                await file.WriteAsync(bytes, ct).ConfigureAwait(false);
+                file.Flush(flushToDisk: true);
+            }
+        }
+        catch
+        {
+            File.Delete(path);
+            throw;
+        }
+    }
+
+    private FilterPublisher Publisher(GameSettings game, string detector) => new(game.Id, game.Sounds, game.OriginalFilter,
+        game.GeneratedFilter ?? throw new BootstrapException("filter.publish_failed"), audio,
+        detector == "cloudfiles" ? (path, name) => PreparePlaceholder(game, path, name) : null);
+
+    private async Task<string?> SelectDetectorAsync(GameSettings game, EnvironmentFacts facts, long? revision, HostRpc rpc, CancellationToken ct)
     {
         string cloud = "pending", oplock = "pending";
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            var reply = await rpc.CallAsync("env.report", new()
+            Dictionary<string, object> fields = new()
             {
                 ["game"] = game.Key,
                 ["windowsSupported"] = facts.WindowsSupported,
@@ -87,7 +221,9 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
                 ["gameAccess"] = facts.GameAccess,
                 ["cloud"] = cloud,
                 ["oplock"] = oplock,
-            }, ct).ConfigureAwait(false);
+            };
+            if (revision.HasValue) fields["revision"] = revision.Value;
+            var reply = await rpc.CallAsync("env.report", fields, ct).ConfigureAwait(false);
 
             var probe = new OwnedSound(Path.Combine(game.Sounds, "probe"), game.Key);
             switch (GameSettings.RequiredText(reply, "decision"))
@@ -109,9 +245,9 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
     private static string Result(ProbeResult result) => result.Outcome == ProbeOutcome.Detected ? "detected" : "failed";
 
-    private async Task<string?> PublishAsync(GameSettings game, string detector, FilterPublisher publisher, HostRpc rpc, CancellationToken ct)
+    private static async Task UploadFilterAsync(string? original, HostRpc rpc, CancellationToken ct)
     {
-        if (game.OriginalFilter is { } original)
+        if (original is not null)
         {
             using var input = LocalFiles.Read(original);
             if (input.Length > HostRpc.MaxConfigBytes) throw new InvalidDataException("The original filter is too large.");
@@ -119,15 +255,21 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
             await input.ReadExactlyAsync(buffer, ct).ConfigureAwait(false);
             await rpc.UploadAsync("filter", buffer, ct).ConfigureAwait(false);
         }
+    }
 
+    private async Task<string?> PublishAsync(GameSettings game, string detector, FilterPublisher publisher, long? revision, HostRpc rpc, CancellationToken ct)
+    {
+        await UploadFilterAsync(game.OriginalFilter, rpc, ct).ConfigureAwait(false);
         Guid generation = Guid.NewGuid();
         var directory = publisher.SoundDirectory(generation);
-        var plan = await rpc.CallAsync("filters.plan", new()
+        Dictionary<string, object> fields = new()
         {
             ["game"] = game.Key,
             ["soundDirectory"] = directory,
             ["originalFilename"] = game.OriginalFilter is null ? HostRpc.Null : Path.GetFileName(game.OriginalFilter),
-        }, ct).ConfigureAwait(false);
+        };
+        if (revision.HasValue) fields["revision"] = revision.Value;
+        var plan = await rpc.CallAsync("filters.plan", fields, ct).ConfigureAwait(false);
         var filename = GameSettings.Filename(GameSettings.RequiredText(plan, "filename"));
         if (!string.Equals(Path.GetFileName(game.GeneratedFilter), filename, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The planned filter destination changed.");
@@ -160,9 +302,8 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
             "uploaded" => GameSettings.LocalPath(Path.Combine(uploads, GameSettings.Filename(value))),
             _ => throw new InvalidDataException("Unexpected sound input."),
         };
-        var install = Path.GetDirectoryName(game.Executables[0])!;
-        if (path.StartsWith(Path.EndsInDirectorySeparator(install) ? install : install + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Game assets are outside the approved inputs.");
+        if (game.Installations.Any(install => GameSettings.Contains(install, path)))
+            throw new InvalidDataException("Game assets are outside the approved inputs.");
         return new ApprovedAudioInput(path);
     }
 
@@ -285,6 +426,14 @@ internal sealed class RunningSource(ObservationRelay relay, FilterPublisher publ
     private bool cleanupComplete;
     public void EnableObservations() => relay.Enable();
     public void DisableObservations() => relay.Disable();
+
+    public async Task RecheckAsync(CancellationToken ct)
+    {
+        if (cloud is not null && await cloud.RecheckAsync(ct).ConfigureAwait(false) != CloudStatus.Running)
+            throw new BootstrapException(cloud.ProblemCode ?? "source.cloudfiles.root_missing");
+        if (detectors.OfType<OplockWatch>().Any(watch => watch.Completion.IsCompleted))
+            throw new BootstrapException("source.oplock.worker_stalled");
+    }
 
     public async Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct)
     {

@@ -14,7 +14,7 @@ internal sealed record VerifiedLifetime(uint Pid, string StartedAt);
 
 internal sealed class GameContextWatch(
     string game, ulong sourceGeneration, TimeSpan logPoll, HostRpc rpc,
-    IClientLogTail? log, IUserIniReader? ini, string? iniPath, TimeProvider time)
+    IClientLogTail? log, IUserIniReader? ini, string? iniPath, TimeProvider time, Func<ulong>? nextGeneration = null)
 {
     private const int MaxFrame = 64 * 1024;
     private static readonly TimeSpan IniPoll = TimeSpan.FromSeconds(30);
@@ -33,7 +33,7 @@ internal sealed class GameContextWatch(
 
     internal string Game => game;
 
-    internal static GameContextWatch? Create(GameSettings settings, ulong generation, HostRpc rpc)
+    internal static GameContextWatch? Create(GameSettings settings, ulong generation, HostRpc rpc, Func<ulong>? nextGeneration = null)
     {
         var context = settings.Context;
         if (!context.LogEnabled && !context.IniEnabled) return null;
@@ -79,7 +79,7 @@ internal sealed class GameContextWatch(
                 });
             }
         }
-        return new GameContextWatch(settings.Key, generation, context.LogPoll, rpc, log, ini, iniPath, TimeProvider.System);
+        return new GameContextWatch(settings.Key, generation, context.LogPoll, rpc, log, ini, iniPath, TimeProvider.System, nextGeneration);
     }
 
     private static bool PathFailure(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException;
@@ -154,7 +154,7 @@ internal sealed class GameContextWatch(
         var observedAt = HostRpc.Utc(time.GetUtcNow());
         if (batch.ResetReason is { } reason)
         {
-            generation = checked(generation + 1);
+            generation = nextGeneration?.Invoke() ?? checked(generation + 1);
             pendingReset = reason;
         }
         foreach (var code in batch.Warnings) ObservationRelay.Report(rpc, game, generation, "clientlog", code);

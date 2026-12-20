@@ -193,6 +193,39 @@ public sealed partial class FilterPublisher : IFilterPublisher
     public Task<IntegrityReport> CheckAsync(GameId game, CancellationToken ct) =>
         Task.Run(() => Check(game, ct), ct);
 
+    public Task<bool> UsesCloudFilesAsync(CancellationToken ct) => Task.Run(() =>
+    {
+        using var lease = Acquire();
+        return ReadCandidate(Journal(DigestFile(destination))).Cloud;
+    }, ct);
+
+    public Task<EventCheck> RestoreSoundAsync(string eventName, CancellationToken ct) => Task.Run(() =>
+    {
+        using var lease = Acquire();
+        ValidateName(eventName);
+        var manifest = ReadCandidate(Journal(DigestFile(destination)));
+        if (manifest.Cloud != (verifyPlaceholder != null) || !manifest.Assets.ContainsKey(eventName))
+            return new EventCheck(eventName, Integrity.Failed);
+        return CheckCurrent(manifest, ct, eventName).Sounds.Single();
+    }, ct);
+
+    // The verified backup is outside both detector roots. Reading the active
+    // WAV for a preview could otherwise break its oplock and look like a drop.
+    public Task<byte[]> ReadSoundBackupAsync(string eventName, CancellationToken ct) => Task.Run(() =>
+    {
+        using var lease = Acquire();
+        ct.ThrowIfCancellationRequested();
+        ValidateName(eventName);
+        var manifest = ReadCandidate(Journal(DigestFile(destination)));
+        if (!manifest.Assets.TryGetValue(eventName, out var asset)) throw new InvalidDataException("Unknown owned sound.");
+        using var input = LocalFiles.Read(Path.Combine(BackupDirectory(manifest.Generation), eventName + ".wav"));
+        if (input.Length is <= 0 or > AudioImporter.Limit) throw new InvalidDataException("Invalid owned sound.");
+        var wave = new byte[input.Length];
+        input.ReadExactly(wave);
+        if (!Digest(wave).Equals(asset.Hash, StringComparison.Ordinal)) throw new InvalidDataException("Invalid owned sound.");
+        return wave;
+    }, ct);
+
     /// <summary>Verifies the published journal and its owned sounds before arming a source.</summary>
     public Task<ActiveFilterGeneration?> ReadActiveGenerationAsync(CancellationToken ct) => Task.Run(() =>
     {
@@ -218,7 +251,7 @@ public sealed partial class FilterPublisher : IFilterPublisher
         catch (Exception ex) when (Recoverable(ex)) { return new(false, []); }
     }
 
-    private IntegrityReport CheckCurrent(Manifest manifest, CancellationToken ct)
+    private IntegrityReport CheckCurrent(Manifest manifest, CancellationToken ct, string? eventName = null)
     {
         bool current;
         try { current = (original == null ? null : DigestFile(original)) == manifest.SourceHash; }
@@ -232,6 +265,7 @@ public sealed partial class FilterPublisher : IFilterPublisher
         }
         foreach (var (name, asset) in manifest.Assets)
         {
+            if (eventName is not null && !name.Equals(eventName, StringComparison.OrdinalIgnoreCase)) continue;
             ct.ThrowIfCancellationRequested();
             try
             {

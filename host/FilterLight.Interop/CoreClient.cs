@@ -38,12 +38,13 @@ internal sealed class CallbackState
 
     private int OnPacket(nint context, nint address, nuint length)
     {
+        byte[]? copy = null;
         try
         {
             try
             {
                 if (GCHandle.FromIntPtr(context).Target != this || length > 65536) return 1;
-                byte[] copy = new byte[(int)length];
+                copy = new byte[(int)length];
                 Marshal.Copy(address, copy, 0, copy.Length);
                 using var document = JsonDocument.Parse(copy);
                 var value = document.RootElement;
@@ -59,7 +60,11 @@ internal sealed class CallbackState
                 // A cancelled or timed-out caller has already removed its entry.
                 return 0;
             }
-            finally { Native.Free(address); }
+            finally
+            {
+                if (copy is not null) CryptographicOperations.ZeroMemory(copy);
+                Native.Free(address);
+            }
         }
         catch (Exception)
         {

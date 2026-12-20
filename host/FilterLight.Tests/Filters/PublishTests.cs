@@ -69,6 +69,29 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task PreviewReadsVerifiedBackupWithoutOpeningTheWatchedFile()
+    {
+        var plan = await Publish();
+        var path = plan.Sounds[0].OwnedWavPath;
+        var expected = File.ReadAllBytes(path);
+        using var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.Equal(expected, await Publisher.ReadSoundBackupAsync("a", Token));
+        File.WriteAllText(Path.Combine(Publisher.BackupDirectory(plan.Generation), "a.wav"), "not the owned backup");
+        await Assert.ThrowsAsync<InvalidDataException>(() => Publisher.ReadSoundBackupAsync("a", Token));
+    }
+
+    [Fact]
+    public async Task RestoreRepairsOnlyTheNamedOwnedSound()
+    {
+        var plan = await Publish();
+        File.Delete(plan.Sounds[0].OwnedWavPath);
+        File.Delete(plan.Sounds[1].OwnedWavPath);
+        Assert.Equal(Integrity.Restored, (await Publisher.RestoreSoundAsync("a", Token)).State);
+        Assert.True(File.Exists(plan.Sounds[0].OwnedWavPath));
+        Assert.False(File.Exists(plan.Sounds[1].OwnedWavPath));
+    }
+
+    [Fact]
     public async Task CleanupRequiresConfirmedIdleAndPreservesCurrentAndPrevious()
     {
         var old = await Publish();
