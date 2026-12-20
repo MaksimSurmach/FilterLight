@@ -69,6 +69,37 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task CleanupRequiresConfirmedIdleAndPreservesCurrentAndPrevious()
+    {
+        var old = await Publish();
+        var previous = await Publish();
+        var active = await Publish();
+        Assert.True((await Publisher.CleanupAsync(() => false, Token)).Deferred);
+        Assert.True(File.Exists(old.Sounds[0].OwnedWavPath));
+        Assert.Equal(new CleanupReport(1, false), await Publisher.CleanupAsync(() => true, Token));
+        Assert.False(File.Exists(old.Sounds[0].OwnedWavPath));
+        Assert.True(File.Exists(previous.Sounds[0].OwnedWavPath));
+        Assert.True(File.Exists(active.Sounds[0].OwnedWavPath));
+        Assert.Equal(active.FilterBytes, File.ReadAllBytes(Destination));
+    }
+
+    [Fact]
+    public async Task CleanupRefusesMixedOrUnverifiedFolders()
+    {
+        var mixed = await Publish();
+        var damaged = await Publish();
+        var extra = Path.Combine(Publisher.SoundDirectory(mixed.Generation), "user.txt");
+        File.WriteAllText(extra, "retain");
+        File.WriteAllText(damaged.Sounds[0].OwnedWavPath, "changed");
+        await Publish();
+        await Publish();
+        Assert.Equal(new CleanupReport(0, true), await Publisher.CleanupAsync(() => true, Token));
+        Assert.Equal("retain", File.ReadAllText(extra));
+        Assert.True(File.Exists(mixed.Sounds[1].OwnedWavPath));
+        Assert.True(File.Exists(damaged.Sounds[1].OwnedWavPath));
+    }
+
+    [Fact]
     public async Task BusySoundIsNotOverwritten()
     {
         var a = (await Publish()).Sounds[0].OwnedWavPath;
