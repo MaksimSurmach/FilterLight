@@ -7,6 +7,7 @@ pub mod filters;
 pub mod health;
 pub mod intents;
 pub mod metrics;
+pub mod modes;
 pub mod notifications;
 pub mod pipeline;
 pub mod problems;

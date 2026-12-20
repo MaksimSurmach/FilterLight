@@ -331,6 +331,24 @@ impl ArbiterState {
         effects
     }
 
+    /// Pause stops waiting work and lets already dispatched work settle normally.
+    pub fn cancel_waiting_on_pause(&mut self) -> Vec<ExecutionEffect> {
+        let mut effects = Vec::new();
+        for resource in self.resources.values_mut() {
+            for work in resource.waiting.drain(..) {
+                terminal(
+                    &mut effects,
+                    &work,
+                    TerminalState::Cancelled {
+                        reason: CancelReason::Paused,
+                        delivery: Delivery::NotSent,
+                    },
+                );
+            }
+        }
+        effects
+    }
+
     pub fn cancel_session(
         &mut self,
         session: &SessionId,

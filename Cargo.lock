@@ -339,6 +339,14 @@ dependencies = [
 [[package]]
 name = "fl-rpc"
 version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "fl-contracts",
+ "fl-domain",
+ "fl-engine",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "fl-runtime"

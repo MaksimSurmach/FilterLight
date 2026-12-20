@@ -72,6 +72,7 @@ pub enum SkipReason {
 pub enum CancelReason {
     SessionEnded,
     ExecutorStopped,
+    Paused,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

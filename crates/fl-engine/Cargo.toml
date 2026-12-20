@@ -46,3 +46,7 @@ path = "../../tests/scenarios/config/replay.rs"
 [[test]]
 name = "health_scenarios"
 path = "../../tests/scenarios/health/core.rs"
+
+[[test]]
+name = "modes_replay"
+path = "../../tests/scenarios/modes/replay.rs"
