@@ -3,6 +3,7 @@
 mod bindings;
 mod commands;
 mod context;
+mod notifications;
 mod projection;
 use fl_engine::modes::{Execution, ExecutionMode as Mode, Modes};
 mod registration;

@@ -99,6 +99,23 @@ fn probe(v: &Value) -> Result<Probe> {
 }
 
 impl Sources {
+    pub(super) fn foreground_fullscreen(&self, value: &Value) -> Result<bool> {
+        if value.is_null() {
+            return Ok(false);
+        }
+        if !value.as_object().is_some_and(|fields| fields.len() == 3) {
+            return Err(Fault::Invalid);
+        }
+        let pid = pid(&value["pid"])?;
+        let started = instant(&value["processStartTime"])?;
+        let fullscreen = flag(value, "fullscreen")?;
+        Ok(fullscreen
+            && self
+                .sessions
+                .session(pid)
+                .is_some_and(|session| session.id.process_start_time == started))
+    }
+
     /// Stop accepting old opens on the commit boundary, before the Windows
     /// worker has a chance to retire its old detector and issue a new report.
     pub fn invalidate_changes(&mut self, old: &Value, next: &Value) {

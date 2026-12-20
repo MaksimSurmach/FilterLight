@@ -2,6 +2,7 @@ mod controller;
 #[cfg(test)]
 mod controller_tests;
 mod filters;
+mod notifications;
 mod platform;
 mod secrets;
 mod sources;
@@ -74,6 +75,7 @@ pub(crate) struct Bootstrap<C> {
     last_origin: Option<&'static str>,
     rejected: u64,
     ui: controller::Services,
+    notifications: fl_engine::notifications::NotificationPolicy,
 }
 
 fn encode(plugin: &str, event: &Value, params: &str) -> Option<String> {
@@ -166,6 +168,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             reported: BTreeSet::new(),
             problems,
             last_origin: None,
+            notifications: fl_engine::notifications::NotificationPolicy::default(),
             rejected: 0,
             ui,
         })
@@ -417,6 +420,8 @@ impl<C: Send + 'static> Bootstrap<C> {
             "config.patch" | "targets.start" => Err(Fault::Startup),
             "storage.complete" if self.state.is_some() => self.complete(p),
             "platform.complete" if self.ui.platform => self.ui.complete(p),
+            "notifications.poll" if self.initialized => self.notification_poll(p),
+            "notifications.report" if self.initialized => self.notification_report(p),
             "filters.inspect_uploaded" if self.state.is_some() => {
                 filters::inspect(&self.document, p, self.transfers.take("filter").ok())
             }

@@ -232,6 +232,8 @@ fn host_bootstrap(method: &str) -> bool {
                 | "status.get"
                 | "status.snapshot"
                 | "platform.complete"
+                | "notifications.poll"
+                | "notifications.report"
                 | "filters.inspect_uploaded"
                 | "config.patch"
         )
