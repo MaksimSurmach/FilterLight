@@ -17,6 +17,10 @@ impl<C: Send + 'static> Application<C> {
         }
         let effects = match desired {
             Some(mode) => self.modes.set_mode(mode, pipeline, &mut self.arbiter)?,
+            None if self.log_only => {
+                self.modes
+                    .set_mode(Mode::LogOnly, pipeline, &mut self.arbiter)?
+            }
             None => self.modes.resume(pipeline, &mut self.arbiter),
         };
         self.apply_modes(effects);

@@ -211,6 +211,8 @@ impl<C: Send + 'static> Application<C> {
             Vec::new()
         };
 
+        let initial = self.generation.is_none();
+        let previous_log_only = self.log_only;
         self.generation = Some(generation);
         self.log_only = document
             .app
@@ -222,7 +224,9 @@ impl<C: Send + 'static> Application<C> {
         } else {
             Mode::Live
         };
-        if self.modes.current() != Mode::Paused
+        // Saving an unrelated edit must never turn a user's quiet session live.
+        if (initial || self.log_only != previous_log_only)
+            && self.modes.current() != Mode::Paused
             && let Some(live) = &mut self.pipeline
             && let Ok(effects) = self.modes.set_mode(configured, live, &mut self.arbiter)
         {

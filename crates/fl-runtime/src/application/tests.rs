@@ -790,6 +790,23 @@ fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
 }
 
 #[test]
+fn saving_edits_cannot_silently_resume_live_execution() {
+    pause(async {
+        let mut h = Harness::new(false);
+        h.configure(&document(1, false, false), 1);
+        h.app.change_mode(Some(Mode::LogOnly)).unwrap();
+        h.configure(&document(2, false, true), 2);
+        assert_eq!(h.app.mode(), Mode::LogOnly);
+        h.app.change_mode(Some(Mode::Live)).unwrap();
+        h.app.change_mode(Some(Mode::Paused)).unwrap();
+        h.configure(&document(3, true, false), 3);
+        assert_eq!(h.app.mode(), Mode::Paused);
+        h.app.change_mode(None).unwrap();
+        assert_eq!(h.app.mode(), Mode::LogOnly);
+    });
+}
+
+#[test]
 fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
     use fl_engine::modes::{ConfirmedTest, ModeFault, SyntheticEvent};
 
