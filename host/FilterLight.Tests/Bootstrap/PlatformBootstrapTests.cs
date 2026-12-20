@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FilterLight.Contracts.Generated;
 using FilterLight.Host.Bootstrap;
+using FilterLight.Interop;
 using FilterLight.Platform.Storage;
 using Xunit;
 
@@ -73,6 +75,98 @@ public sealed class PlatformBootstrapTests
         Assert.DoesNotContain("publish", order);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BindingCommitRearmsOrReportsUnavailableWithoutPublishing(bool rejectOldGeneration)
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var initial = Projection(profile, 1, profile.Install);
+        var updated = Projection(profile, 2, profile.Install, block: "updated");
+        var core = new TestCore(order, initial)
+        {
+            Reject = (method, fields) => rejectOldGeneration && method == "sources.status" &&
+                fields.GetProperty("running"u8).GetBoolean() && fields.GetProperty("sourceGeneration"u8).GetUInt64() > 1
+                ? new Error { Code = -32602, Message = "Invalid", Data = new Data { Code = "rpc.invalid_params" } }
+                : null,
+        };
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(initial));
+        core.AddBlob(2, JsonSerializer.SerializeToUtf8Bytes(updated));
+        var sources = new FixtureAssets(order);
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        core.Notify("platform.request", new { operationId = 0, method = "settings.changed", @params = new { config = 2 } });
+        var inspection = await Request(core, 1, "filters.inspect", new { game = "poe1", config = 2, path = Original(profile) });
+        Assert.True(inspection.TryGetProperty("result"u8, out _));
+
+        var status = core.Last("sources.status");
+        Assert.Equal(!rejectOldGeneration, status.GetProperty("running"u8).GetBoolean());
+        Assert.True(status.GetProperty("sourceGeneration"u8).GetUInt64() > 1);
+        Assert.Equal(2, sources.LastRevision);
+        Assert.Contains("source.dispose", order);
+        Assert.DoesNotContain("publish", order);
+        if (rejectOldGeneration)
+        {
+            Assert.Contains(core.Observations, item => item.Observation.GetProperty("kind"u8).ValueEquals("sourceFault"u8) &&
+                item.Observation.GetProperty("code"u8).ValueEquals("host.capability_missing"u8));
+        }
+    }
+
+    [Theory]
+    [InlineData("win32", "host.capability_missing")]
+    [InlineData("unsupported", "host.capability_missing")]
+    [InlineData("unexpected", "rpc.internal")]
+    public async Task PlatformFailureCompletesTheOperationAndLeavesThePumpRunning(string failure, string code)
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration);
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        var sources = new FixtureAssets(order)
+        {
+            InspectFailure = failure switch
+            {
+                "win32" => new Win32Exception(5),
+                "unsupported" => new NotSupportedException(),
+                _ => new InvalidOperationException(),
+            },
+        };
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        var fields = new { game = "poe1", config = 1, path = Original(profile) };
+        var first = await Request(core, 1, "filters.inspect", fields);
+        Assert.Equal(code, ErrorCode(first));
+        sources.InspectFailure = null;
+        var next = await Request(core, 2, "filters.inspect", fields);
+        Assert.True(next.TryGetProperty("result"u8, out _));
+    }
+
+    [Fact]
+    public async Task UnexpectedCoreCompletionFailureLeavesThePlatformPumpRunning()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration)
+        {
+            Reject = (method, fields) => method == "platform.complete" && fields.GetProperty("operationId"u8).GetInt64() == 1
+                ? throw new CoreException(CoreStatus.CallbackFailed)
+                : null,
+        };
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        await using var application = Application(core, new FixtureAssets(order), new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        var fields = new { game = "poe1", config = 1, path = Original(profile) };
+        await Request(core, 1, "filters.inspect", fields);
+        var next = await Request(core, 2, "filters.inspect", fields);
+        Assert.True(next.TryGetProperty("result"u8, out _));
+    }
+
     [Fact]
     public async Task SecretsAreScopedToTargetsAndTemporaryBytesAreCleared()
     {
@@ -108,10 +202,16 @@ public sealed class PlatformBootstrapTests
         await using var application = Application(core, new FixtureAssets(order), secrets, profile, order);
         await application.StartAsync(TestCancellation);
 
-        core.Notify("platform.request", new { operationId = 1, method = "secrets.set", @params = new
+        core.Notify("platform.request", new
         {
-            id = "targets/fixture/token", value = "synthetic-interrupted-fixture",
-        } });
+            operationId = 1,
+            method = "secrets.set",
+            @params = new
+            {
+                id = "targets/fixture/token",
+                value = "synthetic-interrupted-fixture",
+            }
+        });
         await secrets.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), TestCancellation);
         await application.StopAsync(TimeSpan.FromSeconds(3));
         Assert.False(secrets.Bytes.IsEmpty);
@@ -153,7 +253,11 @@ public sealed class PlatformBootstrapTests
 
         var uploaded = await Request(core, 1, "sounds.upload.finish", new
         {
-            game = "poe1", config = 1, eventName = "currency", name = "clip.wav", data = 2,
+            game = "poe1",
+            config = 1,
+            eventName = "currency",
+            name = "clip.wav",
+            data = 2,
         });
         Assert.Equal("owned-fixture", uploaded.GetProperty("result"u8).GetProperty("uploadedAssetId"u8).GetString());
         Assert.Equal(fixture, sources.Uploaded);
@@ -161,13 +265,20 @@ public sealed class PlatformBootstrapTests
 
     private static string Original(TestProfile profile) => Path.Combine(profile.MyGames, "original.filter");
 
-    private static JsonElement Projection(TestProfile profile, int revision, string install) => JsonSerializer.SerializeToElement(new
+    private static JsonElement Projection(TestProfile profile, int revision, string install, string block = "fixture") => JsonSerializer.SerializeToElement(new
     {
         revision,
         games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = profile.MyGames } },
         sources = new { },
-        filters = new { poe1 = new { source = new { kind = "local", path = Original(profile) }, generatedName = "owned.filter",
-            bindings = new[] { new { blockId = "fixture", eventName = "currency" } } } },
+        filters = new
+        {
+            poe1 = new
+            {
+                source = new { kind = "local", path = Original(profile) },
+                generatedName = "owned.filter",
+                bindings = new[] { new { blockId = block, eventName = "currency" } }
+            }
+        },
         sounds = new { },
     });
 
@@ -191,6 +302,7 @@ public sealed class PlatformBootstrapTests
         private readonly TestSources sources = new(order);
         internal long LastRevision { get; private set; }
         internal byte[]? Uploaded { get; private set; }
+        internal Exception? InspectFailure { get; set; }
 
         public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
             sources.StartAsync(game, generation, rpc, ct);
@@ -198,6 +310,7 @@ public sealed class PlatformBootstrapTests
         public Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
         {
             order.Enqueue("inspect");
+            if (InspectFailure is { } failure) return Task.FromException<JsonElement>(failure);
             return Task.FromResult(JsonSerializer.SerializeToElement(new { blocks = new[] { new { blockId = "fixture" } }, importLines = Array.Empty<int>() }));
         }
 
