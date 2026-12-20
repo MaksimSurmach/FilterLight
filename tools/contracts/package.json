@@ -1,0 +1,13 @@
+{
+  "name": "filterlight-contract-generation",
+  "private": true,
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "quicktype-core": "26.0.0"
+  }
+}

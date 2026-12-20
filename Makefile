@@ -2,6 +2,9 @@
 check: verify failure-test contracts
 
 contracts: FORCE
+	npm.cmd --prefix tools/contracts ci --ignore-scripts
+	npm.cmd --prefix tools/contracts audit --audit-level=low
+	pwsh -NoProfile -File tools/contracts/generate.ps1 -Check
 	npm.cmd --prefix tests/contracts/fixtures ci --ignore-scripts
 	npm.cmd --prefix tests/contracts/fixtures test
 	npm.cmd --prefix tests/contracts/fixtures audit --audit-level=low

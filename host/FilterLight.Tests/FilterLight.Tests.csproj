@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.v3.mtp-off" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../FilterLight.Contracts/FilterLight.Contracts.csproj" />
     <ProjectReference Include="../FilterLight.Host/FilterLight.Host.csproj" />
     <Compile Include="../../tests/contracts/messages/MessageCatalogTests.cs" Link="Messages/MessageCatalogTests.cs" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Tests.Messages.en.json" />
