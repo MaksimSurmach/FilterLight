@@ -7,10 +7,21 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FilterLight.Interop/FilterLight.Interop.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" GeneratePathProperty="true" PrivateAssets="all" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2-LICENSE.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2-NOTICE.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../FilterLight.Platform/FilterLight.Platform.csproj" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Messages.en.json" />
     <InternalsVisibleTo Include="FilterLight.Tests" />
   </ItemGroup>
+  <!-- WebView2's build targets also add WPF, which is not used by this WinForms host. -->
+  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
   <Target Name="CopyExistingNativeCore" AfterTargets="Build">
     <PropertyGroup>
       <CoreTargetDir Condition="'$(CARGO_TARGET_DIR)' == ''">$(MSBuildProjectDirectory)/../../target</CoreTargetDir>
