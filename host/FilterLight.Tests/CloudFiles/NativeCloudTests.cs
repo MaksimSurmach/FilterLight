@@ -1,6 +1,8 @@
 using System;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FilterLight.Platform.Detectors.CloudFiles;
@@ -10,6 +12,89 @@ namespace FilterLight.Tests.CloudFiles;
 
 public sealed class NativeCloudTests(ITestOutputHelper log)
 {
+    [Fact]
+    public async Task ProviderDisconnectsWhenItsParentChannelCloses()
+    {
+        var folder = Directory.CreateTempSubdirectory("FilterLight-Cf-provider-exit-");
+        CloudRoot? owned = null;
+        bool registered = false;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        try
+        {
+            owned = CloudRoot.Open(folder.FullName, "poe1");
+            new WindowsCloudApi().Register(owned);
+            registered = true;
+            var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FilterLight.exe"))
+            {
+                ArgumentList = { CloudProviderProcess.Argument },
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+            };
+            using var child = Process.Start(start) ?? throw new InvalidOperationException();
+            using var input = child.StandardInput;
+            using var output = child.StandardOutput;
+            try
+            {
+                var request = JsonSerializer.SerializeToUtf8Bytes(new { Directory = owned.DirectoryPath, owned.Identity, HostPid = Environment.ProcessId });
+                var header = new byte[4];
+                BinaryPrimitives.WriteInt32LittleEndian(header, request.Length);
+                await input.BaseStream.WriteAsync(header, ct);
+                await input.BaseStream.WriteAsync(request, ct);
+                var ready = new byte[1];
+                await output.BaseStream.ReadExactlyAsync(ready, ct).AsTask().WaitAsync(ct);
+                Assert.Equal(1, ready[0]);
+
+                input.Close();
+                await child.WaitForExitAsync(ct);
+                Assert.Equal(0, child.ExitCode);
+                using var next = CloudProviderProcess.Connect(owned, _ => Assert.Fail(), () => Assert.Fail());
+            }
+            finally
+            {
+                if (!child.HasExited) child.Kill();
+            }
+        }
+        finally
+        {
+            if (registered && owned is not null)
+                WindowsCloudApi.Check(NativeCloud.CfUnregisterSyncRoot(owned.DirectoryPath));
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UnexpectedProviderExitNotifiesHost()
+    {
+        var folder = Directory.CreateTempSubdirectory("FilterLight-Cf-provider-");
+        CloudRoot? owned = null;
+        bool registered = false;
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            owned = CloudRoot.Open(folder.FullName, "poe1");
+            var api = new WindowsCloudApi();
+            api.Register(owned);
+            registered = true;
+            var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var provider = CloudProviderProcess.Connect(owned, _ => Assert.Fail(), () => lost.TrySetResult());
+            Assert.NotEqual(Environment.ProcessId, provider.ProcessId);
+            using var child = Process.GetProcessById(provider.ProcessId);
+            child.Kill();
+            await child.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            await lost.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        finally
+        {
+            if (registered && owned is not null)
+                WindowsCloudApi.Check(NativeCloud.CfUnregisterSyncRoot(owned.DirectoryPath));
+            folder.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task IsolatedRootLookupPreservesAncestorAndIdentityChecks()
     {
@@ -108,12 +193,15 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             var id = api.Prepare(owned, sound);
             Assert.Equal(id, api.Prepare(owned, sound));
             var opened = new TaskCompletionSource<CloudOpen>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int hostOpens = 0;
             await using var source = new CloudSource(owned, fact =>
             {
+                if (fact.ProcessId == Environment.ProcessId) Interlocked.Increment(ref hostOpens);
                 if (fact.ImagePath?.EndsWith("node.exe", StringComparison.OrdinalIgnoreCase) == true) opened.TrySetResult(fact);
             });
             Assert.Equal(CloudStatus.Running, await source.StartAsync([sound], 9, token));
             GC.Collect();
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path, token));
             var pid = await ReadAsync(path, bytes, token);
             var fact = await opened.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
             Assert.Equal(pid, fact.ProcessId);
@@ -124,6 +212,7 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             Assert.EndsWith("probe.wav", fact.Path, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(0, source.CallbackFailures);
             await source.StopAsync(token);
+            Assert.Equal(0, Interlocked.CompareExchange(ref hostOpens, 0, 0));
             await ReadAsync(path, bytes, token);
             log.WriteLine("External open matched helper PID, all bytes remained readable after disconnect.");
         }

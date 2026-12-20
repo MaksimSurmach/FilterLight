@@ -35,7 +35,7 @@ public sealed class CloudSourceTests : IDisposable
     private sealed class Fake : ICloudApi
     {
         internal RootState State = RootState.Owned;
-        internal Action<long, uint?, string?, string>? Emit;
+        internal Action<CloudNotification>? Emit;
         internal int Registers;
         internal bool Fail;
         internal bool RejectDisconnect;
@@ -47,7 +47,7 @@ public sealed class CloudSourceTests : IDisposable
             State = RootState.Owned;
         }
         public long Prepare(CloudRoot root, CloudSound sound) => 21;
-        public IDisposable Connect(CloudRoot root, Action<long, uint?, string?, string> receive, Action failure)
+        public IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure)
         {
             Emit = receive;
             return new Stop(this);
@@ -69,15 +69,17 @@ public sealed class CloudSourceTests : IDisposable
         var seen = new List<CloudOpen>();
         await using var source = new CloudSource(Root(), seen.Add, api);
         Assert.Equal(CloudStatus.Running, await source.StartAsync(Sounds, 5, TestContext.Current.CancellationToken));
-        api.Emit!(21, (uint)Environment.ProcessId, null, "test.wav");
-        api.Emit(44, 100, null, "unlisted.wav");
+        var observedAt = DateTimeOffset.UtcNow;
+        api.Emit!(new(21, (uint)Environment.ProcessId, null, "test.wav", observedAt));
+        api.Emit(new(44, 100, null, "unlisted.wav", observedAt));
         Assert.Empty(seen);
-        api.Emit(21, 101, "reader.exe", "test.wav");
+        api.Emit(new(21, 101, "reader.exe", "test.wav", observedAt));
         var fact = Assert.Single(seen);
         Assert.Equal("reader.exe", fact.ImagePath);
         Assert.Equal(101U, fact.ProcessId);
         Assert.Equal(5UL, fact.Generation);
         Assert.Equal("owned", fact.FileId);
+        Assert.Equal(observedAt, fact.ObservedAt);
     }
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class CloudSourceTests : IDisposable
         var api = new Fake();
         await using var source = new CloudSource(Root(), _ => throw new InvalidOperationException(), api);
         await source.StartAsync(Sounds, 1, TestContext.Current.CancellationToken);
-        api.Emit!(21, null, null, "test.wav");
+        api.Emit!(new(21, null, null, "test.wav", DateTimeOffset.UtcNow));
         Assert.Equal("source.cloudfiles.callback_failed", source.ProblemCode);
         Assert.Equal(1, source.CallbackFailures);
     }
@@ -125,7 +127,7 @@ public sealed class CloudSourceTests : IDisposable
         await using var second = new CloudSource(Root("poe2"), _ => Assert.Fail(), bad);
         await first.StartAsync(Sounds, 1, TestContext.Current.CancellationToken);
         Assert.Equal(CloudStatus.Unavailable, await second.StartAsync(Sounds, 1, TestContext.Current.CancellationToken));
-        api.Emit!(21, null, null, "test.wav");
+        api.Emit!(new(21, null, null, "test.wav", DateTimeOffset.UtcNow));
         Assert.Single(facts);
         Assert.Equal(CloudStatus.Running, first.Status);
     }

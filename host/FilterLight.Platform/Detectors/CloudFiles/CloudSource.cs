@@ -70,12 +70,12 @@ public sealed class CloudSource : IAsyncDisposable
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 Set(CloudStatus.Running);
-                connection = api.Connect(root, (id, pid, image, path) =>
+                connection = api.Connect(root, notification =>
                 {
                     try
                     {
-                        if (pid != Environment.ProcessId && files.TryGetValue(id, out var fileId))
-                            sink(new CloudOpen(fileId, generation, pid, image, path, DateTimeOffset.UtcNow));
+                        if (notification.ProcessId != Environment.ProcessId && files.TryGetValue(notification.FileId, out var fileId))
+                            sink(new CloudOpen(fileId, generation, notification.ProcessId, notification.ImagePath, notification.Path, notification.ObservedAt));
                     }
                     catch (Exception) { Failed(); }
                 }, Failed);

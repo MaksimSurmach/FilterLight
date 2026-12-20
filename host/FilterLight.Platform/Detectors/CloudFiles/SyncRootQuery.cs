@@ -34,6 +34,10 @@ internal static class SyncRootQuery
     internal static RootState InspectOwnedRoot(string directory, byte[] identity) =>
         RunAsync(new(Operation.InspectOwnedRoot, directory, identity), CancellationToken.None).GetAwaiter().GetResult();
 
+    // The provider apphost already isolates its own native query and connection handles.
+    internal static RootState InspectOwnedInHelper(CloudRoot root) =>
+        Inspect(new(Operation.InspectOwnedRoot, root.DirectoryPath, root.Identity));
+
     // Missing-root lookups can retain handles inside Windows. The same read-only
     // queries run in an apphost that owns those handles until the process exits.
     private static async Task<RootState> RunAsync(Request request, CancellationToken ct)
