@@ -19,3 +19,7 @@ path = "../../tests/scenarios/loop/replay.rs"
 [[test]]
 name = "problem_scenarios"
 path = "../../tests/scenarios/problems/mod.rs"
+
+[[test]]
+name = "context"
+path = "../../tests/scenarios/context/context.rs"
