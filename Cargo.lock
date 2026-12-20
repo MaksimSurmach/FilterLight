@@ -383,6 +383,8 @@ dependencies = [
  "fl-plugin-webhook",
  "fl-rpc",
  "fl-runtime",
+ "fl-web",
+ "futures-util",
  "serde_json",
  "tokio",
 ]

@@ -182,16 +182,21 @@ impl Controller {
     }
 
     pub fn publish_delta(&mut self, delta: StateDelta) -> Result<(), RpcFault> {
-        let (Ok(from), Ok(to)) = (
-            u64::try_from(delta.from_revision),
-            u64::try_from(delta.to_revision),
+        self.publish_delta_value(wire(delta)?)
+    }
+
+    /// The producer can keep the schema's section-specific projection as
+    /// JSON. Validate its exact wire shape before copying it to subscribers.
+    pub fn publish_delta_value(&mut self, params: Value) -> Result<(), RpcFault> {
+        let (Some(from), Some(to)) = (
+            params.get("fromRevision").and_then(Value::as_u64),
+            params.get("toRevision").and_then(Value::as_u64),
         ) else {
             return Err(RpcFault::Internal);
         };
         if from >= to {
             return Err(RpcFault::Internal);
         }
-        let params = wire(delta)?;
         self.validator
             .validate(DELTA_SCHEMA, &params)
             .map_err(|_| RpcFault::Internal)?;

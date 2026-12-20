@@ -1,5 +1,8 @@
 //! C ABI v1. A successful shutdown must precede exclusive destruction.
+mod actor;
 mod lifecycle;
+mod rpc;
+mod web;
 use fl_contracts::{ContractValidator, SchemaValidator};
 use fl_domain::{
     ids::EventId,
@@ -64,6 +67,7 @@ struct Request {
 }
 enum Control {
     Host(Request),
+    Ui(web::UiRequest),
     Worker(Box<fl_runtime::plugins::WorkerReport>),
 }
 type Input = Ingress<Value, Control>;
