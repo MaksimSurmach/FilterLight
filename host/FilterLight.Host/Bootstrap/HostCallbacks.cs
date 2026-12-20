@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using FilterLight.Interop;
 using FilterLight.Platform.Processes;
 using FilterLight.Platform.Storage;
 
@@ -41,15 +42,31 @@ internal sealed class HostCallbacks(IConfigStore config, ISecretStore secrets, H
             var method = packet.GetProperty("method"u8).GetString();
             var fields = packet.GetProperty("params"u8);
             long operation = fields.GetProperty("operationId"u8).GetInt64();
-            switch (method)
+            try
             {
-                case "process.lookup": await LookupAsync(operation, fields.GetProperty("pid"u8).GetUInt32(), ct).ConfigureAwait(false); break;
-                case "secrets.get": await ReadSecretAsync(operation, GameSettings.RequiredText(fields, "reference"), ct).ConfigureAwait(false); break;
-                case "storage.write": await WriteAsync(operation, fields, ct).ConfigureAwait(false); break;
-                case "storage.read": await ReadBackAsync(operation, ct).ConfigureAwait(false); break;
+                switch (method)
+                {
+                    case "process.lookup": await LookupAsync(operation, fields.GetProperty("pid"u8).GetUInt32(), ct).ConfigureAwait(false); break;
+                    case "secrets.get": await ReadSecretAsync(operation, GameSettings.RequiredText(fields, "reference"), ct).ConfigureAwait(false); break;
+                    case "storage.write": await WriteAsync(operation, fields, ct).ConfigureAwait(false); break;
+                    case "storage.read": await ReadBackAsync(operation, ct).ConfigureAwait(false); break;
+                }
+            }
+            catch (Exception failure) when (ExpectedReplyFailure(failure))
+            {
+                // A stale or refused worker reply is isolated to its operation. The
+                // actor owns the operation deadline and any corresponding recovery.
             }
         }
     }
+
+    internal static bool ExpectedReplyFailure(Exception failure) => failure switch
+    {
+        CoreException error => error.Status is CoreStatus.Busy or CoreStatus.Stopping or CoreStatus.TimedOut,
+        BootstrapException error => error.Code is "rpc.busy" or "rpc.stopping" or "rpc.invalid_params" or "host.capability_missing",
+        TimeoutException => true,
+        _ => false,
+    };
 
     private async Task LookupAsync(long operation, uint pid, CancellationToken ct)
     {

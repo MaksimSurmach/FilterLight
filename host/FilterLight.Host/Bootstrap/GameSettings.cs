@@ -8,7 +8,7 @@ namespace FilterLight.Host.Bootstrap;
 
 internal sealed record GameSettings(
     string Key, GameId Id, string[] Executables, string GameDirectory, string Sounds,
-    string Mode, string? OriginalFilter, string? GeneratedFilter, GameContextSettings Context)
+    string Mode, string? OriginalFilter, string? GeneratedFilter, GameContextSettings Context, string[] Installations)
 {
     internal static readonly string[] GameKeys = ["poe1", "poe2"];
 
@@ -21,9 +21,20 @@ internal sealed record GameSettings(
         var sources = Property(Property(config, "sources"), key);
         var filter = Property(Property(config, "filters"), key);
         var install = LocalPath(RequiredText(game, "installPath"));
+        var known = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { install };
+        foreach (var candidate in GameKeys)
+        {
+            var path = Text(Property(Property(config, "games"), candidate), "installPath");
+            if (path is not null && Path.IsPathFullyQualified(path))
+            {
+                try { known.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))); }
+                catch (Exception ex) when (ex is IOException or ArgumentException) { }
+            }
+        }
         var gameDirectory = LocalPath(RequiredText(game, "myGamesPath"));
         var sounds = LocalPath(Text(sources, "soundsDir") ?? Path.Combine(assets, key));
-        if (Contains(install, gameDirectory) || Contains(install, sounds)) throw new InvalidDataException("Game installation is read-only.");
+        foreach (var path in known)
+            if (Contains(path, gameDirectory) || Contains(path, sounds)) throw new InvalidDataException("Game installation is read-only.");
 
         string[] executables = [Path.Combine(install, "PathOfExile.exe"), Path.Combine(install, "PathOfExileSteam.exe")];
         foreach (var executable in executables) _ = LocalPath(executable);
@@ -52,7 +63,7 @@ internal sealed record GameSettings(
             TimeSpan.FromMilliseconds(poll.ValueKind == JsonValueKind.Number ? poll.GetInt32() : 250),
             Property(sources, "checkGameSettings").ValueKind != JsonValueKind.False,
             Text(game, "iniPath"));
-        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context);
+        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known]);
     }
 
     internal static string LocalPath(string path)
@@ -79,7 +90,7 @@ internal sealed record GameSettings(
              key[3] is >= '0' and <= '9' or '¹' or '²' or '³');
     }
 
-    private static bool Contains(string root, string path) =>
+    internal static bool Contains(string root, string path) =>
         path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 

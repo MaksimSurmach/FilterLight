@@ -310,10 +310,11 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
 {
     private readonly ConcurrentDictionary<string, JsonElement> received = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> waits = new(StringComparer.Ordinal);
-    private readonly Dictionary<long, byte[]> blobs = [];
+    private readonly ConcurrentDictionary<long, byte[]> blobs = new();
     private Action<JsonElement>? notify;
     internal ConcurrentQueue<(string Method, JsonElement Fields)> Requests { get; } = new();
     internal ConcurrentQueue<(JsonElement Observation, int Bytes)> Observations { get; } = new();
+    internal Func<string, JsonElement, Error?>? Reject { get; init; }
 
     internal ICoreClient Connect(Action<JsonElement> callback) { notify = callback; return this; }
     internal JsonElement Last(string method) => received[method];
@@ -341,14 +342,23 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
         Requests.Enqueue((request.Method, fields));
         order.Enqueue(request.Method == "config.chunk" ? $"chunk.{fields.GetProperty("slot"u8).GetString()}.{fields.GetProperty("offset"u8).GetInt32()}" : request.Method);
         if (waits.TryRemove(request.Method, out var waiter)) waiter.TrySetResult(fields);
+        var id = new RpcResponseId { Integer = request.Id.Integer };
+        if (Reject?.Invoke(request.Method, fields) is { } error)
+            return Task.FromResult(new RpcResponse { Id = id, Jsonrpc = Jsonrpc.The20, Error = error });
         var result = request.Method switch
         {
             "config.load" => configuration,
             "core.stop" => JsonSerializer.SerializeToElement(new { stopped = true }),
-            "host.read" => JsonSerializer.SerializeToElement(new { data = blobs[fields.GetProperty("blobId"u8).GetInt64()], done = true }),
+            "host.read" => ReadBlob(fields),
             _ => JsonSerializer.SerializeToElement(new { }),
         };
-        return Task.FromResult(new RpcResponse { Id = new RpcResponseId { Integer = request.Id.Integer }, Jsonrpc = Jsonrpc.The20, Result = result });
+        return Task.FromResult(new RpcResponse { Id = id, Jsonrpc = Jsonrpc.The20, Result = result });
+    }
+
+    private JsonElement ReadBlob(JsonElement fields)
+    {
+        var bytes = blobs[fields.GetProperty("blobId"u8).GetInt64()].AsMemory(fields.GetProperty("offset"u8).GetInt32());
+        return JsonSerializer.SerializeToElement(new { data = bytes[..Math.Min(bytes.Length, HostRpc.ChunkBytes)], done = bytes.Length <= HostRpc.ChunkBytes });
     }
 
     public Task<CoreStatus> ShutdownAsync(uint milliseconds) { order.Enqueue("core.shutdown"); return Task.FromResult(CoreStatus.Ok); }

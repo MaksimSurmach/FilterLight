@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using FilterLight.Contracts.Generated;
+using FilterLight.Host.Bootstrap;
+using FilterLight.Platform.Storage;
+using Xunit;
+
+namespace FilterLight.Tests.Bootstrap;
+
+public sealed class PlatformBootstrapTests
+{
+    private static CancellationToken TestCancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task InspectionIsLimitedToTheCommittedFilterAndGenerationRearmsOwnedSources()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration);
+        var sources = new FixtureAssets(order);
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        var foreign = await Request(core, 1, "filters.inspect", new { game = "poe1", config = 1, path = profile.Executable });
+        Assert.Equal("rpc.invalid_params", ErrorCode(foreign));
+        Assert.DoesNotContain("inspect", order);
+
+        var approved = await Request(core, 2, "filters.inspect", new { game = "poe1", config = 1, path = Original(profile) });
+        Assert.Equal("fixture", approved.GetProperty("result"u8).GetProperty("blocks"u8)[0].GetProperty("blockId"u8).GetString());
+
+        var generated = await Request(core, 3, "filters.regenerate", new { game = "poe1", config = 1 });
+        Assert.True(generated.TryGetProperty("result"u8, out _));
+        var entries = order.ToArray();
+        Assert.True(Array.IndexOf(entries, "source.dispose") < Array.IndexOf(entries, "publish"));
+        Assert.True(Array.IndexOf(entries, "publish") < Array.LastIndexOf(entries, "source.enable"));
+        Assert.Equal(1, sources.LastRevision);
+    }
+
+    [Fact]
+    public async Task CommittedSettingsRetirePreviousBindingsAndRejectOlderRequests()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var initial = Projection(profile, 1, profile.Install);
+        var newInstall = Path.Combine(profile.Root, "another-game");
+        var updated = Projection(profile, 2, newInstall);
+        var core = new TestCore(order, initial);
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(initial));
+        core.AddBlob(2, JsonSerializer.SerializeToUtf8Bytes(updated));
+        var sources = new FixtureAssets(order);
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        var reported = core.Expect("sources.status");
+        core.Notify("platform.request", new { operationId = 0, method = "settings.changed", @params = new { config = 2 } });
+        var disabled = await reported.WaitAsync(TestCancellation);
+        Assert.False(disabled.GetProperty("running"u8).GetBoolean());
+        Assert.Contains("source.dispose", order);
+        Assert.Contains(disabled.GetProperty("executables"u8).EnumerateArray(), exe => exe.GetString() == Path.Combine(newInstall, "PathOfExileSteam.exe"));
+
+        var stale = await Request(core, 1, "sources.restart", new { game = "poe1", config = 1 });
+        Assert.Equal("rpc.busy", ErrorCode(stale));
+        var restart = await Request(core, 2, "sources.restart", new { game = "poe1", config = 2 });
+        Assert.True(restart.TryGetProperty("result"u8, out _));
+        Assert.Equal(2, sources.LastRevision);
+        Assert.DoesNotContain("publish", order);
+    }
+
+    [Fact]
+    public async Task SecretsAreScopedToTargetsAndTemporaryBytesAreCleared()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, TestProfile.EmptyConfig);
+        var secrets = new RecordingSecrets();
+        await using var application = Application(core, new FixtureAssets(order), secrets, profile, order);
+        await application.StartAsync(TestCancellation);
+
+        const string fixture = "synthetic-platform-fixture";
+        var rejected = await Request(core, 1, "secrets.set", new { id = "other/id/token", value = fixture });
+        Assert.Equal("rpc.invalid_params", ErrorCode(rejected));
+        Assert.True(secrets.Bytes.IsEmpty);
+        var saved = await Request(core, 2, "secrets.set", new { id = "targets/fixture/token", value = fixture });
+        var result = saved.GetProperty("result"u8);
+        Assert.Single(result.EnumerateObject());
+        Assert.Equal(RecordingSecrets.Reference, result.GetProperty("reference"u8).GetString());
+        Assert.True(secrets.Bytes.ToArray().All(value => value == 0));
+        Assert.Equal(fixture.Length, secrets.Bytes.Length);
+        var deleted = await Request(core, 3, "secrets.delete", new { reference = RecordingSecrets.Reference });
+        Assert.True(deleted.TryGetProperty("result"u8, out _));
+        Assert.Equal(RecordingSecrets.Reference, secrets.Deleted);
+    }
+
+    [Fact]
+    public async Task CancellationClearsAnInFlightCredentialBuffer()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, TestProfile.EmptyConfig);
+        var secrets = new RecordingSecrets(waitForStop: true);
+        await using var application = Application(core, new FixtureAssets(order), secrets, profile, order);
+        await application.StartAsync(TestCancellation);
+
+        core.Notify("platform.request", new { operationId = 1, method = "secrets.set", @params = new
+        {
+            id = "targets/fixture/token", value = "synthetic-interrupted-fixture",
+        } });
+        await secrets.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), TestCancellation);
+        await application.StopAsync(TimeSpan.FromSeconds(3));
+        Assert.False(secrets.Bytes.IsEmpty);
+        Assert.True(secrets.Bytes.ToArray().All(value => value == 0));
+    }
+
+    [Fact]
+    public async Task RejectedWorkerReplyDoesNotStopCallbackPump()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, profile.GameConfig)
+        {
+            Reject = (method, fields) => method == "process.complete" && fields.GetProperty("operationId"u8).GetInt32() == 31
+                ? new Error { Code = -32602, Message = "Expired", Data = new Data { Code = "rpc.invalid_params" } }
+                : null,
+        };
+        await using var application = Application(core, new FixtureAssets(order), new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+        core.Notify("process.lookup", new { operationId = 31, pid = 21 });
+        var completion = core.Expect("secrets.complete");
+        core.Notify("secrets.get", new { operationId = 32, reference = RecordingSecrets.Reference });
+        Assert.Equal(32, (await completion.WaitAsync(TestCancellation)).GetProperty("operationId"u8).GetInt32());
+    }
+
+    [Fact]
+    public async Task UploadReadsBoundedTransferPagesAndReturnsOnlyOwnedId()
+    {
+        using var profile = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var configuration = Projection(profile, 1, profile.Install);
+        var core = new TestCore(order, configuration);
+        var sources = new FixtureAssets(order);
+        core.AddBlob(1, JsonSerializer.SerializeToUtf8Bytes(configuration));
+        byte[] fixture = Enumerable.Repeat((byte)41, HostRpc.ChunkBytes + 1).ToArray();
+        core.AddBlob(2, fixture);
+        await using var application = Application(core, sources, new TestSecrets(), profile, order);
+        await application.StartAsync(TestCancellation);
+
+        var uploaded = await Request(core, 1, "sounds.upload.finish", new
+        {
+            game = "poe1", config = 1, eventName = "currency", name = "clip.wav", data = 2,
+        });
+        Assert.Equal("owned-fixture", uploaded.GetProperty("result"u8).GetProperty("uploadedAssetId"u8).GetString());
+        Assert.Equal(fixture, sources.Uploaded);
+    }
+
+    private static string Original(TestProfile profile) => Path.Combine(profile.MyGames, "original.filter");
+
+    private static JsonElement Projection(TestProfile profile, int revision, string install) => JsonSerializer.SerializeToElement(new
+    {
+        revision,
+        games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = profile.MyGames } },
+        sources = new { },
+        filters = new { poe1 = new { source = new { kind = "local", path = Original(profile) }, generatedName = "owned.filter",
+            bindings = new[] { new { blockId = "fixture", eventName = "currency" } } } },
+        sounds = new { },
+    });
+
+    private static HostApplication Application(TestCore core, FixtureAssets assets, ISecretStore secrets, TestProfile profile,
+        ConcurrentQueue<string> order) => new(core.Connect, new TestConfig(order), secrets, assets, profile.Root,
+            _ => new TestProcesses(profile.Executable, profile.ForeignExecutable));
+
+    private static async Task<JsonElement> Request(TestCore core, long operation, string method, object fields)
+    {
+        var completion = core.Expect("platform.complete");
+        core.Notify("platform.request", new { operationId = operation, method, @params = fields });
+        var reply = await completion.WaitAsync(TestCancellation);
+        Assert.Equal(operation, reply.GetProperty("operationId"u8).GetInt64());
+        return reply;
+    }
+
+    private static string? ErrorCode(JsonElement response) => response.GetProperty("error"u8).GetProperty("code"u8).GetString();
+
+    private sealed class FixtureAssets(ConcurrentQueue<string> order) : IGameSources, IPlatformGameAssets
+    {
+        private readonly TestSources sources = new(order);
+        internal long LastRevision { get; private set; }
+        internal byte[]? Uploaded { get; private set; }
+
+        public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
+            sources.StartAsync(game, generation, rpc, ct);
+
+        public Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
+        {
+            order.Enqueue("inspect");
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { blocks = new[] { new { blockId = "fixture" } }, importLines = Array.Empty<int>() }));
+        }
+
+        public Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct)
+        {
+            LastRevision = revision;
+            if (publish) order.Enqueue("publish");
+            return StartAsync(game, generation, rpc, ct);
+        }
+
+        public Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct) => Task.CompletedTask;
+        public Task RestoreAsync(GameSettings game, string detector, string eventName, CancellationToken ct) => Task.CompletedTask;
+        public Task PreviewAsync(GameSettings game, string eventName, CancellationToken ct) => Task.CompletedTask;
+        public Task<string> UploadAsync(byte[] bytes, CancellationToken ct) { Uploaded = bytes; return Task.FromResult("owned-fixture"); }
+    }
+
+    private sealed class RecordingSecrets(bool waitForStop = false) : ISecretStore
+    {
+        internal const string Reference = "secret://targets/fixture/token/v1";
+        internal ReadOnlyMemory<byte> Bytes { get; private set; }
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal string? Deleted { get; private set; }
+        public Task<SecretLease> GetAsync(SecretRef reference, CancellationToken ct) => throw new NotSupportedException();
+        public async Task<SecretRef> SetAsync(SecretId id, ReadOnlyMemory<byte> value, CancellationToken ct)
+        {
+            Bytes = value;
+            Started.TrySetResult();
+            if (waitForStop) await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return SecretRef.Parse(Reference);
+        }
+        public Task DeleteAsync(SecretRef reference, CancellationToken ct)
+        {
+            Deleted = reference.Value;
+            return Task.CompletedTask;
+        }
+    }
+}
