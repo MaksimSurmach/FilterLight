@@ -21,4 +21,10 @@
     </PropertyGroup>
     <Copy Condition="Exists('$(FilterLightCorePath)')" SourceFiles="$(FilterLightCorePath)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/../../ui/dist/index.html')">
+    <Content Include="../../ui/dist/**/*"
+             Link="ui/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
