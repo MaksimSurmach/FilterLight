@@ -1,0 +1,107 @@
+[
+  {
+    "fixture": "domain/health/valid/degraded-detector.json",
+    "path": "/state",
+    "value": "FutureState",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/problem/valid/active-degraded-detector.json",
+    "path": "/severity",
+    "value": "Advisory",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/problem/valid/active-degraded-detector.json",
+    "path": "/actions/0/kind",
+    "value": "LaterRemedy",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/app-view/valid/application-snapshot.json",
+    "path": "/summary/mode",
+    "value": "FutureMode",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/action-result/valid/accepted-by-target.json",
+    "path": "/delivery",
+    "value": "FutureDelivery",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/run-trace/valid/mixed-delivery-results.json",
+    "path": "/intents/0/state",
+    "value": "Deferred",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/state-delta/valid/changed-summary-and-problems.json",
+    "path": "/changes/0",
+    "value": {
+      "section": "FutureSection",
+      "value": 42
+    },
+    "expected": {
+      "section": "Unknown"
+    }
+  },
+  {
+    "fixture": "domain/action-result/valid/accepted-by-target.json",
+    "path": "/outcome",
+    "value": {
+      "kind": "Deferred",
+      "payload": 1
+    },
+    "expected": {
+      "kind": "Unknown"
+    }
+  },
+  {
+    "fixture": "plugins/plugin-manifest/valid/home-assistant.json",
+    "path": "/actions/0/execution",
+    "value": "LaterKind",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/health/valid/degraded-detector.json",
+    "path": "/state",
+    "value": false,
+    "reject": true
+  },
+  {
+    "fixture": "domain/health/valid/degraded-detector.json",
+    "path": "/state",
+    "value": "",
+    "reject": true
+  },
+  {
+    "fixture": "domain/action-result/valid/accepted-by-target.json",
+    "path": "/outcome",
+    "value": {
+      "kind": "Failure"
+    },
+    "reject": true
+  },
+  {
+    "fixture": "domain/state-delta/valid/changed-summary-and-problems.json",
+    "path": "/changes/0",
+    "value": {
+      "section": "Summary",
+      "value": 10
+    },
+    "reject": true
+  },
+  {
+    "fixture": "rpc/request/valid/hello.json",
+    "path": "/jsonrpc",
+    "value": "3.0",
+    "reject": true
+  },
+  {
+    "fixture": "config/config-document/valid/complete-v1.json",
+    "path": "/app/executionMode",
+    "value": "future",
+    "reject": true
+  }
+]

@@ -68,4 +68,47 @@ const inventory = fs.readFileSync(path.join(root, "README.md"), "utf8")
   .split("| Area | Methods |")[1].split("FFI-only methods")[0];
 const documented = [...inventory.matchAll(/\x60([^\x60]+)\x60/g)].map(match => match[1]);
 assert.deepEqual(documented.sort(), [...methods].sort(), "RPC inventory drift");
+
+// Keep the compatibility inventory tied to actual schema nodes. The generated
+// client decoders separately exercise fallback behavior in the reader corpus.
+const policy = read(path.join(root, "fixtures/output-readers.json"));
+const readers = read(path.join(root, "fixtures/output-cases.json"));
+function enumLocations(value, pointer = "") {
+  if (!value || typeof value !== "object") return [];
+  if (Array.isArray(value.enum)) return [pointer];
+  return Object.entries(value).flatMap(([key, child]) =>
+    enumLocations(child, pointer + "/" + key.replaceAll("~", "~0").replaceAll("/", "~1")));
+}
+for (const [name, pointers] of Object.entries(policy.roots)) {
+  const schema = ajv.getSchema(contracts.get(name)).schema;
+  assert.deepEqual(enumLocations(schema).sort(), [...pointers].sort(), name);
+}
+for (const [ref, key] of Object.entries(policy.taggedUnions)) {
+  const [name, pointer] = ref.split("#");
+  assert.ok(Object.hasOwn(policy.roots, name));
+  const base = contracts.get(name);
+  const union = ajv.getSchema(base + "#" + pointer).schema;
+  const tags = union.oneOf.map(branch =>
+    ajv.getSchema(base + branch.$ref).schema.properties[key].const);
+  assert.ok(tags.every(tag => typeof tag === "string"));
+  assert.equal(new Set(tags).size, tags.length);
+}
+for (const test of readers) {
+  const name = test.fixture.split("/").slice(0, 2).join("/");
+  const canonical = ajv.getSchema(contracts.get(name));
+  const value = read(path.join(__dirname, test.fixture));
+  assert.ok(canonical(value), test.fixture);
+  const keys = test.path.slice(1).split("/");
+  const last = keys.pop();
+  const parent = keys.reduce((obj, key) => obj[key], value);
+  assert.ok(Object.hasOwn(parent, last), test.path);
+  parent[last] = test.value;
+  assert.equal(canonical(value), false, test.path);
+  if (!test.reject) {
+    assert.ok(Object.hasOwn(policy.roots, name), name);
+    assert.ok(test.expected === policy.fallback ||
+      Object.values(policy.taggedUnions).some(tag => test.expected[tag] === policy.fallback));
+  }
+}
+console.log(`Checked strict producer rejection for ${readers.length} reader cases.`);
 console.log(`Validated ${count} fixtures across ${contracts.size} contracts.`);

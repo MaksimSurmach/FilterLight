@@ -1,0 +1,58 @@
+{
+  "fallback": "Unknown",
+  "roots": {
+    "domain/action-result": [
+      "/definitions/delivery",
+      "/definitions/fault/properties/kind"
+    ],
+    "domain/app-view": [
+      "/definitions/game/properties/game",
+      "/definitions/filter/properties/selection",
+      "/definitions/filter/properties/loaded",
+      "/definitions/source/properties/game",
+      "/definitions/source/properties/detector"
+    ],
+    "domain/event-envelope": [
+      "/properties/game"
+    ],
+    "domain/game-context": [
+      "/definitions/confidence"
+    ],
+    "domain/health": [
+      "/definitions/state",
+      "/definitions/evidence"
+    ],
+    "domain/problem": [
+      "/properties/lifecycle",
+      "/properties/recovery",
+      "/definitions/severity",
+      "/definitions/subject/properties/kind",
+      "/definitions/subject/properties/game",
+      "/definitions/subject/allOf/0/then/properties/game",
+      "/definitions/subject/allOf/2/then/properties/game",
+      "/definitions/subject/allOf/3/then/properties/game",
+      "/definitions/subject/allOf/4/then/properties/game",
+      "/definitions/remedy/properties/kind"
+    ],
+    "domain/run-trace": [
+      "/definitions/executionMode",
+      "/definitions/runState",
+      "/definitions/summary/properties/game",
+      "/definitions/summary/properties/outcome",
+      "/definitions/step/properties/phase",
+      "/definitions/step/properties/decision",
+      "/definitions/intent/properties/state"
+    ],
+    "domain/state-delta": [],
+    "domain/tray-view": [],
+    "plugins/plugin-manifest": [
+      "/properties/kind",
+      "/properties/connection",
+      "/definitions/action/properties/execution"
+    ]
+  },
+  "taggedUnions": {
+    "domain/action-result#/definitions/outcome": "kind",
+    "domain/state-delta#/definitions/change": "section"
+  }
+}
