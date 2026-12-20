@@ -1,14 +1,38 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace FilterLight.Host.Messages;
 
-public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? translations = null) : IMessageCatalog
+public sealed partial class MessageCatalog : IMessageCatalog
 {
-    private static readonly CatalogDocument English = LoadEnglish();
+    private static readonly JsonSerializerOptions CatalogJson = new(JsonSerializerDefaults.Web)
+    {
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
+
+    private static readonly CatalogDocument? EmbeddedEnglish = LoadEnglish(
+        () => typeof(MessageCatalog).Assembly.GetManifestResourceStream("FilterLight.Messages.en.json"));
+
+    private readonly CatalogDocument? english;
+    private readonly IReadOnlyDictionary<string, string>? translations;
+
+    public MessageCatalog(IReadOnlyDictionary<string, string>? translations = null)
+        : this(EmbeddedEnglish, translations)
+    {
+    }
+
+    private MessageCatalog(CatalogDocument? english, IReadOnlyDictionary<string, string>? translations)
+    {
+        this.english = english;
+        this.translations = translations;
+    }
+
+    internal static MessageCatalog FromResource(Func<Stream?> openResource) => new(LoadEnglish(openResource), null);
 
     public RenderedMessage Render(string code, Severity severity, IReadOnlyDictionary<string, JsonElement> parameters)
     {
@@ -16,9 +40,19 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
         ArgumentNullException.ThrowIfNull(parameters);
 
         var safeCode = ProblemCode().IsMatch(code) ? code : "unknown.error";
-        if (!English.Messages.TryGetValue(code, out var entry))
+        if (english is null)
         {
-            return new(safeCode, severity, English.Fallbacks.UnknownCode.Replace("{code}", safeCode, StringComparison.Ordinal));
+            return RenderEmergency(safeCode, severity);
+        }
+
+        if (!english.Messages.TryGetValue(code, out var entry))
+        {
+            return new(safeCode, severity, english.Fallbacks.UnknownCode.Replace("{code}", safeCode, StringComparison.Ordinal));
+        }
+
+        if (entry is null || string.IsNullOrWhiteSpace(entry.Template))
+        {
+            return RenderEmergency(safeCode, severity);
         }
 
         var values = ResolveParameters(entry.Parameters, parameters);
@@ -35,9 +69,26 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
             {
                 return new(safeCode, severity, text);
             }
+
+            return RenderEmergency(safeCode, severity);
         }
 
-        return new(safeCode, severity, English.Fallbacks.InvalidParameters.Replace("{code}", safeCode, StringComparison.Ordinal));
+        return new(safeCode, severity, english.Fallbacks.InvalidParameters.Replace("{code}", safeCode, StringComparison.Ordinal));
+    }
+
+    private static RenderedMessage RenderEmergency(string safeCode, Severity severity)
+    {
+        var text = safeCode switch
+        {
+            "core.abi_mismatch" => "FilterLight could not start because its core library is incompatible. Reinstall FilterLight.",
+            "core.startup_failed" => "FilterLight could not start its core library. Restart FilterLight. If the problem persists, reinstall the application.",
+            "core.faulted" or "core.invariant_failed" or "core.unresponsive" =>
+                "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.",
+            "ui.setup_unavailable" => "FilterLight setup is unavailable. Retry setup or copy the diagnostic report.",
+            _ => $"FilterLight could not display details for this error ({safeCode}). Copy the diagnostic report.",
+        };
+
+        return new(safeCode, severity, text);
     }
 
     private static Dictionary<string, string>? ResolveParameters(
@@ -52,7 +103,7 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, value) in provided)
         {
-            if (!specifications.TryGetValue(name, out var specification))
+            if (!specifications.TryGetValue(name, out var specification) || specification is null)
             {
                 return null;
             }
@@ -60,7 +111,7 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
             if (specification.Values is { } choices)
             {
                 if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } choice ||
-                    !choices.TryGetValue(choice, out var label))
+                    !choices.TryGetValue(choice, out var label) || string.IsNullOrWhiteSpace(label))
                 {
                     return null;
                 }
@@ -102,14 +153,28 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
         return valid && used.Count == values.Count ? text : null;
     }
 
-    private static CatalogDocument LoadEnglish()
+    private static CatalogDocument? LoadEnglish(Func<Stream?> openResource)
     {
-        using var resource = typeof(MessageCatalog).Assembly.GetManifestResourceStream("FilterLight.Messages.en.json")
-            ?? throw new InvalidOperationException("The embedded FilterLight message catalog is missing.");
-        var catalog = JsonSerializer.Deserialize<CatalogDocument>(resource, JsonSerializerOptions.Web);
-        return catalog is { SchemaVersion: 1, Language: "en" }
-            ? catalog
-            : throw new InvalidOperationException("The embedded FilterLight message catalog is incompatible.");
+        try
+        {
+            using var resource = openResource();
+            if (resource is null)
+            {
+                return null;
+            }
+
+            var catalog = JsonSerializer.Deserialize<CatalogDocument>(resource, CatalogJson);
+            return catalog is { SchemaVersion: 1, Language: "en", Messages.Count: > 0 } &&
+                catalog.Fallbacks.UnknownCode.Contains("{code}", StringComparison.Ordinal) &&
+                catalog.Fallbacks.InvalidParameters.Contains("{code}", StringComparison.Ordinal)
+                ? catalog
+                : null;
+        }
+        catch (Exception error) when (error is JsonException or IOException or BadImageFormatException)
+        {
+            // Return the independent text path so the host can report the original failure.
+            return null;
+        }
     }
 
     [GeneratedRegex(@"\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
@@ -124,5 +189,5 @@ public sealed partial class MessageCatalog(IReadOnlyDictionary<string, string>? 
 
     private sealed record Entry(string Template, IReadOnlyDictionary<string, Parameter> Parameters);
 
-    private sealed record Parameter(IReadOnlyDictionary<string, string>? Values, long? Minimum, long? Maximum);
+    private sealed record Parameter(IReadOnlyDictionary<string, string>? Values = null, long? Minimum = null, long? Maximum = null);
 }

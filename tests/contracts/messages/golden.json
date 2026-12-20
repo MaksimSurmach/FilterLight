@@ -32,6 +32,16 @@
       "text": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check."
     }
   },
+  "plugin.execution_failed": {
+    "code": "plugin.execution_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "plugin.execution_failed",
+      "severity": "Error",
+      "text": "FilterLight could not complete an action through this integration. Check the target connection and the integration settings."
+    }
+  },
   "config.recovered": {
     "code": "config.recovered",
     "severity": "Warning",
@@ -73,6 +83,16 @@
       "code": "core.faulted",
       "severity": "Critical",
       "text": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight and copy the diagnostic report if the error recurs."
+    }
+  },
+  "core.invariant_failed": {
+    "code": "core.invariant_failed",
+    "severity": "Critical",
+    "parameters": {},
+    "expected": {
+      "code": "core.invariant_failed",
+      "severity": "Critical",
+      "text": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs."
     }
   },
   "core.unresponsive": {
