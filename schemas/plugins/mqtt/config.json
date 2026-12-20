@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["broker"],
+  "properties": {
+    "broker": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\]|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+)(?![\\s\\S])"
+    },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "tls": { "type": "boolean", "default": false },
+    "caPath": { "type": "string", "minLength": 1 },
+    "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "username": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "keepaliveSec": { "type": "integer", "minimum": 10, "maximum": 300, "default": 30 }
+  },
+  "if": { "required": ["caPath"] },
+  "then": { "required": ["tls"], "properties": { "tls": { "const": true } } }
+}

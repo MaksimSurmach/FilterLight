@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+fastrand = { version = "2.5.0", default-features = false }
 fl-contracts = { version = "0.1.0", path = "../fl-contracts" }
 humantime = "=2.4.0"
 serde_json = "1.0"

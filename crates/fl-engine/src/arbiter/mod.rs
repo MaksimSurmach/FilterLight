@@ -15,6 +15,8 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TargetStatus {
     Available,
+    /// One recovery action can start immediately. It never waits in a queue.
+    Trial,
     Unavailable,
     Replaced,
 }
@@ -47,6 +49,8 @@ impl Default for ResourceLimits {
 /// rechecked by the caller when a queued action reaches the front.
 pub trait SchedulingContext: IdSource {
     fn target_status(&self, target: &TargetHandle) -> TargetStatus;
+
+    fn action_started(&mut self, _intent: &Intent, _execution: ExecutionId) {}
 
     fn capability_available(&self, _intent: &Intent) -> bool {
         true
@@ -226,6 +230,13 @@ impl ArbiterState {
             .is_some_and(|state| state.quarantine.is_some())
         {
             Some(TerminalState::Skipped(SkipReason::ResourceQuarantined))
+        } else if context.target_status(&work.intent.target) == TargetStatus::Trial
+            && self
+                .resources
+                .get(&key)
+                .is_some_and(|resource| !resource.trial_can_start())
+        {
+            Some(TerminalState::Skipped(SkipReason::TargetUnavailable))
         } else {
             waiting_outcome(&work, now, context)
         };
@@ -298,6 +309,25 @@ impl ArbiterState {
             state.drive(key, now, context, &mut effects);
             state.retained()
         });
+        effects
+    }
+
+    /// Sleep does not renew the time budget of work already queued.
+    pub fn discard_expired_after_sleep(&mut self, now: MonoTime) -> Vec<ExecutionEffect> {
+        let mut effects = Vec::new();
+        for resource in self.resources.values_mut() {
+            resource.waiting.retain(|work| {
+                let reason = if now >= work.intent.start_deadline {
+                    ExpiryReason::StartDeadline
+                } else if now > work.received_at.after(work.accept_max_age) {
+                    ExpiryReason::AdmissionAge
+                } else {
+                    return true;
+                };
+                terminal(&mut effects, work, TerminalState::Expired(reason));
+                false
+            });
+        }
         effects
     }
 
@@ -412,7 +442,7 @@ fn waiting_outcome(
             return Some(TerminalState::Skipped(SkipReason::TargetUnavailable));
         }
         TargetStatus::Replaced => return Some(TerminalState::Skipped(SkipReason::TargetReplaced)),
-        TargetStatus::Available => {}
+        TargetStatus::Available | TargetStatus::Trial => {}
     }
     if now >= work.intent.start_deadline {
         return Some(TerminalState::Expired(ExpiryReason::StartDeadline));
@@ -714,6 +744,10 @@ impl Resource {
                 return;
             }
             let work = self.waiting.remove(index);
+            if let Some(outcome) = waiting_outcome(&work, now, context) {
+                terminal(effects, &work, outcome);
+                continue;
+            }
             let Some(id) = context.next_id() else {
                 if self.chain.take().is_some() {
                     report_restore(key, false, effects);
@@ -728,6 +762,7 @@ impl Resource {
                 }
                 return;
             };
+            context.action_started(&work.intent, ExecutionId(id));
             self.start(work, ExecutionId(id), now, effects);
         }
     }
@@ -750,6 +785,10 @@ impl Resource {
             .chain(effect)
             .min_by(|(_, a), (_, b)| a.priority_order(b))
             .map(|(index, _)| index)
+    }
+
+    fn trial_can_start(&self) -> bool {
+        matches!(self.state, ResourceState::Idle) && self.chain.is_none() && self.waiting.is_empty()
     }
 
     fn can_start(&self, next: &ScheduledIntent, limits: ResourceLimits) -> bool {

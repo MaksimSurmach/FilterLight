@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["topic", "payload"],
+  "properties": {
+    "topic": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^+#\\u0000-\\u001f\\u007f]+(?![\\s\\S])"
+    },
+    "payload": {
+      "description": "A string is sent as UTF-8 bytes. Other JSON values are sent as compact JSON."
+    },
+    "qos": { "type": "integer", "enum": [0, 1], "default": 0 },
+    "retain": { "type": "boolean", "default": false }
+  }
+}

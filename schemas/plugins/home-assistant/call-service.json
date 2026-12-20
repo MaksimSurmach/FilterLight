@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Call a Home Assistant service",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "service"],
+  "properties": {
+    "domain": { "$ref": "#/definitions/identifier" },
+    "service": { "$ref": "#/definitions/identifier" },
+    "entityId": { "type": "string", "pattern": "^[a-z0-9_]{1,128}\\.[a-z0-9_]{1,128}(?![\\s\\S])" },
+    "data": { "type": "object" }
+  },
+  "not": {
+    "required": ["entityId", "data"],
+    "properties": { "data": { "required": ["entity_id"] } }
+  },
+  "definitions": {
+    "identifier": { "type": "string", "pattern": "^[a-z0-9_]{1,128}(?![\\s\\S])" }
+  }
+}
