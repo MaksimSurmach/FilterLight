@@ -152,6 +152,7 @@ version = "0.1.0"
 dependencies = [
  "fl-domain",
  "fl-testkit",
+ "thiserror",
 ]
 
 [[package]]

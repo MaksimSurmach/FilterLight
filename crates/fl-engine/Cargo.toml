@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+thiserror = "2.0.21"
 fl-domain = { version = "0.1.0", path = "../fl-domain" }
 
 [dev-dependencies]
@@ -14,3 +15,7 @@ fl-testkit = { version = "0.1.0", path = "../fl-testkit" }
 [[test]]
 name = "loop_replay"
 path = "../../tests/scenarios/loop/replay.rs"
+
+[[test]]
+name = "problem_scenarios"
+path = "../../tests/scenarios/problems/mod.rs"
