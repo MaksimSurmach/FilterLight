@@ -30,7 +30,12 @@ impl<C: Send + 'static> Bootstrap<C> {
     }
     fn activate(&mut self, pipelines: PipelineSet) -> Result<()> {
         let state = self.state.as_ref().ok_or(Fault::Startup)?;
-        self.document = state.snapshot().runtime_settings();
+        let snapshot = state.snapshot();
+        // Keep dependency information for health only when all authored rules validated.
+        self.document = snapshot
+            .document()
+            .cloned()
+            .unwrap_or_else(|| snapshot.runtime_settings());
         if !state.external_execution_allowed() {
             self.document["app"]["executionMode"] = json!("logOnly");
         }
@@ -38,8 +43,12 @@ impl<C: Send + 'static> Bootstrap<C> {
             self.problems.insert("config.invalid");
         }
         self.generation.0 += 1;
-        self.app
-            .configure(&self.document, pipelines, self.generation);
+        if self.generation.0 == 1 || self.deferred.is_some() {
+            self.deferred = Some(pipelines);
+        } else {
+            self.app
+                .configure(&self.document, pipelines, self.generation);
+        }
         Ok(())
     }
     pub(super) fn load(&mut self, p: &Value) -> Result<Value> {
@@ -84,7 +93,11 @@ impl<C: Send + 'static> Bootstrap<C> {
                 ConfigPatch::from_json(p["patch"].clone()).map_err(|_| Fault::Invalid)?,
                 &registry,
             )
-            .map_err(|_| Fault::Invalid)?;
+            .map_err(|fault| match fault {
+                ConfigFault::Conflict { current } => Fault::Conflict(current.0),
+                ConfigFault::ReconciliationRequired => Fault::Busy,
+                _ => Fault::Invalid,
+            })?;
         let StorageCommand::Write { ref key, .. } = command else {
             return Err(Fault::Startup);
         };
@@ -193,8 +206,13 @@ impl<C: Send + 'static> Bootstrap<C> {
         match decision {
             CommitDecision::Activated { pipelines, .. } => {
                 self.activate(pipelines)?;
-                self.problems
-                    .remove(ConfigProblem::CommitUnknown.diagnostic().0.0);
+                for issue in [
+                    ConfigProblem::CommitUnknown,
+                    ConfigProblem::WriteFailed,
+                    ConfigProblem::DiskFull,
+                ] {
+                    self.problems.remove(issue.diagnostic().0.0);
+                }
             }
             CommitDecision::ReadBack(command) => self.send_storage(command)?,
             _ => {}

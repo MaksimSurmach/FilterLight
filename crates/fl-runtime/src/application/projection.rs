@@ -31,14 +31,6 @@ pub(super) fn game(value: Game) -> &'static str {
     }
 }
 
-pub(super) fn unknown_context() -> GameContext {
-    GameContext {
-        zone: Fact::Unknown,
-        is_town: Fact::Unknown,
-        is_hideout: Fact::Unknown,
-    }
-}
-
 pub(super) fn session(value: &SessionId) -> Value {
     json!({"pid":value.pid.get(), "processStartTime":stamp(value.process_start_time)})
 }

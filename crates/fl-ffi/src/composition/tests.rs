@@ -202,6 +202,15 @@ fn storage_failure_preserves_previous_pipeline() {
     let mut host = Host::new();
     host.init();
     host.load(config());
+    host.call("targets.start", json!({}));
+    let stale = host.rpc(
+        "config.patch",
+        json!({"revision":2,"patch":[{"op":"add","path":"/app","value":{"uiPort":54321}}]}),
+    );
+    assert_eq!(
+        stale["error"]["data"],
+        json!({"code":"config.revision_conflict","currentRevision":1})
+    );
     let saved = host.call(
         "config.patch",
         json!({"revision":1,"patch":[{"op":"add","path":"/app","value":{"uiPort":54321}}]}),
@@ -211,6 +220,14 @@ fn storage_failure_preserves_previous_pipeline() {
         json!({"operationId":saved["operationId"],"outcome":"DiskFull"}),
     );
     assert_eq!(host.call("config.get", json!({})), config());
+    let snapshot = host.call("status.snapshot", json!({}));
+    assert!(
+        snapshot["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["code"] == "storage.disk_full")
+    );
     assert!(
         host.notifications
             .iter()
@@ -232,7 +249,22 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
     assert_eq!(env["decision"], "cloudfiles");
     let exe = r"C:\Fixture\Controlled.exe";
     host.call("sources.status",json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}));
-    host.call("process.snapshot",json!({"startedAt":"2026-01-01T01:01:00Z","processes":[{"pid":37,"processStartTime":"2026-01-01T01:00:00.1234567Z","exePath":exe}],"uninspected":[]}));
+    host.call("targets.start", json!({}));
+    let verified=host.call("process.snapshot",json!({"startedAt":"2026-01-01T01:01:00Z","processes":[{"pid":37,"processStartTime":"2026-01-01T01:00:00.1234567Z","exePath":exe}],"uninspected":[]}));
+    let session = &verified["sessions"][0]["sessionId"];
+    assert_eq!(session["pid"], 37);
+    for fact in [
+        json!({"kind":"contextReset","game":"poe1","sessionId":session,"reason":"Rotation","sourceGeneration":2}),
+        json!({"kind":"logLines","game":"poe1","sessionId":session,"sourceGeneration":2,"lines":["2026/12/20 12:00:00 42 abcdef12 [INFO Client 37] : You have entered The Coast."]}),
+        json!({"kind":"logLines","game":"poe1","sessionId":session,"sourceGeneration":1,"lines":["2026/12/20 12:00:01 42 abcdef12 [INFO Client 37] : You have entered Stale."]}),
+    ] {
+        let input = serde_json::to_vec(&fact).unwrap();
+        // SAFETY: the live core copies this slice before the call returns.
+        assert_eq!(
+            unsafe { fl_core_try_push(host.core, input.as_ptr(), input.len()) },
+            Status::Ok
+        );
+    }
     host.until("status.snapshot", |v| {
         v["targets"][0]["health"]["state"] == "Healthy"
     });
@@ -277,7 +309,9 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
         .unwrap();
     let mut body = vec![0; length];
     stream.read_exact(&mut body).unwrap();
-    assert!(String::from_utf8(body).unwrap().contains("currency"));
+    let payload: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(payload["name"], "currency");
+    assert_eq!(payload["context"]["zone"], "The Coast");
     stream
         .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
         .unwrap();

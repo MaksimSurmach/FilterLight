@@ -1,6 +1,7 @@
 //! Single-owner application flow from a verified sound event to a plugin result.
 
 mod bindings;
+mod context;
 mod projection;
 mod traces;
 
@@ -28,9 +29,7 @@ use fl_engine::{
     state::MAX_RUNS,
     targets::{LifecycleResult, PLUGIN_PANICKED, TargetPhase, TargetState},
 };
-use projection::{
-    SOUND_SOURCE, action_event, context, game, problem, scalar, session, stamp, unknown_context,
-};
+use projection::{SOUND_SOURCE, action_event, game, problem, scalar, session, stamp};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -52,6 +51,7 @@ pub struct Application<C> {
     problems: ProblemRegistry,
     traces: Traces,
     events: VecDeque<SeenEvent>,
+    observed: context::Observations,
     sessions: BTreeMap<Game, BTreeSet<fl_domain::ids::SessionId>>,
     generation: Option<Generation>,
     log_only: bool,
@@ -135,6 +135,7 @@ impl<C: Send + 'static> Application<C> {
             problems: ProblemRegistry::default(),
             traces: Traces::default(),
             events: VecDeque::new(),
+            observed: context::Observations::default(),
             sessions: BTreeMap::new(),
             generation: None,
             log_only: true,
@@ -286,6 +287,7 @@ impl<C: Send + 'static> Application<C> {
             .entry(verified.game)
             .or_default()
             .insert(verified.id);
+        self.observed.verified_open(verified.game);
         self.observations = self.observations.saturating_add(1);
         self.bump();
         if self.events.len() == MAX_RUNS {
@@ -315,7 +317,10 @@ impl<C: Send + 'static> Application<C> {
                 SessionSnapshot::Verified {
                     id: verified.id,
                     game: verified.game,
-                    context: unknown_context(),
+                    context: self
+                        .observed
+                        .current(verified.game, verified.id)
+                        .game_context,
                 },
                 self.clock.now(),
                 &mut self.scheduling,
@@ -327,6 +332,7 @@ impl<C: Send + 'static> Application<C> {
     pub fn ended(&mut self, verified: VerifiedSession) {
         if let Some(sessions) = self.sessions.get_mut(&verified.game) {
             sessions.remove(&verified.id);
+            self.clear_observation(verified.game, verified.id);
         }
         if let Some(pipeline) = &mut self.pipeline {
             let outputs = pipeline.cancel_session(verified.id);
@@ -585,7 +591,7 @@ impl<C: Send + 'static> Application<C> {
                 }
                 Vec::new()
             }
-            RuntimeEvent::Probe { .. } => Vec::new(),
+            RuntimeEvent::Probe { .. } | RuntimeEvent::ProbeInterrupted { .. } => Vec::new(),
         }
     }
 
@@ -687,17 +693,10 @@ impl<C: Send + 'static> Application<C> {
                     .into_iter()
                     .flatten()
                     .map(
-                        |id| json!({"sessionId":session(id),"context":context(&unknown_context())}),
+                        |id| json!({"sessionId":session(id),"context":self.observed.view(value,*id)}),
                     )
                     .collect();
-                let observed = if sessions.is_empty() {
-                    json!("Unknown")
-                } else {
-                    json!(true)
-                };
-                json!({"game":game(value),"sessions":sessions,"filter":{
-                    "selection":"Unknown","loaded":"Unknown","observedOurSound":observed
-                }})
+                json!({"game":game(value),"sessions":sessions,"filter":self.observed.evidence(value)})
             })
             .collect();
         let events: Vec<_> = self

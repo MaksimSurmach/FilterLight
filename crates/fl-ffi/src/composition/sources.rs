@@ -26,13 +26,13 @@ pub(super) struct Candidate {
 struct Active {
     generation: u64,
     detector: String,
-    paths: Vec<String>,
     classifier: ProbeClassifier<Candidate>,
 }
 pub(super) struct Sources {
     decisions: BTreeMap<Game, &'static str>,
     active: BTreeMap<Game, Active>,
     diagnostics: BTreeMap<Game, BTreeSet<&'static str>>,
+    configured: BTreeMap<Game, Vec<String>>,
     sessions: Sessions<Candidate>,
     next: u64,
 }
@@ -43,12 +43,13 @@ impl Default for Sources {
             decisions: BTreeMap::new(),
             active: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
+            configured: BTreeMap::new(),
             sessions: Sessions::new(ConfirmedExecutables::default()),
             next: 0,
         }
     }
 }
-fn game(p: &Value) -> Result<Game> {
+pub(super) fn game(p: &Value) -> Result<Game> {
     match text(p, "game")? {
         "poe1" => Ok(Game::Poe1),
         "poe2" => Ok(Game::Poe2),
@@ -61,7 +62,7 @@ fn pid(v: &Value) -> Result<NonZeroU32> {
         .and_then(NonZeroU32::new)
         .ok_or(Fault::Invalid)
 }
-fn instant(v: &Value) -> Result<SystemTime> {
+pub(super) fn instant(v: &Value) -> Result<SystemTime> {
     humantime::parse_rfc3339(v.as_str().ok_or(Fault::Invalid)?).map_err(|_| Fault::Invalid)
 }
 fn process(p: &Value) -> Result<ProcessFacts> {
@@ -99,6 +100,21 @@ impl Sources {
 
     pub fn diagnostics(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.diagnostics.values().flatten().copied()
+    }
+    pub fn issues(&self) -> impl Iterator<Item = (Game, &'static str)> + '_ {
+        self.diagnostics
+            .iter()
+            .flat_map(|(g, codes)| codes.iter().map(move |code| (*g, *code)))
+    }
+
+    pub fn views(&self) -> Vec<Value> {
+        self.decisions.iter().map(|(game,mode)|{
+            let name=match game{Game::Poe1=>"poe1",Game::Poe2=>"poe2"};
+            let active=self.active.get(game);
+            let detector=active.map_or("none",|a|a.detector.as_str());
+            let state=if active.is_none(){if *mode=="unavailable"{"Unavailable"}else{"Starting"}}else if self.diagnostics.get(game).is_some_and(|codes|!codes.is_empty()){"Degraded"}else{"Healthy"};
+            json!({"game":name,"source":"filter-sound","detector":detector,"health":{"state":state,"evidence":"Inferred","consecutiveFailures":0,"consecutiveSuccesses":0,"problems":[]}})
+        }).collect()
     }
     pub fn fault(&mut self, p: &Value) -> Result<()> {
         let g = game(p)?;
@@ -202,15 +218,19 @@ impl Sources {
     pub fn status(&mut self, p: &Value, document: &Value) -> Result<()> {
         let g = game(p)?;
         let name = text(p, "game")?;
-        if !flag(p, "running")? {
+        let running = flag(p, "running")?;
+        if !running {
             self.active.remove(&g);
-            return Ok(());
+            if p["executables"].as_array().is_none_or(Vec::is_empty) {
+                return Ok(());
+            }
         }
         let detector = text(p, "detector")?;
-        if !matches!(detector, "cloudfiles" | "oplock")
-            || self.decisions.get(&g).copied() != Some(detector)
-            || document["games"][name]["enabled"] != true
-            || document["sources"][name]["filterSound"]["mode"] == "off"
+        if running
+            && (!matches!(detector, "cloudfiles" | "oplock")
+                || self.decisions.get(&g).copied() != Some(detector)
+                || document["games"][name]["enabled"] != true
+                || document["sources"][name]["filterSound"]["mode"] == "off")
         {
             return Err(Fault::Invalid);
         }
@@ -228,6 +248,19 @@ impl Sources {
                 .collect::<Result<Vec<_>>>()
         };
         let paths = strings("executables")?;
+        let mut configured = self.configured.clone();
+        configured.insert(g, paths);
+        let confirmed = ConfirmedExecutables::new(
+            configured
+                .iter()
+                .flat_map(|(key, paths)| paths.iter().map(move |v| (*key, v.as_str()))),
+        )
+        .map_err(|_| Fault::Invalid)?;
+        if !running {
+            self.configured = configured;
+            self.sessions = Sessions::new(confirmed);
+            return Ok(());
+        }
         let files = strings("fileIds")?;
         let allowed: BTreeSet<_> = document["filters"][name]["bindings"]
             .as_array()
@@ -235,31 +268,44 @@ impl Sources {
             .iter()
             .filter_map(|b| b["eventName"].as_str())
             .collect();
-        if paths.is_empty()
+        if configured[&g].is_empty()
             || files.is_empty()
             || files.iter().map(String::as_str).collect::<BTreeSet<_>>() != allowed
         {
             return Err(Fault::Invalid);
         }
-        let confirmed = ConfirmedExecutables::new(
-            self.active
-                .iter()
-                .filter(|(k, _)| **k != g)
-                .flat_map(|(key, a)| a.paths.iter().map(move |v| (*key, v.as_str())))
-                .chain(paths.iter().map(|v| (g, v.as_str()))),
-        )
-        .map_err(|_| Fault::Invalid)?;
+        self.configured = configured;
         self.active.insert(
             g,
             Active {
                 generation: number(p, "sourceGeneration")?,
                 detector: detector.into(),
-                paths,
                 classifier: ProbeClassifier::new(files),
             },
         );
         self.sessions = Sessions::new(confirmed);
         Ok(())
+    }
+
+    pub fn confirmed(&self, p: &Value) -> Result<VerifiedSession> {
+        let id = &p["sessionId"];
+        let session = self
+            .sessions
+            .session(pid(&id["pid"])?)
+            .ok_or(Fault::Unavailable)?;
+        if session.game != game(p)?
+            || session.id.process_start_time != instant(&id["processStartTime"])?
+        {
+            return Err(Fault::Invalid);
+        }
+        Ok(session)
+    }
+    pub fn snapshot_sessions(&self, p: &Value) -> Vec<Value> {
+        p["processes"].as_array().into_iter().flatten().filter_map(|item|{
+            let s=self.sessions.session(pid(&item["pid"]).ok()?)?;
+            let game=match s.game{Game::Poe1=>"poe1",Game::Poe2=>"poe2"};
+            Some(json!({"game":game,"sessionId":{"pid":s.id.pid.get(),"processStartTime":humantime::format_rfc3339(s.id.process_start_time).to_string()}}))
+        }).collect()
     }
 
     pub fn processes(

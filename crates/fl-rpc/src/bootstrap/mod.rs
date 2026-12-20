@@ -7,6 +7,7 @@ pub type Result<T> = std::result::Result<T, Fault>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     Invalid,
+    Conflict(u64),
     Busy,
     Unknown,
     Startup,
@@ -16,6 +17,9 @@ pub enum Fault {
 impl Fault {
     pub fn response(self) -> Value {
         let (code, message, key) = match self {
+            Self::Conflict(current) => {
+                return json!({"code":-32003,"message":"Configuration revision conflict","data":{"code":"config.revision_conflict","currentRevision":current}});
+            }
             Self::Invalid => (-32602, "Invalid params", "rpc.invalid_params"),
             Self::Busy => (-32001, "Busy", "rpc.busy"),
             Self::Unknown => (-32601, "Method not found", "rpc.method_not_found"),

@@ -7,6 +7,17 @@ executor. Reserve reply capacity before accepting host calls. Worker credential
 replies bypass the actor and are never inserted into configuration or projections.
 Call core.stop until the runtime drains before final ABI shutdown.
 
+The host loads configuration, reports environment probes and registers sources
+before calling `targets.start`. Until then the validated pipeline set is held
+without scheduling plugin setup. A detector can be unavailable while a verified
+process still supplies context. Session identity includes the process creation
+instant. Log generation advances on rotation or truncation. Only parsed facts
+are projected to actions. INI evidence is evaluated separately per game.
+
+The production registry includes webhook, Home Assistant and MQTT. Integration
+tests use loopback or controlled fakes. A confirmed game sound, a saved INI
+selection and successful action delivery are separate observations.
+
 ## Time adapter
 
 [humantime 2.4.0](https://crates.io/crates/humantime) parses UTC with fractional

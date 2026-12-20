@@ -283,6 +283,8 @@ dependencies = [
  "fl-contracts",
  "fl-domain",
  "fl-engine",
+ "fl-plugin-home-assistant",
+ "fl-plugin-mqtt",
  "fl-plugin-webhook",
  "fl-rpc",
  "fl-runtime",
