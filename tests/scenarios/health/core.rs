@@ -520,9 +520,45 @@ fn health_resume_expires_stale_work_and_ignores_stale_probe_facts() {
     );
     assert_eq!(arbiter.waiting_count(&resource), 0);
     finish(&mut manager, &initial[0], Outcome::Success, &time);
-    assert_eq!(health_state(&manager, &target), HealthState::Unavailable);
+    assert_eq!(health_state(&manager, &target), HealthState::Starting);
     assert_eq!(manager.next_deadline(), Some(at(3665)));
     assert!(manager.advance(&time, &mut Centered).is_empty());
+}
+
+#[test]
+fn wake_preserves_delivery_while_rechecking_healthy_targets() {
+    let mut manager = HealthManager::default();
+    let time = clock();
+    let target = target(1);
+    register(
+        &mut manager,
+        &target,
+        Route::Independent,
+        Monitoring::Periodic(seconds(60)),
+        &time,
+    );
+    observe(&mut manager, &target, Outcome::Success, &time);
+    assert_eq!(health_state(&manager, &target), HealthState::Healthy);
+    manager.suspend();
+    manager.resume(&time, &mut Centered);
+    assert_eq!(health_state(&manager, &target), HealthState::Unknown);
+    assert_eq!(
+        manager
+            .scheduling(&mut Context(SequentialIds::new(1)), time.now())
+            .target_status(&target),
+        TargetStatus::Available
+    );
+    let mut problems = ProblemRegistry::default();
+    manager
+        .reconcile_problems(
+            &mut problems,
+            &DependencyIndex::default(),
+            &time,
+            &mut SequentialIds::new(1),
+        )
+        .unwrap();
+    assert_eq!(problems.active().len(), 0);
+    assert_eq!(manager.next_deadline(), Some(at(5)));
 }
 
 #[test]
