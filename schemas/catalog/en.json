@@ -131,6 +131,26 @@
       "template": "Windows has not finished stopping a sound file watcher. Detection is paused for that file. Wait for shutdown to finish before restarting FilterLight.",
       "parameters": {}
     },
+    "mqtt.invalid_config": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not use this MQTT target or publication. Check the broker, TLS settings, topic, and publication parameters.",
+      "parameters": {}
+    },
+    "mqtt.auth_failed": {
+      "defaultSeverity": "Error",
+      "template": "The MQTT broker rejected authentication or its credential is unavailable. Check the user name and re-enter the password in the target settings.",
+      "parameters": {}
+    },
+    "mqtt.disconnected": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not communicate with this MQTT broker. Actions for this target are unavailable. Check the broker address, network connection, and TLS settings.",
+      "parameters": {}
+    },
+    "mqtt.publish_timeout": {
+      "defaultSeverity": "Error",
+      "template": "The MQTT broker repeatedly took too long to respond. Some publications may have reached the broker. Check the broker connection and run a health check.",
+      "parameters": {}
+    },
     "target.cancel_timeout": {
       "defaultSeverity": "Error",
       "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",
