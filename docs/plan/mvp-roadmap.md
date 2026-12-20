@@ -2,6 +2,8 @@
 
 Status: **approved to start 2026-12-20** (owner). Decomposition by Astra (Codex gpt-6.3-astra), reviewed by Claude Code. Mirrored in Linear project **FilterLight MVP** (team MAX); the Linear issue for each task carries the same text. Agent-facing, therefore English (P10).
 
+OWNER-2 approved 2026-12-20: MVP cut (§1), crate boundaries (§2), schema-first contracts, deferred features (§1.2) and default coalesce grouping `(pipeline, game)` per session with opt-in `groupBy: "name"`.
+
 Owner adjustments applied by Claude: P4 release gate removed (owner: audibility/sound-after-crash is not our concern; we only react to the game opening our file).
 
 Linear: [FilterLight MVP](https://linear.app/maxsurm/project/filterlight-mvp-dca25d24320d). Agent labels `fl:astra`, `fl:sol`, `fl:haiku`, `fl:owner`. Blockers are Linear "blocked by" relations matching §7. Linear milestone names differ from the long names in the task bodies: M1 "Detection → core → webhook", M2 "Plugins + reliability", M3 "UI + host", M4 "Discovery spike".
