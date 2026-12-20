@@ -94,6 +94,25 @@ with the last +2 increase in each Cloud Files run. The first run overlapped a
 .NET verification build. The serial recheck passed using the same fixed
 baseline and allowance. The difference between the two runs remains unresolved.
 
+## Reader isolation recheck
+
+On 2026-12-20, commit `5e05958` moved the Windows provider's blocking pipe
+read to a dedicated thread, removed unread error pipes and checked child exit
+after draining the reader. The following four consecutive local runs used
+the same warm-up, sample points and raw handle allowance as above.
+
+| Detector | Single request latency | Warm-up handles | Measured handles | C03 |
+| --- | ---: | --- | --- | --- |
+| Oplock 1 | 941 ms | 360, 363, 363, 366, 368, 368, 368, 368 | 368, 369, 368, 369, 368, 368 | Pass (+0) |
+| Cloud Files 1 | 785 ms | 366, 368, 369, 371, 371, 371, 371, 371 | 371, 373, 373, 373, 373, 373 | Pass (+2) |
+| Oplock 2 | 883 ms | 360, 363, 363, 363, 364, 366, 366, 366 | 366, 366, 366, 366, 366, 366 | Pass (+0) |
+| Cloud Files 2 | 770 ms | 364, 364, 365, 367, 369, 369, 372, 375 | 375, 377, 377, 377, 377, 377 | Pass (+2) |
+
+All four verified six opens, four loopback deliveries, two successful and two
+failed runs, unchanged input and intact audio. These results cover 56 clean
+shutdowns. They do not prove the cause of the earlier variation or replace
+the longer release soak.
+
 ## Evidence limits
 
 The controlled scenario covers one installed-game fixture alias, its local
