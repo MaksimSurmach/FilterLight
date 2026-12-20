@@ -1,0 +1,17 @@
+# Synthetic PoE2 filter for preservation tests.
+Import "local-colors.filter" Optional
+
+Show
+    WaystoneTier >= 1
+    Continue
+    CustomAlertSoundOptional "sounds/waystone.mp3" # optional source
+
+Minimal
+    Rarity Normal
+    SetFontSize 32
+
+Show
+    BaseType == "Divine Orb"
+    SetBorderColor 240 210 120
+# Keep unselected fallback visibility.
+Show

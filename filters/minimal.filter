@@ -1,0 +1,13 @@
+# FilterLight starter filter for a local copy. Every item remains visible.
+
+Show
+    BaseType == "Divine Orb" "Mirror of Kalandra"
+    SetTextColor 250 231 167
+    SetBorderColor 250 231 167
+
+Show
+    Rarity Unique
+    SetTextColor 236 161 107
+    SetBorderColor 236 161 107
+
+Show
