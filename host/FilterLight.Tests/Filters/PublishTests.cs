@@ -84,6 +84,41 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task ConcurrentCleanupCannotCrossPublicationEvenAcrossInstances()
+    {
+        var oldest = await Publish();
+        await Publish();
+        await Publish();
+        var paused = new PausedImporter();
+        var writer = new FilterPublisher(GameId.Poe1, root, Original, Destination, paused);
+        var publishing = writer.PublishAsync(Plan(), Token);
+        await paused.Started.Task.WaitAsync(Token);
+        try
+        {
+            Assert.Equal(new CleanupReport(0, true), await Publisher.CleanupAsync(() => true, Token));
+            Assert.True(File.Exists(oldest.Sounds[0].OwnedWavPath));
+            Assert.False((await writer.CheckAsync(GameId.Poe1, Token)).FilterCurrent);
+        }
+        finally { paused.Resume.TrySetResult(); }
+        Assert.Null((await publishing).Error);
+        Assert.Equal(2, (await Publisher.CleanupAsync(() => true, Token)).Removed);
+        Assert.True((await Publisher.CheckAsync(GameId.Poe1, Token)).FilterCurrent);
+    }
+
+    private sealed class PausedImporter : IAudioImporter
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ImportedSound> ImportAsync(ApprovedAudioInput input, CancellationToken ct)
+        {
+            Started.TrySetResult();
+            await Resume.Task.WaitAsync(ct);
+            return await new AudioImporter().ImportAsync(input, ct);
+        }
+    }
+
+    [Fact]
     public async Task CleanupRefusesMixedOrUnverifiedFolders()
     {
         var mixed = await Publish();

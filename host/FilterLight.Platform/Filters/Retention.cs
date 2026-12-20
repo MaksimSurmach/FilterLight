@@ -14,7 +14,7 @@ public readonly record struct CleanupReport(int Removed, bool Deferred);
 
 public sealed partial class FilterPublisher
 {
-    // Serialize with Publish and Check. Unknown or partially inspected sessions must return false.
+    // Unknown or partially inspected sessions must return false.
     public Task<CleanupReport> CleanupAsync(Func<bool> confirmedIdle, CancellationToken ct) =>
         Task.Run(() => Cleanup(confirmedIdle, ct), ct);
 
@@ -25,6 +25,7 @@ public sealed partial class FilterPublisher
         try
         {
             if (!confirmedIdle()) return new(0, true);
+            using var lease = Acquire();
             var active = ReadCandidate(Journal(DigestFile(destination)));
             if (active.Previous == null) return new(0, false);
             var pattern = Path.GetFileName(Journal(new string('?', 64)));

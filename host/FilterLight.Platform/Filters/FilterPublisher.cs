@@ -119,12 +119,23 @@ public sealed partial class FilterPublisher : IFilterPublisher
     private static bool Recoverable(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException;
 
+    // A nonblocking per-game file lease also serializes distinct publisher instances
+    // and is released by Windows on process exit. Never truncate or delete the lock.
+    private FileStream Acquire()
+    {
+        var path = Path.Combine(owned, GameName + ".publish.lock");
+        LocalFiles.Validate(path);
+        Directory.CreateDirectory(owned);
+        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
     public async Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct)
     {
         var warnings = new List<string>();
         try
         {
             ct.ThrowIfCancellationRequested();
+            using var lease = Acquire();
             LocalFiles.Validate(destination);
             if (plan.Game != game || plan.Generation == Guid.Empty ||
                 !destination.EndsWith(".filter", StringComparison.OrdinalIgnoreCase) ||
@@ -183,9 +194,16 @@ public sealed partial class FilterPublisher : IFilterPublisher
     private IntegrityReport Check(GameId requested, CancellationToken ct)
     {
         if (game != requested) throw new ArgumentOutOfRangeException(nameof(requested));
-        Manifest manifest;
-        try { manifest = Current(); }
+        try
+        {
+            using var lease = Acquire();
+            return CheckCurrent(Current(), ct);
+        }
         catch (Exception ex) when (Recoverable(ex)) { return new(false, []); }
+    }
+
+    private IntegrityReport CheckCurrent(Manifest manifest, CancellationToken ct)
+    {
         bool current;
         try { current = (original == null ? null : DigestFile(original)) == manifest.SourceHash; }
         catch (Exception ex) when (Recoverable(ex)) { current = false; }
