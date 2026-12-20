@@ -19,7 +19,11 @@ use std::time::Duration;
 use tokio::{net::TcpStream, sync::mpsc, time::timeout};
 use tokio_tungstenite::{
     WebSocketStream, client_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{
+        Message,
+        client::IntoClientRequest,
+        protocol::{CloseFrame, frame::coding::CloseCode},
+    },
 };
 
 const RESPONSE: &str = "https://filterlight.local/schemas/rpc/response.schema.json";
@@ -289,8 +293,8 @@ async fn websocket_cannot_call_host_methods_and_requires_authentication() {
         .await
         .unwrap();
     assert!(matches!(
-        unauthorized.next().await,
-        Some(Ok(Message::Close(_)))
+        timeout(Duration::from_secs(5), unauthorized.next()).await.unwrap(),
+        Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 1008
     ));
     assert!(actor.sockets.lock().unwrap().is_empty());
 
@@ -337,7 +341,15 @@ async fn websocket_reconnects_with_a_fresh_identity_but_rejects_an_active_duplic
         Some(Ok(Message::Close(_)))
     ));
 
-    socket.close(None).await.unwrap();
+    let normal_close = CloseFrame {
+        code: CloseCode::Normal,
+        reason: "fixture complete".into(),
+    };
+    socket.close(Some(normal_close.clone())).await.unwrap();
+    let reply = timeout(Duration::from_secs(2), socket.next())
+        .await
+        .unwrap();
+    assert!(matches!(reply, Some(Ok(Message::Close(Some(frame)))) if frame == normal_close));
     timeout(Duration::from_secs(2), async {
         while actor.sockets.lock().unwrap().contains_key(&first) {
             tokio::task::yield_now().await;
@@ -379,10 +391,18 @@ async fn oversize_and_rate_limit_are_enforced() {
             .unwrap();
     }
     let mut responses = 0;
-    while let Some(message) = timeout(Duration::from_secs(5), burst.next()).await.unwrap() {
-        match message.unwrap() {
+    loop {
+        let message = timeout(Duration::from_secs(5), burst.next())
+            .await
+            .expect("rate limit did not close the socket")
+            .expect("socket closed without a close frame")
+            .unwrap();
+        match message {
             Message::Text(_) => responses += 1,
-            Message::Close(_) => break,
+            Message::Close(Some(frame)) => {
+                assert_eq!(u16::from(frame.code), 1013);
+                break;
+            }
             _ => {}
         }
     }

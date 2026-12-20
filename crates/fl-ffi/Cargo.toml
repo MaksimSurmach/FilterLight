@@ -21,7 +21,7 @@ fl-plugin-webhook = { version = "0.1.0", path = "../../plugins/webhook" }
 fl-plugin-mqtt = { version = "0.1.0", path = "../../plugins/mqtt" }
 fl-plugin-home-assistant = { version = "0.1.0", path = "../../plugins/home-assistant" }
 fl-web = { version = "0.1.0", path = "../fl-web" }
-futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }

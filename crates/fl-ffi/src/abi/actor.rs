@@ -71,7 +71,7 @@ impl Actor {
         loop {
             self.rpc.controller.advance(clock.now());
             let processed = driver.batch(clock.as_ref(), |effect| self.effect(effect));
-            self.web.reap()?;
+            self.web.reap();
             if let Some(app) = &mut self.app {
                 if self.inbox.stats()?.stopping {
                     app.stop();

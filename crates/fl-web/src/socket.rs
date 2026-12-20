@@ -1,6 +1,6 @@
 use crate::{
-    ActorFault, ActorSession, NOTIFICATION_CAPACITY, SessionToken, UiActor, UiOrigin, WebState,
-    auth::Sessions,
+    ActorFault, ActorSession, AuthFault, NOTIFICATION_CAPACITY, SessionToken, UiActor, UiOrigin,
+    WebState, auth::Sessions,
 };
 use axum::{
     Extension,
@@ -12,6 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use fl_rpc::{RpcFault, controller::MAX_RPC_BYTES};
+use futures_util::SinkExt as _;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -65,9 +66,16 @@ async fn run(mut socket: WebSocket, state: WebState, origin: UiOrigin) {
         _ = state.cancel.cancelled() => return,
         message = time::timeout(AUTH_TIMEOUT, socket.recv()) => message,
     };
-    let Ok(Some(Ok(Message::Text(text)))) = candidate else {
-        close(&mut socket, 1008, "authentication required").await;
-        return;
+    let text = match candidate {
+        Ok(Some(Ok(Message::Text(text)))) => text,
+        Ok(Some(Ok(Message::Close(_)))) => {
+            acknowledge_close(&mut socket).await;
+            return;
+        }
+        _ => {
+            close(&mut socket, 1008, "authentication required").await;
+            return;
+        }
     };
     let Ok(AuthMessage::Authenticate { session_token }) = parse_auth(text.as_str()) else {
         close(&mut socket, 1008, "authentication required").await;
@@ -81,19 +89,28 @@ async fn run(mut socket: WebSocket, state: WebState, origin: UiOrigin) {
         return;
     };
     let id = ActorSession(value);
-    let authorized = state.sessions.lock().ok().is_some_and(|mut sessions| {
-        sessions
-            .claim(
+    let claim = state
+        .sessions
+        .lock()
+        .map_err(|_| AuthFault::Unavailable)
+        .and_then(|mut sessions| {
+            sessions.claim(
                 SessionToken::from_wire(session_token),
                 origin,
                 id,
                 Instant::now(),
             )
-            .is_ok()
-    });
-    if !authorized {
-        close(&mut socket, 1008, "authentication required").await;
-        return;
+        });
+    match claim {
+        Ok(()) => {}
+        Err(AuthFault::Denied) => {
+            close(&mut socket, 1008, "authentication required").await;
+            return;
+        }
+        Err(AuthFault::Busy | AuthFault::Unavailable) => {
+            close(&mut socket, 1013, "session unavailable").await;
+            return;
+        }
     }
     let _credential = SessionClaim {
         sessions: state.sessions.clone(),
@@ -144,7 +161,7 @@ async fn run(mut socket: WebSocket, state: WebState, origin: UiOrigin) {
                 match message {
                     Some(Ok(Message::Text(text))) => {
                         if !rate.admit(Instant::now()) {
-                            close(&mut socket, 1008, "request rate exceeded").await;
+                            close(&mut socket, 1013, "request rate exceeded").await;
                             break;
                         }
                         let Some(response) = call(&state, id, text.as_str()).await else { break };
@@ -163,7 +180,11 @@ async fn run(mut socket: WebSocket, state: WebState, origin: UiOrigin) {
                         close(&mut socket, 1009, "message rejected").await;
                         break;
                     }
-                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Close(_))) => {
+                        acknowledge_close(&mut socket).await;
+                        break;
+                    }
+                    None => break,
                 }
             }
         }
@@ -226,6 +247,12 @@ async fn send(socket: &mut WebSocket, message: Message, cancel: &CancellationTok
         _ = cancel.cancelled() => false,
         result = time::timeout(WRITE_TIMEOUT, socket.send(message)) => matches!(result, Ok(Ok(()))),
     }
+}
+
+async fn acknowledge_close(socket: &mut WebSocket) {
+    // Tungstenite queues the reply when it reads the peer's close frame.
+    // Flush that reply within the existing handshake budget before dropping.
+    let _flushed = time::timeout(CLOSE_TIMEOUT, socket.flush()).await;
 }
 
 async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {

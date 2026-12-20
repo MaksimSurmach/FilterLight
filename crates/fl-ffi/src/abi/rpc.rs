@@ -105,6 +105,9 @@ impl Rpc {
                     let caller = Caller::AuthenticatedUi(*session);
                     if let Some(message) = self.controller.drain_notifications(caller, 1).pop() {
                         permit.send(message);
+                        // Receiving this handoff must wake an idle actor to
+                        // continue draining the Controller queue.
+                        blocked.push(sender.clone());
                     }
                 }
                 Err(mpsc::error::TrySendError::Full(_)) => blocked.push(sender.clone()),
@@ -184,5 +187,76 @@ impl Projection {
         }
         self.0 = Some(snapshot);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::web::Web;
+    use fl_runtime::ingress::channel;
+    use fl_web::UiActor as _;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    struct Snapshot;
+
+    impl ApplicationPort for Snapshot {
+        fn now(&self) -> MonoTime {
+            MonoTime::default()
+        }
+
+        fn supports(&self, method: &Method) -> bool {
+            method.name() == "status.snapshot"
+        }
+
+        fn call(&mut self, _: ApplicationRequest) -> Result<ApplicationReply, RpcFault> {
+            let mut view: Value = serde_json::from_slice(include_bytes!(
+                "../../../../tests/contracts/fixtures/domain/app-view/valid/application-snapshot.json"
+            )).unwrap();
+            view["revision"] = json!(0);
+            Ok(ApplicationReply::Immediate(view))
+        }
+    }
+
+    #[tokio::test]
+    async fn idle_actor_keeps_draining_after_each_handoff() {
+        let (input, _ingress) = channel();
+        let web = Web::new(input, Arc::new(Epoch(Instant::now())));
+        let session = ActorSession(1);
+        let mut notifications = web.bridge.open(session).unwrap();
+        web.bridge.wait(Vec::new()).await; // Consume the wake from opening the socket.
+        let mut rpc = Rpc::new().unwrap();
+        rpc.attached.insert(session);
+        let initial = rpc.controller.receive(
+            Caller::AuthenticatedUi(session),
+            br#"{"jsonrpc":"2.0","id":1,"method":"status.subscribe"}"#,
+            &mut Snapshot,
+        );
+        assert_eq!(initial["result"]["revision"], 0);
+        for from in 0..4 {
+            rpc.controller
+                .publish_delta_value(json!({
+                    "fromRevision": from,
+                    "toRevision": from + 1,
+                    "changes": [{"section":"ConfigRevision","value":from + 1}],
+                }))
+                .unwrap();
+        }
+
+        for expected in 1..=4 {
+            let blocked = rpc.ui_notifications(&web.bridge, None).unwrap();
+            let delivered = notifications.try_recv().unwrap();
+            assert_eq!(delivered["params"]["toRevision"], expected);
+            // The ingress is idle. Freeing the socket handoff is the only
+            // signal that can wake the same wait used by the actor.
+            tokio::select! {
+                biased;
+                _ = web.bridge.wait(blocked) => {}
+                _ = tokio::task::yield_now() => panic!("idle actor missed the freed handoff"),
+            }
+        }
+        assert!(rpc.ui_notifications(&web.bridge, None).unwrap().is_empty());
+        assert!(notifications.try_recv().is_err());
     }
 }

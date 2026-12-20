@@ -32,8 +32,9 @@ starting the server. Static paths resolve against preloaded assets.
   a fresh controller session and subscribes again. Inactive tokens expire
   after 30 minutes and can be evicted to make room for a new session.
 - The transport accepts messages up to 64 KiB and at most 50 requests per
-  sliding second per socket. Each authenticated socket uses the UI caller on
-  the shared controller. Notification capacity is one transport handoff.
+  sliding second per socket. Rate-limited sockets close with 1013 and may
+  reconnect using the existing token. Each authenticated socket uses the UI
+  caller on the shared controller. Notification capacity is one handoff.
   The actor retains its existing Q3 budget and drains only after reserving
   space in the handoff. WebSocket disconnect and server stop close the
   actor session and its subscription.
