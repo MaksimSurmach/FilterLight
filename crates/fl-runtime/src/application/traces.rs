@@ -281,6 +281,7 @@ fn terminal_view(
             "Cancelled",
             Some(match reason {
                 CancelReason::SessionEnded => "session.ended",
+                CancelReason::Paused => "app.paused",
                 CancelReason::ExecutorStopped => "target.executor_stopped",
             }),
             Some(*delivery),
@@ -324,6 +325,23 @@ fn terminal_view(
         view["result"] = action_result(result);
     }
     view
+}
+
+#[test]
+fn pause_keeps_cancellation_out_of_action_results() {
+    let view = terminal_view(
+        IntentId(1),
+        &TargetId("fixture".into()),
+        &TerminalState::Cancelled {
+            reason: CancelReason::Paused,
+            delivery: Delivery::NotSent,
+        },
+        None,
+    );
+    assert_eq!(view["state"], "Cancelled");
+    assert_eq!(view["reason"], "app.paused");
+    assert_eq!(view["delivery"], "NotSent");
+    assert!(view.get("result").is_none());
 }
 
 fn action_result(result: &ActionResult) -> Value {
