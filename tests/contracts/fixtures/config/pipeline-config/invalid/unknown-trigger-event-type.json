@@ -1,0 +1,7 @@
+{
+  "id": "unknown-event",
+  "name": "Unsupported trigger event type",
+  "trigger": { "type": "arbitrary_event" },
+  "stages": [],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

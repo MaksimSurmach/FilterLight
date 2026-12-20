@@ -1,0 +1,7 @@
+{
+  "id": "legacy-context",
+  "name": "Legacy context spelling",
+  "trigger": { "type": "drop" },
+  "stages": [{ "stageId": "condition", "use": "condition", "if": { "context.inTown": true } }],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

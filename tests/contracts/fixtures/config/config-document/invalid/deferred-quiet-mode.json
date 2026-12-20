@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "commitId": "fixture-quiet-mode",
+  "games": { "poe1": { "enabled": true } },
+  "sounds": { "poe1": { "divine": { "mode": "quiet" } } },
+  "targets": [],
+  "pipelines": []
+}

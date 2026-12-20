@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/session-id.schema.json",
+  "title": "SessionId",
+  "description": "A process lifetime identified by a PID and the OS-reported process creation timestamp. A PID alone can be reused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pid", "processStartTime"],
+  "properties": {
+    "pid": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+    "processStartTime": {
+      "description": "OS process creation instant. Emit UTC and retain enough precision to distinguish process lifetimes.",
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "executionId": "execution-91",
+  "generation": 4,
+  "outcome": {
+    "kind": "Failure",
+    "fault": { "kind": "Timeout", "code": "target.timeout" }
+  },
+  "delivery": "Unknown",
+  "latencyMs": 3000
+}

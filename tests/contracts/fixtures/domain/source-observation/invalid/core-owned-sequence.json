@@ -1,0 +1,14 @@
+{
+  "kind": "fileOpen",
+  "game": "poe1",
+  "sourceGeneration": 3,
+  "observedAt": "2026-12-20T12:36:27.381Z",
+  "detector": "cloudfiles",
+  "fileId": "sound-divine",
+  "origin": {
+    "pid": 18856,
+    "processStartTime": "2026-12-20T12:30:00Z",
+    "exePath": "C:\\Games\\Example\\PathOfExile.exe"
+  },
+  "seq": 501
+}

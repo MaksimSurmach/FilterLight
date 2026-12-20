@@ -1,0 +1,7 @@
+{
+  "id": "wrong-grouping",
+  "name": "Unsupported coalescing group",
+  "trigger": { "type": "drop" },
+  "stages": [{ "stageId": "group", "use": "coalesce", "windowMs": 500, "edge": "leading", "groupBy": "type" }],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

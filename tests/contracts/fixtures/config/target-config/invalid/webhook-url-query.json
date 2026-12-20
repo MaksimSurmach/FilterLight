@@ -1,0 +1,6 @@
+{
+  "id": "hook-fixture",
+  "name": "Fixture webhook with URL query credentials",
+  "plugin": "webhook",
+  "config": { "url": "https://hook.example.invalid/fixture?token=fixture-placeholder" }
+}

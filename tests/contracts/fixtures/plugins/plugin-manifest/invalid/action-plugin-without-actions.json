@@ -1,0 +1,8 @@
+{
+  "id": "fixture-plugin",
+  "name": "Fixture plugin missing actions",
+  "version": "1.0.0",
+  "kind": "action",
+  "connection": "local_push",
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

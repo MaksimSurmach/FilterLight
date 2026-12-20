@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/plugins/plugin-manifest.schema.json",
+  "title": "PluginManifest",
+  "description": "The declared interface of a registered plugin. The embedded configuration and parameter schemas are Draft 7 object schemas, validated separately before registration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "kind", "connection", "configSchema"],
+  "properties": {
+    "id": { "$ref": "../config/pipeline-config.schema.json#/definitions/identifier" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?![\\s\\S])"
+    },
+    "kind": { "type": "string", "enum": ["action", "source"] },
+    "connection": { "type": "string", "enum": ["local_push", "local_polling", "cloud_push", "cloud_polling"] },
+    "configSchema": { "$ref": "#/definitions/objectSchema" },
+    "actions": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/action" } }
+  },
+  "if": { "properties": { "kind": { "const": "action" } } },
+  "then": { "properties": { "actions": {} }, "required": ["actions"] },
+  "else": { "not": { "properties": { "actions": {} }, "required": ["actions"] } },
+  "definitions": {
+    "objectSchema": {
+      "description": "An embedded JSON Schema document whose root describes an object.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "$schema": { "const": "http://json-schema.org/draft-07/schema#" },
+        "type": { "const": "object" }
+      },
+      "additionalProperties": true
+    },
+    "action": {
+      "title": "ActionDescriptor",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "paramsSchema", "execution", "supportsCancel", "supportsRestore"],
+      "properties": {
+        "id": { "$ref": "../config/pipeline-config.schema.json#/definitions/identifier" },
+        "version": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "paramsSchema": { "$ref": "#/definitions/objectSchema" },
+        "execution": { "type": "string", "enum": ["instant", "effect"] },
+        "supportsCancel": { "type": "boolean" },
+        "supportsRestore": { "type": "boolean" }
+      }
+    }
+  }
+}

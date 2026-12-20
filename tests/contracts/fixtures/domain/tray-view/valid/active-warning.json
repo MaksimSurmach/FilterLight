@@ -1,0 +1,6 @@
+{
+  "mode": "Live",
+  "severity": "Warning",
+  "activeProblems": 1,
+  "availableCommands": ["app.pause", "sources.recheck"]
+}

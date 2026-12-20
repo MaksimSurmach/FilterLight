@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/run-trace.schema.json",
+  "title": "RunTrace",
+  "description": "Bounded, safe run detail with frozen context and independent outcomes for each target intent.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["summary", "context", "confidence", "steps", "intents"],
+  "properties": {
+    "summary": { "$ref": "#/definitions/summary" },
+    "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" },
+    "context": { "$ref": "https://filterlight.local/schemas/domain/game-context.schema.json" },
+    "confidence": {
+      "$ref": "https://filterlight.local/schemas/domain/game-context.schema.json#/definitions/confidence"
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/definitions/step" }
+    },
+    "intents": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/definitions/intent" }
+    }
+  },
+  "definitions": {
+    "executionMode": {
+      "title": "ExecutionMode",
+      "type": "string",
+      "enum": ["Live", "LogOnly", "DryRun", "TestEvent", "Paused"]
+    },
+    "runState": {
+      "title": "RunState",
+      "type": "string",
+      "enum": ["Received", "Dropped", "Matched", "Held", "Scheduled"]
+    },
+    "summary": {
+      "title": "RunSummary",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["runId", "game", "type", "configRevision", "mode", "startedAt", "state", "count"],
+      "properties": {
+        "runId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "eventId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "eventSeq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "type": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "pipelineId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "configRevision": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "mode": { "$ref": "#/definitions/executionMode" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "state": { "$ref": "#/definitions/runState" },
+        "outcome": {
+          "description": "Aggregate outcome once all scheduled intents have finished. Omit before aggregation or when a run ends before creating intents.",
+          "type": "string",
+          "enum": ["ok", "partial", "failed"]
+        },
+        "count": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "step": {
+      "title": "RunTraceStep",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["offsetMs", "phase"],
+      "properties": {
+        "offsetMs": {
+          "description": "Elapsed milliseconds since the run started.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["Verify", "Enrich", "Stage", "Arbitrate", "Dispatch", "Acknowledge", "Complete", "Restore"]
+        },
+        "state": { "$ref": "#/definitions/runState" },
+        "stageId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "decision": {
+          "type": "string",
+          "enum": ["Continue", "Drop", "Hold"]
+        },
+        "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*(?![\\s\\S])" }
+      }
+    },
+    "intent": {
+      "title": "IntentTrace",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["intentId", "targetId", "state"],
+      "properties": {
+        "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "state": {
+          "type": "string",
+          "enum": ["Queued", "Running", "Done", "Failed", "Preempted", "Expired", "Cancelled", "Skipped"]
+        },
+        "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*(?![\\s\\S])" },
+        "result": { "$ref": "https://filterlight.local/schemas/domain/action-result.schema.json" }
+      }
+    }
+  }
+}

@@ -1,5 +1,10 @@
 # Compatible with GNU Make and Visual Studio NMAKE.
-check: verify failure-test
+check: verify failure-test contracts
+
+contracts: FORCE
+	npm.cmd --prefix tests/contracts/fixtures ci --ignore-scripts
+	npm.cmd --prefix tests/contracts/fixtures test
+	npm.cmd --prefix tests/contracts/fixtures audit --audit-level=low
 
 verify: FORCE
 	pwsh -NoProfile -File tools/check.ps1

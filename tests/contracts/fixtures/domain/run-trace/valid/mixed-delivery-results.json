@@ -1,0 +1,68 @@
+{
+  "summary": {
+    "runId": "run-1042",
+    "eventId": "event-501",
+    "eventSeq": 501,
+    "game": "poe1",
+    "type": "drop",
+    "name": "divine",
+    "pipelineId": "divine-flash",
+    "configRevision": 17,
+    "mode": "Live",
+    "startedAt": "2026-12-20T12:36:27.381Z",
+    "state": "Scheduled",
+    "outcome": "partial",
+    "count": 7
+  },
+  "sessionId": { "pid": 18856, "processStartTime": "2026-12-20T12:30:00Z" },
+  "context": {
+    "zone": "The Coast",
+    "isTown": false,
+    "isHideout": false,
+    "lastDeath": "Unknown",
+    "updatedAt": "2026-12-20T12:36:27.381Z",
+    "confidence": { "zone": "High", "isTown": "High", "isHideout": "High", "lastDeath": "Unknown" }
+  },
+  "confidence": "High",
+  "steps": [
+    { "offsetMs": 0, "phase": "Verify" },
+    { "offsetMs": 0, "phase": "Stage", "stageId": "merge-drops", "decision": "Continue" },
+    { "offsetMs": 1, "phase": "Arbitrate", "state": "Scheduled" },
+    { "offsetMs": 3042, "phase": "Complete", "intentId": "intent-2", "reason": "target.timeout" }
+  ],
+  "intents": [
+    {
+      "intentId": "intent-1",
+      "targetId": "example-hook",
+      "state": "Done",
+      "result": {
+        "executionId": "execution-92",
+        "generation": 4,
+        "outcome": { "kind": "Success" },
+        "delivery": "Accepted",
+        "latencyMs": 42
+      }
+    },
+    {
+      "intentId": "intent-2",
+      "targetId": "example-ha",
+      "state": "Failed",
+      "result": {
+        "executionId": "execution-91",
+        "generation": 4,
+        "outcome": {
+          "kind": "Failure",
+          "fault": { "kind": "Timeout", "code": "target.timeout" }
+        },
+        "delivery": "Unknown",
+        "latencyMs": 3000
+      }
+    },
+    {
+      "intentId": "intent-3",
+      "targetId": "example-mqtt",
+      "state": "Skipped",
+      "reason": "target_unavailable"
+    }
+  ]
+}

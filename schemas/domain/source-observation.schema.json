@@ -1,0 +1,196 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/source-observation.schema.json",
+  "title": "SourceObservation",
+  "description": "Immutable host facts sent to the core through the host-only transport. The host can report an observation time and generation. The core assigns event IDs, sequence numbers and receipt times.",
+  "oneOf": [
+    { "$ref": "#/definitions/fileOpen" },
+    { "$ref": "#/definitions/logLines" },
+    { "$ref": "#/definitions/contextReset" },
+    { "$ref": "#/definitions/iniObservation" },
+    { "$ref": "#/definitions/gameStarted" },
+    { "$ref": "#/definitions/gameExited" },
+    { "$ref": "#/definitions/sourceFault" }
+  ],
+  "definitions": {
+    "fileOpen": {
+      "title": "FileOpenObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sourceGeneration", "detector", "fileId", "origin"],
+      "properties": {
+        "kind": { "type": "string", "const": "fileOpen" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sourceGeneration": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "detector": {
+          "type": "string",
+          "enum": ["cloudfiles", "oplock"]
+        },
+        "fileId": {
+          "description": "Opaque identity of the observed FilterLight-owned file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "origin": { "$ref": "#/definitions/openOrigin" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "detector": { "type": "string", "const": "oplock" }
+            }
+          },
+          "then": {
+            "properties": {
+              "origin": {
+                "type": "object",
+                "properties": { "pid": false, "processStartTime": false, "exePath": false }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "openOrigin": {
+      "title": "FileOpenOrigin",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "exePath": { "type": "string", "minLength": 1 },
+        "processStartTime": { "type": "string", "format": "date-time" },
+        "shareMode": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "accessMode": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      },
+      "dependencies": {
+        "processStartTime": ["pid"],
+        "exePath": ["pid"]
+      }
+    },
+    "logLines": {
+      "title": "LogLinesObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sourceGeneration", "sessionId", "lines"],
+      "properties": {
+        "kind": { "type": "string", "const": "logLines" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sourceGeneration": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" },
+        "lines": {
+          "description": "Complete UTF-8 lines for transient parsing. The host enforces the 64 KiB byte limit and excludes these lines from logs and diagnostics.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "maxLength": 65536 }
+        }
+      }
+    },
+    "contextReset": {
+      "title": "ContextResetObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sourceGeneration", "sessionId", "reason"],
+      "properties": {
+        "kind": { "type": "string", "const": "contextReset" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sourceGeneration": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" },
+        "reason": {
+          "type": "string",
+          "enum": ["Rotation", "Truncation", "SessionChanged"]
+        }
+      }
+    },
+    "iniObservation": {
+      "title": "IniObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sourceGeneration", "settings"],
+      "properties": {
+        "kind": { "type": "string", "const": "iniObservation" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sourceGeneration": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "settings": { "$ref": "#/definitions/approvedIniSettings" }
+      }
+    },
+    "approvedIniSettings": {
+      "title": "ApprovedIniSettings",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "itemFilter": { "description": "Raw value of the approved item_filter key.", "type": "string" },
+        "itemFilterLoadedSuccessfully": {
+          "description": "Raw value of the approved item_filter_loaded_successfully key.",
+          "type": "string"
+        }
+      }
+    },
+    "gameStarted": {
+      "title": "GameStartedObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sessionId", "exePath"],
+      "properties": {
+        "kind": { "type": "string", "const": "gameStarted" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" },
+        "exePath": { "type": "string", "minLength": 1 }
+      }
+    },
+    "gameExited": {
+      "title": "GameExitedObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sessionId"],
+      "properties": {
+        "kind": { "type": "string", "const": "gameExited" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" }
+      }
+    },
+    "sourceFault": {
+      "title": "SourceFaultObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "game", "sourceGeneration", "source", "code"],
+      "properties": {
+        "kind": { "type": "string", "const": "sourceFault" },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sourceGeneration": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "observedAt": { "type": "string", "format": "date-time" },
+        "source": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+(?![\\s\\S])" },
+        "osErrorCode": { "type": "integer", "minimum": -2147483648, "maximum": 4294967295 }
+      }
+    }
+  }
+}

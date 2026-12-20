@@ -1,0 +1,12 @@
+{
+  "id": "hook-fixture",
+  "name": "Fixture webhook",
+  "plugin": "webhook",
+  "config": {
+    "url": "https://hook.example.invalid/fixture",
+    "healthUrl": "https://hook.example.invalid/health",
+    "expectedStatuses": [200, 202, 204],
+    "idempotencyKeyHeader": "Idempotency-Key"
+  },
+  "secrets": { "headers": { "Authorization": "secret://targets/hook-fixture/authorization/v1" } }
+}

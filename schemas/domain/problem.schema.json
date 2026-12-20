@@ -1,0 +1,306 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/problem.schema.json",
+  "title": "Problem",
+  "description": "A tracked problem episode with a stable code and safe parameters. UI clients render localized messages from those facts.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "code",
+    "severity",
+    "subject",
+    "lifecycle",
+    "firstSeen",
+    "lastSeen",
+    "occurrences",
+    "retryable",
+    "recovery",
+    "impact",
+    "details",
+    "actions"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+    "code": { "$ref": "#/definitions/problemCode" },
+    "severity": { "$ref": "#/definitions/severity" },
+    "subject": { "$ref": "#/definitions/subject" },
+    "lifecycle": {
+      "type": "string",
+      "enum": ["Active", "Resolved"]
+    },
+    "firstSeen": { "type": "string", "format": "date-time" },
+    "lastSeen": { "type": "string", "format": "date-time" },
+    "occurrences": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "resolvedAt": { "type": "string", "format": "date-time" },
+    "acknowledgedAt": { "type": "string", "format": "date-time" },
+    "retryable": { "type": "boolean" },
+    "recovery": {
+      "type": "string",
+      "enum": ["Automatic", "AfterConfigChange", "AfterUserAction", "AfterRestart", "None"]
+    },
+    "nextRetryAt": { "type": "string", "format": "date-time" },
+    "cause": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+    "impact": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+    },
+    "details": { "$ref": "#/definitions/safeParams" },
+    "actions": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/remedy" }
+    },
+    "diagnosticId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "lifecycle": { "type": "string", "const": "Resolved" }
+        }
+      },
+      "then": {
+        "properties": {
+          "resolvedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["resolvedAt"]
+      },
+      "else": {
+        "properties": { "resolvedAt": false }
+      }
+    }
+  ],
+  "definitions": {
+    "problemCode": {
+      "title": "ProblemCode",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+(?![\\s\\S])"
+    },
+    "severity": {
+      "title": "ProblemSeverity",
+      "type": "string",
+      "enum": ["Warning", "Error", "Critical"]
+    },
+    "subject": {
+      "title": "ProblemSubject",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Core",
+            "Host",
+            "Storage",
+            "WebServer",
+            "Network",
+            "Game",
+            "Session",
+            "Source",
+            "Filter",
+            "Sound",
+            "Pipeline",
+            "Stage",
+            "Plugin",
+            "Target",
+            "Resource"
+          ]
+        },
+        "game": {
+          "type": "string",
+          "enum": ["poe1", "poe2"]
+        },
+        "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" },
+        "source": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "eventName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "pipelineId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "stageId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "pluginId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "resourceKey": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Game" }
+            }
+          },
+          "then": {
+            "properties": {
+              "game": {
+                "type": "string",
+                "enum": ["poe1", "poe2"]
+              }
+            },
+            "required": ["game"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Session" }
+            }
+          },
+          "then": {
+            "properties": {
+              "sessionId": { "$ref": "https://filterlight.local/schemas/domain/session-id.schema.json" }
+            },
+            "required": ["sessionId"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Source" }
+            }
+          },
+          "then": {
+            "properties": {
+              "game": {
+                "type": "string",
+                "enum": ["poe1", "poe2"]
+              },
+              "source": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["game", "source"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Filter" }
+            }
+          },
+          "then": {
+            "properties": {
+              "game": {
+                "type": "string",
+                "enum": ["poe1", "poe2"]
+              }
+            },
+            "required": ["game"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Sound" }
+            }
+          },
+          "then": {
+            "properties": {
+              "game": {
+                "type": "string",
+                "enum": ["poe1", "poe2"]
+              },
+              "eventName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["game", "eventName"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Pipeline" }
+            }
+          },
+          "then": {
+            "properties": {
+              "pipelineId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["pipelineId"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Stage" }
+            }
+          },
+          "then": {
+            "properties": {
+              "pipelineId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+              "stageId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["pipelineId", "stageId"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Plugin" }
+            }
+          },
+          "then": {
+            "properties": {
+              "pluginId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["pluginId"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Target" }
+            }
+          },
+          "then": {
+            "properties": {
+              "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+            },
+            "required": ["targetId"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": { "type": "string", "const": "Resource" }
+            }
+          },
+          "then": {
+            "properties": {
+              "resourceKey": { "type": "string", "minLength": 1 }
+            },
+            "required": ["resourceKey"]
+          }
+        }
+      ]
+    },
+    "safeParams": {
+      "title": "SafeMessageParameters",
+      "description": "Named catalog parameters. Producers must sanitize values before serialization.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]*(?![\\s\\S])" },
+      "additionalProperties": {
+        "anyOf": [
+          { "type": "string" },
+          { "type": "number" },
+          { "type": "boolean" }
+        ]
+      }
+    },
+    "remedy": {
+      "title": "ProblemRemedy",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Retry",
+            "OpenSettings",
+            "SelectFolder",
+            "RegenerateFilter",
+            "ReplaceSecret",
+            "Restart",
+            "CopyDiagnostics"
+          ]
+        }
+      }
+    }
+  }
+}

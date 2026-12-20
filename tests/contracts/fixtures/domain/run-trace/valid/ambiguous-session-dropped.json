@@ -1,0 +1,26 @@
+{
+  "summary": {
+    "runId": "run-1043",
+    "game": "poe1",
+    "type": "drop",
+    "name": "divine",
+    "configRevision": 17,
+    "mode": "Live",
+    "startedAt": "2026-12-20T12:36:27.381Z",
+    "state": "Dropped",
+    "count": 1
+  },
+  "context": {
+    "zone": "Unknown",
+    "isTown": "Unknown",
+    "isHideout": "Unknown",
+    "lastDeath": "Unknown",
+    "updatedAt": "2026-12-20T12:36:27.381Z",
+    "confidence": { "zone": "Unknown", "isTown": "Unknown", "isHideout": "Unknown", "lastDeath": "Unknown" }
+  },
+  "confidence": "Unknown",
+  "steps": [
+    { "offsetMs": 0, "phase": "Verify", "state": "Dropped", "reason": "ambiguous_session" }
+  ],
+  "intents": []
+}

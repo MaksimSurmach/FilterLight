@@ -1,0 +1,7 @@
+{
+  "id": "missing-stage-id",
+  "name": "Stage missing its stable ID",
+  "trigger": { "type": "drop" },
+  "stages": [{ "use": "require_game_session" }],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

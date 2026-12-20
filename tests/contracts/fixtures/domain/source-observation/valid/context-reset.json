@@ -1,0 +1,8 @@
+{
+  "kind": "contextReset",
+  "game": "poe1",
+  "sourceGeneration": 2,
+  "observedAt": "2026-12-20T12:36:27.381Z",
+  "sessionId": { "pid": 18856, "processStartTime": "2026-12-20T12:30:00Z" },
+  "reason": "Truncation"
+}

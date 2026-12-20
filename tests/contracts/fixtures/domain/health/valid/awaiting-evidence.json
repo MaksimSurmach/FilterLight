@@ -1,0 +1,8 @@
+{
+  "subject": { "kind": "Target", "targetId": "example-hook" },
+  "state": "Unknown",
+  "evidence": "Inferred",
+  "consecutiveFailures": 0,
+  "consecutiveSuccesses": 0,
+  "problems": []
+}

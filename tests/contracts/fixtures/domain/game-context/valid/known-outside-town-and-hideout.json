@@ -1,0 +1,8 @@
+{
+  "zone": "The Coast",
+  "isTown": false,
+  "isHideout": false,
+  "lastDeath": "Unknown",
+  "updatedAt": "2026-12-20T12:36:27.381Z",
+  "confidence": { "zone": "High", "isTown": "High", "isHideout": "High", "lastDeath": "Unknown" }
+}

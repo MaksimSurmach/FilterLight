@@ -1,0 +1,10 @@
+{
+  "id": "event-502",
+  "seq": 502,
+  "receivedAt": 387432,
+  "game": "poe1",
+  "source": "test",
+  "type": "death",
+  "origin": {},
+  "test": true
+}

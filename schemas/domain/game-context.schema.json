@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/game-context.schema.json",
+  "title": "GameContext",
+  "description": "Game facts frozen for a run or projected for a live session. Unknown is explicit and distinct from false.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["zone", "isTown", "isHideout", "lastDeath", "confidence"],
+  "properties": {
+    "zone": {
+      "description": "Zone name or the explicit Unknown sentinel.",
+      "type": "string",
+      "minLength": 1
+    },
+    "isTown": { "$ref": "#/definitions/contextFlag" },
+    "isHideout": { "$ref": "#/definitions/contextFlag" },
+    "lastDeath": {
+      "anyOf": [
+        { "type": "string", "format": "date-time" },
+        { "type": "string", "const": "Unknown" }
+      ]
+    },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "confidence": { "$ref": "#/definitions/fieldConfidence" }
+  },
+  "definitions": {
+    "contextFlag": {
+      "title": "ContextFlag",
+      "anyOf": [
+        { "type": "boolean" },
+        { "type": "string", "const": "Unknown" }
+      ]
+    },
+    "confidence": {
+      "title": "ContextConfidence",
+      "type": "string",
+      "enum": ["High", "Low", "Unknown"]
+    },
+    "fieldConfidence": {
+      "title": "ContextFieldConfidence",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["zone", "isTown", "isHideout", "lastDeath"],
+      "properties": {
+        "zone": { "$ref": "#/definitions/confidence" },
+        "isTown": { "$ref": "#/definitions/confidence" },
+        "isHideout": { "$ref": "#/definitions/confidence" },
+        "lastDeath": { "$ref": "#/definitions/confidence" }
+      }
+    }
+  }
+}

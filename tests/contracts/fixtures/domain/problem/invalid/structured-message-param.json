@@ -1,0 +1,15 @@
+{
+  "id": "problem-18",
+  "code": "target.timeout",
+  "severity": "Error",
+  "subject": { "kind": "Target", "targetId": "example-hook" },
+  "lifecycle": "Active",
+  "firstSeen": "2026-12-20T12:36:27.381Z",
+  "lastSeen": "2026-12-20T12:36:27.381Z",
+  "occurrences": 1,
+  "retryable": true,
+  "recovery": "Automatic",
+  "impact": ["divine-flash"],
+  "details": { "timeout": { "milliseconds": 3000 } },
+  "actions": [{ "kind": "Retry" }]
+}

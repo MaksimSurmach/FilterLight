@@ -1,0 +1,7 @@
+{
+  "id": "hook-fixture",
+  "name": "Fixture webhook with two URL sources",
+  "plugin": "webhook",
+  "config": { "url": "https://hook.example.invalid/fixture" },
+  "secrets": { "url": "secret://targets/hook-fixture/url/v1" }
+}

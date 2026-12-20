@@ -1,0 +1,46 @@
+{
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "version": "1.0.0",
+  "kind": "action",
+  "connection": "local_push",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["url"],
+    "properties": { "url": { "type": "string" } }
+  },
+  "actions": [
+    {
+      "id": "fire_event",
+      "version": 1,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["event"],
+        "properties": { "event": { "type": "string" }, "data": { "type": "object" } }
+      },
+      "execution": "instant",
+      "supportsCancel": false,
+      "supportsRestore": false
+    },
+    {
+      "id": "call_service",
+      "version": 1,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["domain", "service"],
+        "properties": {
+          "domain": { "type": "string" },
+          "service": { "type": "string" },
+          "entityId": { "type": "string" },
+          "data": { "type": "object" }
+        }
+      },
+      "execution": "instant",
+      "supportsCancel": false,
+      "supportsRestore": false
+    }
+  ]
+}

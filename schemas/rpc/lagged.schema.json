@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/rpc/lagged.schema.json",
+  "title": "LaggedParams",
+  "type": "object",
+  "properties": {
+    "missed": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "missed"
+  ],
+  "additionalProperties": true
+}

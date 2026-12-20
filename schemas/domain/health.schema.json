@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/domain/health.schema.json",
+  "title": "Health",
+  "description": "Current readiness of a component and the evidence supporting that assessment. An action's delivery is recorded in its own result.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["subject", "state", "evidence", "consecutiveFailures", "consecutiveSuccesses", "problems"],
+  "properties": {
+    "subject": {
+      "$ref": "https://filterlight.local/schemas/domain/problem.schema.json#/definitions/subject"
+    },
+    "state": { "$ref": "#/definitions/state" },
+    "evidence": { "$ref": "#/definitions/evidence" },
+    "checkedAt": { "type": "string", "format": "date-time" },
+    "lastSuccess": { "type": "string", "format": "date-time" },
+    "lastFailure": { "type": "string", "format": "date-time" },
+    "consecutiveFailures": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "consecutiveSuccesses": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "latencyMs": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "nextCheckAt": {
+      "description": "Wall-clock projection of the next scheduled monotonic check when available.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "problems": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" }
+    }
+  },
+  "definitions": {
+    "state": {
+      "title": "HealthState",
+      "type": "string",
+      "enum": ["Disabled", "Starting", "Waiting", "Healthy", "Degraded", "Unavailable", "Blocked", "Unknown"]
+    },
+    "evidence": {
+      "title": "HealthEvidence",
+      "type": "string",
+      "enum": ["Passive", "ActiveProbe", "UserConfirmed", "Inferred"]
+    }
+  }
+}

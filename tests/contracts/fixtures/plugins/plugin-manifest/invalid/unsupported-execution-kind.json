@@ -1,0 +1,18 @@
+{
+  "id": "fixture-plugin",
+  "name": "Fixture plugin with an unsupported execution kind",
+  "version": "1.0.0",
+  "kind": "action",
+  "connection": "local_push",
+  "configSchema": { "type": "object", "additionalProperties": false },
+  "actions": [
+    {
+      "id": "fixture",
+      "version": 1,
+      "paramsSchema": { "type": "object", "additionalProperties": false },
+      "execution": "scheduled",
+      "supportsCancel": false,
+      "supportsRestore": false
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "kind": "sourceFault",
+  "game": "poe1",
+  "sourceGeneration": 2,
+  "observedAt": "2026-12-20T12:36:27.381Z",
+  "source": "filter-sound",
+  "code": "source.cloudfiles.callback_failed",
+  "osErrorCode": 87
+}

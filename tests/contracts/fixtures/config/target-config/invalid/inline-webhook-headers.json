@@ -1,0 +1,9 @@
+{
+  "id": "hook-fixture",
+  "name": "Fixture webhook with inline headers",
+  "plugin": "webhook",
+  "config": {
+    "url": "https://hook.example.invalid/fixture",
+    "headers": { "Authorization": "fixture-placeholder" }
+  }
+}

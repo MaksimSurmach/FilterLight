@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "commitId": "fixture-fallback",
+  "games": { "poe1": { "enabled": true } },
+  "sources": { "poe1": { "filterSound": { "mode": "auto", "allowOplockFallback": false } } },
+  "targets": [],
+  "pipelines": []
+}

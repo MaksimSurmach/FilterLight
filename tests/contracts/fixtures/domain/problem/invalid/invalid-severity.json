@@ -1,0 +1,20 @@
+{
+  "id": "problem-17",
+  "code": "source.fallback_oplock",
+  "severity": "Info",
+  "subject": { "kind": "Source", "game": "poe1", "source": "filter-sound" },
+  "lifecycle": "Active",
+  "firstSeen": "2026-12-20T12:36:27.381Z",
+  "lastSeen": "2026-12-20T12:36:27.381Z",
+  "occurrences": 1,
+  "retryable": true,
+  "recovery": "Automatic",
+  "nextRetryAt": "2026-12-20T12:36:30Z",
+  "cause": "problem-16",
+  "impact": ["divine-flash"],
+  "details": { "reason": "service_unavailable" },
+  "actions": [
+    { "kind": "Retry" },
+    { "kind": "OpenSettings" }
+  ]
+}

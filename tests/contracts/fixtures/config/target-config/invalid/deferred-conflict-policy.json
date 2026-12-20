@@ -1,0 +1,7 @@
+{
+  "id": "hook-fixture",
+  "name": "Fixture webhook with a deferred conflict policy",
+  "plugin": "webhook",
+  "config": { "url": "https://hook.example.invalid/fixture" },
+  "arbiter": { "onConflict": "latest" }
+}

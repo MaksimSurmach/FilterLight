@@ -1,0 +1,10 @@
+{
+  "id": "ha-fixture",
+  "name": "Fixture Home Assistant with a plaintext token",
+  "plugin": "home-assistant",
+  "config": {
+    "url": "https://home-assistant.example.invalid",
+    "token": "fixture-placeholder"
+  },
+  "secrets": { "token": "secret://targets/ha-fixture/token/v1" }
+}

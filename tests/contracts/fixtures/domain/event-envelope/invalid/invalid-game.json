@@ -1,0 +1,17 @@
+{
+  "id": "event-501",
+  "seq": 501,
+  "occurredAt": "2026-12-20T12:36:27.381Z",
+  "receivedAt": 387432,
+  "game": "poe3",
+  "source": "filter-sound",
+  "type": "drop",
+  "name": "divine",
+  "origin": {
+    "pid": 18856,
+    "processStartTime": "2026-12-20T12:30:00Z",
+    "fileId": "sound-divine",
+    "sourceGeneration": 3
+  },
+  "test": false
+}

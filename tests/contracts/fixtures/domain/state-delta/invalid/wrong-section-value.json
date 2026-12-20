@@ -1,0 +1,10 @@
+{
+  "fromRevision": 41,
+  "toRevision": 42,
+  "changes": [
+    {
+      "section": "Problems",
+      "value": { "mode": "Live", "state": "Degraded", "severity": "Warning" }
+    }
+  ]
+}

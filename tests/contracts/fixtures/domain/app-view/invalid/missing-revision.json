@@ -1,0 +1,99 @@
+{
+  "configRevision": 17,
+  "summary": { "mode": "Live", "state": "Degraded", "severity": "Warning" },
+  "games": [
+    {
+      "game": "poe1",
+      "sessions": [
+        {
+          "sessionId": { "pid": 18856, "processStartTime": "2026-12-20T12:30:00Z" },
+          "context": {
+            "zone": "The Coast",
+            "isTown": false,
+            "isHideout": false,
+            "lastDeath": "Unknown",
+            "updatedAt": "2026-12-20T12:36:27.381Z",
+            "confidence": { "zone": "High", "isTown": "High", "isHideout": "High", "lastDeath": "Unknown" }
+          }
+        }
+      ],
+      "filter": { "selection": "Ours", "loaded": "Ours", "observedOurSound": true }
+    }
+  ],
+  "sources": [
+    {
+      "game": "poe1",
+      "source": "filter-sound",
+      "detector": "oplock",
+      "health": {
+        "subject": { "kind": "Source", "game": "poe1", "source": "filter-sound" },
+        "state": "Degraded",
+        "evidence": "ActiveProbe",
+        "checkedAt": "2026-12-20T12:36:27.381Z",
+        "lastSuccess": "2026-12-20T12:36:27.381Z",
+        "lastFailure": "2026-12-20T12:36:27.381Z",
+        "consecutiveFailures": 0,
+        "consecutiveSuccesses": 1,
+        "latencyMs": 21,
+        "nextCheckAt": "2026-12-20T12:36:30Z",
+        "problems": ["problem-17"]
+      }
+    }
+  ],
+  "targets": [
+    {
+      "targetId": "example-hook",
+      "pluginId": "webhook",
+      "health": {
+        "subject": { "kind": "Target", "targetId": "example-hook" },
+        "state": "Healthy",
+        "evidence": "Passive",
+        "checkedAt": "2026-12-20T12:36:27.381Z",
+        "consecutiveFailures": 0,
+        "consecutiveSuccesses": 1,
+        "problems": []
+      }
+    }
+  ],
+  "problems": [
+    {
+      "id": "problem-17",
+      "code": "source.fallback_oplock",
+      "severity": "Warning",
+      "subject": { "kind": "Source", "game": "poe1", "source": "filter-sound" },
+      "lifecycle": "Active",
+      "firstSeen": "2026-12-20T12:36:27.381Z",
+      "lastSeen": "2026-12-20T12:36:27.381Z",
+      "occurrences": 1,
+      "retryable": true,
+      "recovery": "Automatic",
+      "nextRetryAt": "2026-12-20T12:36:30Z",
+      "cause": "problem-16",
+      "impact": ["divine-flash"],
+      "details": { "reason": "service_unavailable" },
+      "actions": [
+        { "kind": "Retry" },
+        { "kind": "OpenSettings" }
+      ]
+    }
+  ],
+  "metrics": { "droppedSourceObservations": 0 },
+  "recentRuns": [
+    {
+      "runId": "run-1042",
+      "eventId": "event-501",
+      "eventSeq": 501,
+      "game": "poe1",
+      "type": "drop",
+      "name": "divine",
+      "pipelineId": "divine-flash",
+      "configRevision": 17,
+      "mode": "Live",
+      "startedAt": "2026-12-20T12:36:27.381Z",
+      "state": "Scheduled",
+      "outcome": "partial",
+      "count": 7
+    }
+  ],
+  "capabilities": ["status.snapshot", "runs.get"]
+}

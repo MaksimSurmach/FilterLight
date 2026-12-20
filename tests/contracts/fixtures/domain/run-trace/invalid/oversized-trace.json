@@ -1,0 +1,91 @@
+{
+  "summary": {
+    "runId": "run-1042",
+    "eventId": "event-501",
+    "eventSeq": 501,
+    "game": "poe1",
+    "type": "drop",
+    "name": "divine",
+    "pipelineId": "divine-flash",
+    "configRevision": 17,
+    "mode": "Live",
+    "startedAt": "2026-12-20T12:36:27.381Z",
+    "state": "Scheduled",
+    "outcome": "partial",
+    "count": 7
+  },
+  "sessionId": { "pid": 18856, "processStartTime": "2026-12-20T12:30:00Z" },
+  "context": {
+    "zone": "The Coast",
+    "isTown": false,
+    "isHideout": false,
+    "lastDeath": "Unknown",
+    "updatedAt": "2026-12-20T12:36:27.381Z",
+    "confidence": { "zone": "High", "isTown": "High", "isHideout": "High", "lastDeath": "Unknown" }
+  },
+  "confidence": "High",
+  "steps": [
+    { "offsetMs": 0, "phase": "Stage" },
+    { "offsetMs": 1, "phase": "Stage" },
+    { "offsetMs": 2, "phase": "Stage" },
+    { "offsetMs": 3, "phase": "Stage" },
+    { "offsetMs": 4, "phase": "Stage" },
+    { "offsetMs": 5, "phase": "Stage" },
+    { "offsetMs": 6, "phase": "Stage" },
+    { "offsetMs": 7, "phase": "Stage" },
+    { "offsetMs": 8, "phase": "Stage" },
+    { "offsetMs": 9, "phase": "Stage" },
+    { "offsetMs": 10, "phase": "Stage" },
+    { "offsetMs": 11, "phase": "Stage" },
+    { "offsetMs": 12, "phase": "Stage" },
+    { "offsetMs": 13, "phase": "Stage" },
+    { "offsetMs": 14, "phase": "Stage" },
+    { "offsetMs": 15, "phase": "Stage" },
+    { "offsetMs": 16, "phase": "Stage" },
+    { "offsetMs": 17, "phase": "Stage" },
+    { "offsetMs": 18, "phase": "Stage" },
+    { "offsetMs": 19, "phase": "Stage" },
+    { "offsetMs": 20, "phase": "Stage" },
+    { "offsetMs": 21, "phase": "Stage" },
+    { "offsetMs": 22, "phase": "Stage" },
+    { "offsetMs": 23, "phase": "Stage" },
+    { "offsetMs": 24, "phase": "Stage" },
+    { "offsetMs": 25, "phase": "Stage" },
+    { "offsetMs": 26, "phase": "Stage" },
+    { "offsetMs": 27, "phase": "Stage" },
+    { "offsetMs": 28, "phase": "Stage" },
+    { "offsetMs": 29, "phase": "Stage" },
+    { "offsetMs": 30, "phase": "Stage" },
+    { "offsetMs": 31, "phase": "Stage" },
+    { "offsetMs": 32, "phase": "Stage" }
+  ],
+  "intents": [
+    {
+      "intentId": "intent-1",
+      "targetId": "example-hook",
+      "state": "Done",
+      "result": {
+        "executionId": "execution-92",
+        "generation": 4,
+        "outcome": { "kind": "Success" },
+        "delivery": "Accepted",
+        "latencyMs": 42
+      }
+    },
+    {
+      "intentId": "intent-2",
+      "targetId": "example-ha",
+      "state": "Failed",
+      "result": {
+        "executionId": "execution-91",
+        "generation": 4,
+        "outcome": {
+          "kind": "Failure",
+          "fault": { "kind": "Timeout", "code": "target.timeout" }
+        },
+        "delivery": "Unknown",
+        "latencyMs": 3000
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "problem-17",
+  "code": "source.future.warning_code",
+  "severity": "Warning",
+  "subject": { "kind": "Source", "game": "poe1", "source": "filter-sound" },
+  "lifecycle": "Resolved",
+  "firstSeen": "2026-12-20T12:36:27.381Z",
+  "lastSeen": "2026-12-20T12:36:27.381Z",
+  "occurrences": 1,
+  "retryable": true,
+  "recovery": "Automatic",
+  "cause": "problem-16",
+  "impact": ["divine-flash"],
+  "details": { "reason": "service_unavailable" },
+  "actions": [
+    { "kind": "Retry" },
+    { "kind": "OpenSettings" }
+  ],
+  "resolvedAt": "2026-12-20T12:36:30Z",
+  "acknowledgedAt": "2026-12-20T12:36:27.381Z"
+}

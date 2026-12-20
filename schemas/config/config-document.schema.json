@@ -1,0 +1,228 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/config/config-document.schema.json",
+  "title": "ConfigDocument",
+  "description": "Persisted v1 configuration. The core assigns revision and commitId. Game paths are supplied or confirmed through the host and validated for their intended use.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "commitId", "games", "targets", "pipelines"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "revision": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "commitId": { "$ref": "pipeline-config.schema.json#/definitions/identifier" },
+    "app": { "$ref": "#/definitions/app" },
+    "games": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "poe1": { "$ref": "#/definitions/game" },
+        "poe2": { "$ref": "#/definitions/game" }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "poe1": { "$ref": "#/definitions/sources" },
+        "poe2": { "$ref": "#/definitions/sources" }
+      }
+    },
+    "filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "poe1": { "$ref": "#/definitions/filter" },
+        "poe2": { "$ref": "#/definitions/filter" }
+      }
+    },
+    "sounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "poe1": { "$ref": "#/definitions/eventSounds" },
+        "poe2": { "$ref": "#/definitions/eventSounds" }
+      }
+    },
+    "targets": { "type": "array", "items": { "$ref": "target-config.schema.json" } },
+    "pipelines": { "type": "array", "items": { "$ref": "pipeline-config.schema.json" } },
+    "health": { "$ref": "#/definitions/health" },
+    "notifications": { "$ref": "#/definitions/notifications" },
+    "ui": { "$ref": "#/definitions/ui" }
+  },
+  "definitions": {
+    "path": {
+      "description": "A path whose absoluteness and allowed access are validated by the host.",
+      "type": "string",
+      "minLength": 1
+    },
+    "app": {
+      "title": "AppConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": { "type": "string", "enum": ["auto", "en"], "default": "auto" },
+        "uiPort": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 55505 },
+        "logLevel": { "type": "string", "enum": ["error", "warn", "info", "debug", "trace"], "default": "info" },
+        "logRetentionDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 7 },
+        "logMaxTotalMiB": { "type": "integer", "minimum": 10, "maximum": 1000, "default": 100 },
+        "executionMode": { "type": "string", "enum": ["live", "logOnly"], "default": "live" },
+        "acceptMaxAgeMs": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 1500 }
+      }
+    },
+    "game": {
+      "title": "GameConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "installPath": { "$ref": "#/definitions/path" },
+        "myGamesPath": { "$ref": "#/definitions/path" },
+        "logPath": { "$ref": "#/definitions/path" },
+        "iniPath": { "$ref": "#/definitions/path" }
+      }
+    },
+    "sources": {
+      "title": "GameSourceConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filterSound": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["auto", "cloudfiles", "oplock", "off"],
+              "default": "auto",
+              "description": "Auto tries Cloud Files first and switches to oplock on failure."
+            }
+          }
+        },
+        "clientLog": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean", "default": true } }
+        },
+        "checkGameSettings": { "type": "boolean", "default": true },
+        "soundsDir": { "$ref": "#/definitions/path" },
+        "logPollMs": { "type": "integer", "minimum": 100, "maximum": 2000, "default": 250 },
+        "processPollMs": { "type": "integer", "minimum": 250, "maximum": 5000, "default": 1000 }
+      }
+    },
+    "filter": {
+      "title": "FilterConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "generatedName", "bindings"],
+      "properties": {
+        "source": { "$ref": "#/definitions/filterSource" },
+        "generatedName": {
+          "description": "A single file name without path separators. The host checks reserved names and collisions with the original.",
+          "type": "string",
+          "pattern": "^[^<>:\"/\\\\|?*\\u0000-\\u001f]*[^<>:\"/\\\\|?*\\u0000-\\u001f .](?![\\s\\S])"
+        },
+        "regeneration": { "type": "string", "enum": ["notify", "automatic"], "default": "notify" },
+        "bindings": { "type": "array", "items": { "$ref": "#/definitions/filterBinding" } }
+      }
+    },
+    "filterSource": {
+      "title": "FilterSource",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": { "const": "local" },
+            "path": { "$ref": "#/definitions/path" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "template" } }
+        }
+      ]
+    },
+    "filterBinding": {
+      "title": "FilterBinding",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blockId", "eventName"],
+      "properties": {
+        "blockId": { "$ref": "pipeline-config.schema.json#/definitions/identifier" },
+        "eventName": { "$ref": "pipeline-config.schema.json#/definitions/identifier" }
+      }
+    },
+    "eventSounds": {
+      "type": "object",
+      "propertyNames": { "$ref": "pipeline-config.schema.json#/definitions/identifier" },
+      "additionalProperties": { "$ref": "#/definitions/sound" }
+    },
+    "sound": {
+      "title": "SoundConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["original", "default", "custom"] },
+        "custom": { "$ref": "#/definitions/customSound" },
+        "restoreMissing": { "type": "boolean", "default": true }
+      },
+      "if": { "properties": { "mode": { "const": "custom" } } },
+      "then": { "properties": { "custom": {} }, "required": ["custom"] },
+      "else": { "not": { "properties": { "custom": {} }, "required": ["custom"] } }
+    },
+    "customSound": {
+      "title": "CustomSoundConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "localPath": { "$ref": "#/definitions/path" },
+            "uploadedAssetId": { "$ref": "pipeline-config.schema.json#/definitions/identifier" }
+          }
+        }
+      }
+    },
+    "health": {
+      "title": "HealthConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceIntervalSec": { "type": "integer", "minimum": 10, "maximum": 600, "default": 60 },
+        "gameSettingsIntervalSec": { "type": "integer", "minimum": 5, "maximum": 300, "default": 30 },
+        "targetIntervalSec": { "$ref": "target-config.schema.json#/definitions/healthIntervalSec" },
+        "probeTimeoutMs": { "type": "integer", "minimum": 250, "maximum": 10000, "default": 2000 },
+        "degradedAfter": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3 },
+        "unavailableAfter": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
+        "backoffInitialSec": { "type": "integer", "minimum": 1, "maximum": 60, "default": 5 },
+        "backoffMaxSec": { "type": "integer", "minimum": 30, "maximum": 3600, "default": 300 },
+        "jitterPct": { "type": "integer", "minimum": 0, "maximum": 50, "default": 20 }
+      }
+    },
+    "notifications": {
+      "title": "NotificationConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deferWhileFullscreen": { "type": "boolean", "default": true },
+        "windowsEventLog": { "type": "boolean", "default": true }
+      }
+    },
+    "ui": {
+      "title": "UiConfig",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "wizardCompleted": { "type": "boolean", "default": false } }
+    }
+  }
+}

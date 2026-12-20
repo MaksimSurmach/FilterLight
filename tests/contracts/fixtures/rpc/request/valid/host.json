@@ -1,0 +1,8 @@
+{
+  "jsonrpc": "2.0",
+  "id": 10,
+  "method": "core.init",
+  "params": {
+    "rpcVersion": 1
+  }
+}

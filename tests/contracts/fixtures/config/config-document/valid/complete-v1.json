@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "revision": 17,
+  "commitId": "fixture-commit-17",
+  "app": {
+    "language": "en",
+    "uiPort": 55505,
+    "logLevel": "info",
+    "logRetentionDays": 7,
+    "logMaxTotalMiB": 100,
+    "executionMode": "live",
+    "acceptMaxAgeMs": 1500
+  },
+  "games": {
+    "poe1": {
+      "enabled": true,
+      "installPath": "C:\\Fixture\\PoE1",
+      "myGamesPath": "C:\\Fixture\\Documents\\PoE1",
+      "logPath": "C:\\Fixture\\PoE1\\logs\\Client.txt",
+      "iniPath": "C:\\Fixture\\Documents\\PoE1\\production_Config.ini"
+    },
+    "poe2": { "enabled": false }
+  },
+  "sources": {
+    "poe1": {
+      "filterSound": { "mode": "auto" },
+      "clientLog": { "enabled": true },
+      "checkGameSettings": true,
+      "soundsDir": "C:\\Fixture\\FilterLight\\sounds\\poe1",
+      "logPollMs": 250,
+      "processPollMs": 1000
+    },
+    "poe2": { "filterSound": { "mode": "off" }, "clientLog": { "enabled": false } }
+  },
+  "filters": {
+    "poe1": {
+      "source": { "kind": "local", "path": "C:\\Fixture\\Documents\\PoE1\\Loot.filter" },
+      "generatedName": "Loot-FilterLight",
+      "regeneration": "notify",
+      "bindings": [
+        { "blockId": "fixture-block-1", "eventName": "divine" },
+        { "blockId": "fixture-block-2", "eventName": "chaos" }
+      ]
+    }
+  },
+  "sounds": {
+    "poe1": {
+      "divine": { "mode": "original" },
+      "chaos": {
+        "mode": "custom",
+        "custom": { "source": { "uploadedAssetId": "fixture-sound-asset" } },
+        "restoreMissing": true
+      }
+    }
+  },
+  "targets": [
+    {
+      "id": "ha-fixture",
+      "name": "Fixture Home Assistant",
+      "plugin": "home-assistant",
+      "enabled": true,
+      "config": { "url": "https://home-assistant.example.invalid:8123" },
+      "secrets": { "token": "secret://targets/ha-fixture/token/v1" },
+      "timeoutMs": 3000,
+      "connectTimeoutMs": 2000,
+      "parallelism": 1,
+      "retryCount": 0,
+      "retryDelayMs": 250,
+      "healthIntervalSec": 60,
+      "arbiter": { "onConflict": "priority", "maxQueue": 4, "startDeadlineMs": 3000, "restoreAfter": true }
+    },
+    {
+      "id": "hook-fixture",
+      "name": "Fixture Webhook",
+      "plugin": "webhook",
+      "config": { "method": "POST" },
+      "secrets": {
+        "url": "secret://targets/hook-fixture/url/v1",
+        "headers": { "Authorization": "secret://targets/hook-fixture/authorization/v1" }
+      }
+    },
+    {
+      "id": "mqtt-fixture",
+      "name": "Fixture MQTT",
+      "plugin": "mqtt",
+      "config": {
+        "broker": "broker.example.invalid",
+        "port": 8883,
+        "tls": true,
+        "clientId": "fixture-client",
+        "username": "fixture-user",
+        "keepaliveSec": 30
+      },
+      "secrets": { "password": "secret://targets/mqtt-fixture/password/v1" }
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "fixture-pipeline",
+      "name": "Report fixture drops",
+      "enabled": true,
+      "priority": 50,
+      "trigger": { "game": "poe1", "type": "drop", "name": ["divine", "chaos"] },
+      "stages": [
+        { "stageId": "require-session", "use": "require_game_session" },
+        { "stageId": "batch", "use": "coalesce", "windowMs": 500, "edge": "leading" },
+        {
+          "stageId": "check-context",
+          "use": "condition",
+          "if": { "all": [{ "context.isTown": false }, { "context.isHideout": false }] },
+          "unknownContext": "skip"
+        },
+        { "stageId": "rate-limit", "use": "throttle", "throttleMs": 1000 }
+      ],
+      "actions": [
+        { "target": "ha-fixture", "action": "fire_event", "params": { "event": "filterlight_drop" } },
+        { "target": "hook-fixture", "action": "post", "params": {} },
+        { "target": "mqtt-fixture", "action": "publish", "params": { "topic": "fixture/drop", "payload": "fixture" } }
+      ]
+    }
+  ],
+  "health": {
+    "sourceIntervalSec": 60,
+    "gameSettingsIntervalSec": 30,
+    "targetIntervalSec": 60,
+    "probeTimeoutMs": 2000,
+    "degradedAfter": 3,
+    "unavailableAfter": 5,
+    "backoffInitialSec": 5,
+    "backoffMaxSec": 300,
+    "jitterPct": 20
+  },
+  "notifications": { "deferWhileFullscreen": true, "windowsEventLog": true },
+  "ui": { "wizardCompleted": true }
+}

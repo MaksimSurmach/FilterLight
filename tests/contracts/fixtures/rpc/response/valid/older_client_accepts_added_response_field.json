@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-1",
+  "result": {
+    "apiVersion": "1.0.0",
+    "capabilities": []
+  },
+  "futureField": true
+}

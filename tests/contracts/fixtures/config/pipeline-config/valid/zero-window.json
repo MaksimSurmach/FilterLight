@@ -1,0 +1,7 @@
+{
+  "id": "immediate",
+  "name": "Report each drop immediately",
+  "trigger": { "type": "drop" },
+  "stages": [{ "stageId": "group", "use": "coalesce", "windowMs": 0, "edge": "leading" }],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

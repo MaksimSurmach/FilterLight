@@ -1,0 +1,11 @@
+{
+  "id": "per-name",
+  "name": "Report each name separately",
+  "trigger": { "type": "drop", "name": ["chaos", "divine"] },
+  "stages": [
+    { "stageId": "session", "use": "require_game_session" },
+    { "stageId": "group", "use": "coalesce", "windowMs": 500, "edge": "trailing", "groupBy": "name" },
+    { "stageId": "condition", "use": "condition", "if": { "not": { "context.isTown": true } } }
+  ],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}

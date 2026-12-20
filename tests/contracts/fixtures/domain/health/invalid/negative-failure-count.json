@@ -1,0 +1,13 @@
+{
+  "subject": { "kind": "Source", "game": "poe1", "source": "filter-sound" },
+  "state": "Degraded",
+  "evidence": "ActiveProbe",
+  "checkedAt": "2026-12-20T12:36:27.381Z",
+  "lastSuccess": "2026-12-20T12:36:27.381Z",
+  "lastFailure": "2026-12-20T12:36:27.381Z",
+  "consecutiveFailures": -1,
+  "consecutiveSuccesses": 1,
+  "latencyMs": 21,
+  "nextCheckAt": "2026-12-20T12:36:30Z",
+  "problems": ["problem-17"]
+}
