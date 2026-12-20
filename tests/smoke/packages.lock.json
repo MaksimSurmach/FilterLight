@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "Corvus.Regex.Ecma262": {
+        "type": "Transitive",
+        "resolved": "1.0.15",
+        "contentHash": "wDC21MqsPI9L8PBs3dst8kebfY0rxE9KFiacCuk2Zwju6q3+DO49JFnQ61SwBBJgVUh2xSx2L6NQ4C6LXL6Vrg=="
+      },
+      "NAudio.Core": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "O3zk7vTHEqe1escA5HSZKf8AxLVnlJd53MHrfYVsq6ejnveksW7Yg4PJzb4T1tfiNBabAY75Xng1Bfa+XOXdMQ==",
+        "dependencies": {
+          "System.Numerics.Tensors": "9.0.0"
+        }
+      },
+      "NodaTime": {
+        "type": "Transitive",
+        "resolved": "3.3.1",
+        "contentHash": "7zkTEqmakybTTuDuifpnzl5s8MkmpAdyvoqIPIO2+M2ThF8ixavPcPt1afPfFyCI+A6t3ySujgpGq/5iWc4/RQ=="
+      },
+      "System.Numerics.Tensors": {
+        "type": "Transitive",
+        "resolved": "9.0.0",
+        "contentHash": "hyJB4UlpAi19Xr9AXzu2NuagKC4lPfHObNMEAA0HmqFz2rX7wKgzeYzO/jM/eBHDhnUGFFEjk5cOoJaxqg5J4A=="
+      },
+      "FilterLight": {
+        "type": "Project",
+        "dependencies": {
+          "FilterLight.Interop": "[1.0.0, )",
+          "FilterLight.Platform": "[1.0.0, )"
+        }
+      },
+      "filterlight.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Corvus.Text.Json": "[5.8.15, )",
+          "Corvus.Text.Json.Validator": "[5.8.15, )"
+        }
+      },
+      "filterlight.interop": {
+        "type": "Project",
+        "dependencies": {
+          "FilterLight.Contracts": "[1.0.0, )"
+        }
+      },
+      "filterlight.platform": {
+        "type": "Project",
+        "dependencies": {
+          "NAudio.Wasapi": "[3.4.0, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.16, )"
+        }
+      },
+      "Corvus.Text.Json": {
+        "type": "CentralTransitive",
+        "requested": "[5.8.15, )",
+        "resolved": "5.8.15",
+        "contentHash": "h83se4mxgD6zo9MJU9O2g6+hjKDucYv190uxj4E862vImuCnUXhvMsSsYN/53jd21hjVFQD7WhQ4r4oiX3oIig==",
+        "dependencies": {
+          "Corvus.Regex.Ecma262": "1.0.15",
+          "NodaTime": "3.3.1"
+        }
+      },
+      "Corvus.Text.Json.Validator": {
+        "type": "CentralTransitive",
+        "requested": "[5.8.15, )",
+        "resolved": "5.8.15",
+        "contentHash": "JmBEVaV0ImbK3ccZiVyU0sK1KQxmlo3yawSFCqGJO1TfEdJCdC9P2vc8wnJhGdTfiOUk6P9NeR8l+GAyIxfzCw==",
+        "dependencies": {
+          "Corvus.Text.Json": "5.8.15"
+        }
+      },
+      "NAudio.Wasapi": {
+        "type": "CentralTransitive",
+        "requested": "[3.4.0, )",
+        "resolved": "3.4.0",
+        "contentHash": "h7i7uyPSCQoYpI8rjmIeNRqmYNBVyhMERIXmkxvqbI8Sla82vIq6OsDmgZw8Zj3si1iutgIzyk/gCr+Pj9aM2A==",
+        "dependencies": {
+          "NAudio.Core": "3.4.0"
+        }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "OQ//5KAkMYVd4qboo5sUKfYZW+BDprAgx7wzLNBkNXB1+hmh8u0GIglDwakZ2rEDUHpczbIipqlIfNscAPV2tw=="
+      }
+    }
+  }
+}
