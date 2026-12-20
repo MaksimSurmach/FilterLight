@@ -77,6 +77,36 @@ public sealed class HostBootstrapTests
     }
 
     [Fact]
+    public async Task StalledPumpCannotKeepSoundObservationsEnabledDuringShutdown()
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, workspace.GameConfig);
+        var sources = new TestSources(order);
+        var blockedPump = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var application = new HostApplication(core.Connect, new TestConfig(order), new TestSecrets(), sources,
+            workspace.Root, _ => new TestProcesses(workspace.Executable, workspace.ForeignExecutable), (_, _) => blockedPump.Task);
+        await application.StartAsync(TestCancellation);
+        Assert.NotNull(sources.Active);
+        sources.Active.Emit(21, workspace.Executable);
+        Assert.Contains(core.Observations, packet => packet.Observation.GetProperty("kind"u8).ValueEquals("fileOpen"u8));
+
+        var shutdown = application.StopAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await sources.Active.Disposed.WaitAsync(TimeSpan.FromSeconds(2), TestCancellation);
+            Assert.False(shutdown.IsCompleted);
+            int before = core.Observations.Count(packet => packet.Observation.GetProperty("kind"u8).ValueEquals("fileOpen"u8));
+            sources.Active.Emit(21, workspace.Executable);
+            Assert.Equal(before, core.Observations.Count(packet => packet.Observation.GetProperty("kind"u8).ValueEquals("fileOpen"u8)));
+            Assert.DoesNotContain("core.stop", order);
+        }
+        finally { blockedPump.TrySetResult(); }
+        await shutdown;
+        AssertOrdered(order, "source.disable", "source.dispose", "core.stop", "core.shutdown");
+    }
+
+    [Fact]
     public async Task RejectedConfigWriteCompletesWithoutChangingThePrimary()
     {
         using var workspace = new TestProfile();
@@ -228,9 +258,18 @@ internal sealed class TestSources(ConcurrentQueue<string> order, bool announceDe
 
 internal sealed class TestSource(ConcurrentQueue<string> order, ObservationRelay relay) : IRunningSource
 {
+    private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Disposed => disposed.Task;
     public void EnableObservations() { relay.Enable(); order.Enqueue("source.enable"); }
+    public void DisableObservations() { relay.Disable(); order.Enqueue("source.disable"); }
     public Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct) => Task.CompletedTask;
-    public ValueTask DisposeAsync() { relay.Disable(); order.Enqueue("source.dispose"); return ValueTask.CompletedTask; }
+    public ValueTask DisposeAsync()
+    {
+        relay.Disable();
+        order.Enqueue("source.dispose");
+        disposed.TrySetResult();
+        return ValueTask.CompletedTask;
+    }
     internal void Emit(uint pid, string image) => relay.Open(new FilterLight.Platform.Detectors.CloudFiles.CloudOpen(
         "currency", 1, pid, image, "synthetic", DateTimeOffset.UtcNow));
 }

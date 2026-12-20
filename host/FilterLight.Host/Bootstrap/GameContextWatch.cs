@@ -104,6 +104,7 @@ internal sealed class GameContextWatch(
         if (log is not null && session is not null && (lastLog is null || time.GetElapsedTime(lastLog.Value, now) >= nextLog))
         {
             var batch = await log.PollAsync(cursor, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             lastLog = now;
             nextLog = batch.NextPoll == TimeSpan.FromMilliseconds(250) ? logPoll : batch.NextPoll;
             if (session == Volatile.Read(ref observedSession)) PublishLog(session, batch);
@@ -116,6 +117,7 @@ internal sealed class GameContextWatch(
                 lastStamp = stamp;
                 lastIni = now;
                 var keys = await ini.ReadApprovedKeysAsync(iniGame, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 PublishIni(keys);
             }
         }
