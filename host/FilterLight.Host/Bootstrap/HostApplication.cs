@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using FilterLight.Interop;
 using FilterLight.Platform.Processes;
 using FilterLight.Platform.Storage;
+using FilterLight.Platform.SystemEvents;
 
 namespace FilterLight.Host.Bootstrap;
 
@@ -20,7 +21,7 @@ public interface IHostApplication
 
 internal sealed class HostApplication : IHostApplication, IAsyncDisposable
 {
-    private static readonly string[] Capabilities = ["storage", "secrets", "process", "src.filterSound", "env.checks"];
+    private static readonly string[] Capabilities = ["storage", "secrets", "process", "src.filterSound", "src.clientLog", "env.checks"];
     private readonly ICoreClient core;
     private readonly HostRpc rpc;
     private readonly HostCallbacks callbacks;
@@ -30,10 +31,14 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
     private readonly Func<IEnumerable<string>, IProcessFacts> makeProcessFacts;
     private readonly HashSet<string> executables = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<IRunningSource> producers = [];
+    private readonly List<GameContextWatch> contexts = [];
+    private readonly List<Task> contextPumps = [];
+    private readonly Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem;
     private readonly SemaphoreSlim transition = new(1, 1);
     private readonly CancellationTokenSource foreground = new();
     private readonly CancellationTokenSource callbackLifetime = new();
     private Task? processPump;
+    private Task? systemPump;
     private Task? callbackPump;
     private Task? producerStop;
     private IProcessFacts? processFacts;
@@ -43,12 +48,14 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
     private bool closed;
 
     internal HostApplication(Func<Action<JsonElement>, ICoreClient> createCore, IConfigStore config, ISecretStore secrets,
-        IGameSources sources, string assets, Func<IEnumerable<string>, IProcessFacts> makeProcessFacts)
+        IGameSources sources, string assets, Func<IEnumerable<string>, IProcessFacts> makeProcessFacts,
+        Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem = null)
     {
         this.config = config;
         this.sources = sources;
         this.assets = assets;
         this.makeProcessFacts = makeProcessFacts;
+        this.watchSystem = watchSystem;
         core = createCore(OnNotification);
         rpc = new HostRpc(core);
         callbacks = new HostCallbacks(config, secrets, rpc, () => Volatile.Read(ref processFacts), TrustedProcess);
@@ -56,7 +63,7 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
 
     internal async Task WaitForCompletionAsync(CancellationToken ct)
     {
-        var pumps = Task.WhenAny(processPump!, callbackPump!);
+        var pumps = Task.WhenAny(systemPump is null ? [processPump!, callbackPump!] : [processPump!, callbackPump!, systemPump]);
         var finished = await pumps.WaitAsync(ct).ConfigureAwait(false);
         try { await finished.ConfigureAwait(false); }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested) { }
@@ -76,7 +83,7 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
             {
                 ["os"] = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
                 ["hostVersion"] = typeof(HostApplication).Assembly.GetName().Version!.ToString(3),
-                ["capabilities"] = Capabilities,
+                ["capabilities"] = watchSystem is null ? Capabilities : (string[])[.. Capabilities, "system.events"],
             }, token).ConfigureAwait(false);
             initialized = true;
 
@@ -105,11 +112,15 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
                     ["running"] = source.Running is not null,
                 }, token).ConfigureAwait(false);
                 if (source.Fault is { } code) ObservationRelay.Report(rpc, key, generation, source.Detector, code);
+                if (game is not null && GameContextWatch.Create(game, generation, rpc) is { } context) contexts.Add(context);
             }
 
+            await rpc.CallAsync("targets.start", [], token).ConfigureAwait(false);
             var watcher = new ProcessWatcher(processFacts);
             await PublishProcessesAsync(await watcher.PollAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
             foreach (var producer in producers) producer.EnableObservations();
+            foreach (var context in contexts) contextPumps.Add(context.RunAsync(foreground.Token));
+            if (watchSystem is not null) systemPump = watchSystem(PublishSystemAsync, foreground.Token);
             processPump = watcher.RunAsync(PublishProcessesAsync, foreground.Token);
         }
         finally { transition.Release(); }
@@ -143,21 +154,24 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
     {
         if (update is not ProcessWatchUpdate.Observed(var snapshot))
         {
+            ClearContextSessions();
             await rpc.CallAsync("process.failed", [], ct).ConfigureAwait(false);
             return;
         }
         var trusted = snapshot.Processes.Where(TrustedProcess).ToArray();
         try
         {
-            await rpc.CallAsync("process.snapshot", new()
+            var result = await rpc.CallAsync("process.snapshot", new()
             {
                 ["startedAt"] = HostRpc.Utc(snapshot.StartedAt),
                 ["processes"] = trusted.Select(HostCallbacks.EncodeProcess).ToArray(),
                 ["uninspected"] = snapshot.UninspectedPids,
             }, ct).ConfigureAwait(false);
+            UpdateContextSessions(result, snapshot.UninspectedPids.Count != 0);
         }
         catch (CoreException error) when (error.Status == CoreStatus.TooLarge)
         {
+            ClearContextSessions();
             await rpc.CallAsync("process.failed", [], ct).ConfigureAwait(false);
             return;
         }
@@ -167,6 +181,54 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
             age >= TimeSpan.Zero && age + Stopwatch.GetElapsedTime(timestamp) < ProcessWatcher.PollInterval;
         foreach (var producer in producers) await producer.MaintainAsync(confirmedIdle, ct).ConfigureAwait(false);
     }
+
+    private void ClearContextSessions()
+    {
+        foreach (var context in contexts) context.UpdateSession(null);
+    }
+
+    private void UpdateContextSessions(JsonElement result, bool incomplete)
+    {
+        var sessions = GameSettings.Property(result, "sessions");
+        if (incomplete || sessions.ValueKind != JsonValueKind.Array)
+        {
+            ClearContextSessions();
+            return;
+        }
+        foreach (var context in contexts)
+        {
+            var matches = sessions.EnumerateArray().Where(session => GameSettings.Text(session, "game") == context.Game).Take(2).ToArray();
+            var id = matches.Length == 1 ? GameSettings.Property(matches[0], "sessionId") : default;
+            var pid = GameSettings.Property(id, "pid");
+            var start = GameSettings.Text(id, "processStartTime");
+            context.UpdateSession(pid.ValueKind == JsonValueKind.Number && pid.TryGetUInt32(out var process) && process != 0 && start is not null
+                ? new VerifiedLifetime(process, start) : null);
+        }
+    }
+
+    private async ValueTask PublishSystemAsync(SystemObservation observation, CancellationToken ct)
+    {
+        Dictionary<string, object> fields = observation switch
+        {
+            SystemObservation.Suspended => new() { ["kind"] = "suspended" },
+            SystemObservation.Resumed => new() { ["kind"] = "resumed" },
+            SystemObservation.NetworkChanged(var network) => new()
+            {
+                ["kind"] = "networkChanged",
+                ["lan"] = ReachabilityName(network.Lan),
+                ["internet"] = ReachabilityName(network.Internet),
+            },
+            _ => throw new InvalidDataException("Unknown system observation."),
+        };
+        await rpc.CallAsync("system.report", fields, ct).ConfigureAwait(false);
+    }
+
+    private static string ReachabilityName(Reachability value) => value switch
+    {
+        Reachability.Offline => "offline",
+        Reachability.Reachable => "reachable",
+        _ => "unknown",
+    };
 
     private void OnNotification(JsonElement packet)
     {
@@ -228,7 +290,8 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
         await foreground.CancelAsync().ConfigureAwait(false);
         try
         {
-            if (processPump is not null) await processPump.ConfigureAwait(false);
+            var pumps = contextPumps.ToArray().Concat(new[] { processPump, systemPump }.OfType<Task>());
+            await Task.WhenAll(pumps).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested) { }
         catch (Exception ex) when (ex is CoreException or BootstrapException or TimeoutException)

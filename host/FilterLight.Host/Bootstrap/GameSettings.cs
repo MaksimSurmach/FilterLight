@@ -8,7 +8,7 @@ namespace FilterLight.Host.Bootstrap;
 
 internal sealed record GameSettings(
     string Key, GameId Id, string[] Executables, string GameDirectory, string Sounds,
-    string Mode, string? OriginalFilter, string? GeneratedFilter)
+    string Mode, string? OriginalFilter, string? GeneratedFilter, GameContextSettings Context)
 {
     internal static readonly string[] GameKeys = ["poe1", "poe2"];
 
@@ -44,7 +44,15 @@ internal sealed record GameSettings(
             if (string.Equals(original, generated, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The original filter and generated filter share a path.");
         }
-        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated);
+        var log = Property(sources, "clientLog");
+        var poll = Property(sources, "logPollMs");
+        var context = new GameContextSettings(
+            Property(log, "enabled").ValueKind != JsonValueKind.False,
+            Text(game, "logPath") ?? Path.Combine(install, "logs", "Client.txt"),
+            TimeSpan.FromMilliseconds(poll.ValueKind == JsonValueKind.Number ? poll.GetInt32() : 250),
+            Property(sources, "checkGameSettings").ValueKind != JsonValueKind.False,
+            Text(game, "iniPath"));
+        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context);
     }
 
     internal static string LocalPath(string path)
@@ -94,3 +102,5 @@ internal sealed record GameSettings(
         _ = LocalPath(path);
     }
 }
+
+internal sealed record GameContextSettings(bool LogEnabled, string LogPath, TimeSpan LogPoll, bool IniEnabled, string? IniPath);
