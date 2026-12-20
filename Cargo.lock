@@ -320,9 +320,12 @@ dependencies = [
 name = "fl-runtime"
 version = "0.1.0"
 dependencies = [
+ "fl-contracts",
  "fl-domain",
  "fl-engine",
  "fl-testkit",
+ "humantime",
+ "serde_json",
  "tokio",
  "tokio-util",
 ]
