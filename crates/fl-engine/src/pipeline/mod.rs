@@ -144,18 +144,21 @@ struct SlotKey {
     name: Option<EventName>,
 }
 
+#[derive(Clone)]
 struct Slot {
     state: StageState,
     deadline: MonoTime,
     activity: Activity,
 }
 
+#[derive(Clone)]
 enum Activity {
     Leading { run: RunId, revision: Revision },
     Trailing(Box<PendingRun>),
     Throttle,
 }
 
+#[derive(Clone)]
 struct PendingRun {
     snapshot: Arc<PipelineSet>,
     index: usize,
@@ -198,6 +201,7 @@ impl PendingRun {
 
 /// A pure pipeline state machine. Invoke methods on the core actor and supply
 /// a monotonic time and the actor's ID source.
+#[derive(Clone)]
 pub struct PipelineRuntime {
     current: Arc<PipelineSet>,
     slots: BTreeMap<SlotKey, Slot>,
@@ -213,6 +217,27 @@ impl PipelineRuntime {
             deadlines: BTreeSet::new(),
             held: 0,
         }
+    }
+
+    pub(crate) fn isolated(&self) -> Self {
+        Self {
+            current: Arc::clone(&self.current),
+            slots: BTreeMap::new(),
+            deadlines: BTreeSet::new(),
+            held: 0,
+        }
+    }
+
+    pub(crate) fn invalidate_windows(&mut self) -> Vec<RunOutput> {
+        self.deadlines.clear();
+        self.held = 0;
+        std::mem::take(&mut self.slots)
+            .into_values()
+            .filter_map(|slot| match slot.activity {
+                Activity::Trailing(run) => Some(run.record(RunState::Invalidated)),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn snapshot(&self) -> &PipelineSet {

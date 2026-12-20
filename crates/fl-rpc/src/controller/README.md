@@ -1,0 +1,35 @@
+# Controller integration
+
+Create one Controller on the application actor. FFI submits Caller::Host after native validation. The authenticated loopback adapter supplies Caller::AuthenticatedUi with an identity assigned by its session layer. Bind each controller identity to one notification stream. Issue a new identity for a distinct connection or enforce a single connection for a session. The caller never comes from request parameters. Controller::respond accepts a validated generated request and produces the JSON envelope. Controller::receive also validates framing and request size. Neither method owns a transport.
+
+ApplicationPort::supports declares the methods linked at this boundary. Only supported public methods appear in UI hello capabilities. ApplicationPort::call accepts typed commands and can return an immediate result, an accepted asynchronous operation or typed diagnostic facts. Report the actor’s current execution mode through ApplicationPort::execution_mode. Real test requests require Live mode and an explicit confirmation.
+
+| Method | Named parameters |
+|---|---|
+| core.hello, status.snapshot, status.subscribe, status.unsubscribe | Empty object or omitted |
+| problems.list, health.checkAll, config.get, app.pause, app.resume, plugins.list, diagnostics.export | Empty object or omitted |
+| problems.ack, health.check | problemId or subject respectively |
+| config.validate | document |
+| config.patch | revision and patch |
+| app.setMode | mode set to Live, LogOnly or Paused |
+| sources.recheck, sources.restart, filters.generate, filters.regenerate | game |
+| filters.inspect | game and path |
+| sounds.import | game, eventName and path |
+| sounds.preview, sounds.restore | game and eventName |
+| sounds.upload.begin | game, eventName, name, length and checksum |
+| sounds.upload.chunk | uploadId, offset and base64 data |
+| sounds.upload.finish, sounds.upload.cancel | uploadId |
+| plugins.validate | target conforming to TargetConfig |
+| plugins.testAction | targetId, action, params and confirmed |
+| pipeline.dryRun | game, type and optional name |
+| pipeline.testEvent | game, type, optional name and confirmed |
+| runs.get | runId |
+| tests.feedback | runId, intentId and observed |
+| secrets.set | Logical target secret id and the new value |
+| secrets.delete | Versioned target secret reference |
+
+The shared status result conforms to AppView. Native bootstrap may add host-local fields. The controller reads the generated AppView for authenticated UI callers and drops those extra fields. Use status.subscribe to enroll atomically and return the initial snapshot. Publish typed status.delta notifications as state changes. When the queue lags, only a new snapshot resynchronizes it.
+
+For asynchronous commands, retain the supplied OperationId when returning Pending. Complete it through Controller::complete_operation. Drive Controller::advance and include its next deadline when scheduling the actor. A timeout only means the controller could not confirm completion. The domain service still owns its recovery and any accepted storage or device work.
+
+Send the response before draining that caller's notifications. Drain from the registered transport identity only and disconnect when the transport closes. Operation completions remain independent of status subscription, with their own bounded reservations. Never echo credential values. A successful secrets.set result contains a reference field and diagnostics accept only DiagnosticFacts.
