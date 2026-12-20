@@ -28,9 +28,9 @@ public sealed partial class EnvironmentProbe : IEnvironmentProbe
         publisher.CheckAsync(game, ct);
 
     public Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct) =>
-        Task.Run(() => Inspect(paths), ct);
+        Task.Run(() => Inspect(paths, ct), ct);
 
-    private static EnvironmentFacts Inspect(GamePaths paths)
+    private static EnvironmentFacts Inspect(GamePaths paths, CancellationToken ct)
     {
         bool dll = NativeLibrary.TryLoad("cldapi.dll", typeof(EnvironmentProbe).Assembly,
             DllImportSearchPath.System32, out var handle);
@@ -46,7 +46,7 @@ public sealed partial class EnvironmentProbe : IEnvironmentProbe
         }
         return new(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299), dll, Driver.Running(), driverDisabled,
             TryCheck(() => new DriveInfo(paths.Sounds).DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase)),
-            dll && TryCheck(() => OutsideRoots(paths.Sounds, dir => WindowsCloudApi.Query(dir, []))),
+            dll && TryCheck(() => SyncRootQuery.IsOutside(paths.Sounds, ct)),
             CanWrite(paths.Sounds), CanWrite(paths.MyGames));
     }
 

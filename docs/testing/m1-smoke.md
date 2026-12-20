@@ -49,6 +49,22 @@ Standard information class. Repeated successful lookups stayed flat. Exiting a
 dedicated query thread did not reclaim the handles. The test Cloud Files root
 had no placeholder reparse attribute and was detected by the native lookup.
 
+## After isolating root metadata queries
+
+Both detectors passed attribution, event counts, endpoint failure, file integrity
+and all six shutdowns again. Local Oplock runs measured 356 to 359 handles
+(pass) and 363 to 369 (fail), from the second to the sixth cycle. The Cloud Files
+script run measured 389 to 408 handles (fail). The handle gate remained at +3.
+
+Eight isolated ancestor queries or repeated ownership checks produced flat host
+handle counts after the runtime warmed up. A separate minimal Windows
+`CfConnectSyncRoot` / `CfDisconnectSyncRoot` loop retained two handles per pair
+with flags zero and an empty callback table. Eight cycles produced counts 299
+through 313, and the final count stayed at 313 after ten more seconds and
+managed finalization. Each normal Cloud Files host cycle connects a probe and
+an active root. The query mitigation and the connection lifetime address
+different Windows resource paths.
+
 ## Evidence limits
 
 The controlled scenario covers one installed-game fixture alias, its local

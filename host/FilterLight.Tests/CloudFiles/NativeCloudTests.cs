@@ -10,6 +10,65 @@ namespace FilterLight.Tests.CloudFiles;
 
 public sealed class NativeCloudTests(ITestOutputHelper log)
 {
+    [Fact]
+    public async Task IsolatedRootLookupPreservesAncestorAndIdentityChecks()
+    {
+        var folder = Directory.CreateTempSubdirectory("FilterLight-Cf-lookup-");
+        CloudRoot? owned = null;
+        bool registered = false;
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            Assert.True(SyncRootQuery.IsOutside(folder.FullName, token));
+            Assert.Throws<IOException>(() => SyncRootQuery.QueryDirectory("relative"));
+            owned = CloudRoot.Open(folder.FullName, "poe1");
+            var api = new WindowsCloudApi();
+            Assert.Equal(RootState.Missing, api.Inspect(owned));
+            api.Register(owned);
+            registered = true;
+            var child = Directory.CreateDirectory(Path.Combine(owned.DirectoryPath, "deeper", "sounds"));
+
+            Assert.Equal(RootState.Owned, api.Inspect(owned));
+            Assert.Equal(RootState.Foreign, SyncRootQuery.InspectOwnedRoot(owned.DirectoryPath, [1]));
+            var probe = new Platform.Probes.EnvironmentProbe();
+            Assert.False((await probe.InspectAsync(new(child.FullName, folder.FullName), token)).OutsideSyncRoots);
+            Assert.Throws<IOException>(() => CloudRoot.Open(child.FullName, "poe2"));
+        }
+        finally
+        {
+            if (registered && owned is not null)
+                WindowsCloudApi.Check(NativeCloud.CfUnregisterSyncRoot(owned.DirectoryPath));
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedLookupExitsIfTheRequestPipeStaysOpen()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FilterLight.exe"))
+        {
+            ArgumentList = { SyncRootQuery.Argument },
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        };
+        using var child = Process.Start(start) ?? throw new InvalidOperationException();
+        using var input = child.StandardInput;
+        using var output = child.StandardOutput;
+        try
+        {
+            await child.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(8), token);
+            Assert.Equal(2, child.ExitCode);
+            Assert.Equal(string.Empty, await output.ReadToEndAsync(token));
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+        }
+    }
+
     private static async Task<uint> ReadAsync(string path, byte[] expected, CancellationToken token)
     {
         var start = new ProcessStartInfo("node") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };

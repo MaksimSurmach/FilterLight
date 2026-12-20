@@ -32,7 +32,7 @@ public sealed class CloudRoot
         {
             var parent = Directory.CreateDirectory(Path.Combine(sounds, game));
             EnsureLocal(parent.FullName);
-            if (WindowsCloudApi.Query(parent.FullName, []) != RootState.Missing) throw new IOException("Nested sync roots are unsupported.");
+            if (SyncRootQuery.QueryDirectory(parent.FullName) != RootState.Missing) throw new IOException("Nested sync roots are unsupported.");
             Directory.CreateDirectory(root);
             EnsureLocal(root);
             using var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -87,21 +87,10 @@ internal sealed unsafe class WindowsCloudApi : ICloudApi
     {
         if (hr < 0) throw new IOException("Cloud Files operation failed.", hr);
     }
-    internal static RootState Query(string path, ReadOnlySpan<byte> expected)
-    {
-        RootInfo info = default;
-        var hr = CfGetSyncRootInfoByPath(path, 1, &info, (uint)sizeof(RootInfo), out var returned);
-        if (hr is unchecked((int)0x80070186) or unchecked((int)0x80070195) or unchecked((int)0x80070178)) return RootState.Missing;
-        Check(hr);
-        if (expected.IsEmpty || info.Length != expected.Length || returned < 1056 + info.Length) return RootState.Foreign;
-        return new ReadOnlySpan<byte>(info.Identity, expected.Length).SequenceEqual(expected) ? RootState.Owned : RootState.Foreign;
-    }
-
     public RootState Inspect(CloudRoot root)
     {
         root.Verify();
-        if (Query(Path.GetDirectoryName(root.DirectoryPath)!, []) != RootState.Missing) return RootState.Foreign;
-        return Query(root.DirectoryPath, root.Identity);
+        return SyncRootQuery.InspectOwnedRoot(root.DirectoryPath, root.Identity);
     }
     public void Register(CloudRoot root)
     {
