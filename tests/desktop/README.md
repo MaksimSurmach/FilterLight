@@ -24,7 +24,11 @@ cargo build --locked -p fl-ffi --target x86_64-pc-windows-msvc
 $cargoMetadata = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
 $core = Join-Path $cargoMetadata.target_directory 'x86_64-pc-windows-msvc/debug/filterlight_core.dll'
 $stage = [IO.Directory]::CreateTempSubdirectory('FilterLight-DesktopDeploy-').FullName
-dotnet build host/FilterLight.Host/FilterLight.Host.csproj -c Debug -o $stage -p:FilterLightCorePath="$core" -warnaserror
+dotnet publish host/FilterLight.Host/FilterLight.Host.csproj -c Debug -o $stage -p:FilterLightCorePath="$core" -warnaserror
+if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed.' }
+if ((Get-FileHash -LiteralPath $core).Hash -ne (Get-FileHash -LiteralPath "$stage/filterlight_core.dll" -ErrorAction Stop).Hash) {
+    throw 'Published native core differs from the selected build.'
+}
 dotnet build tests/desktop/FilterLight.DesktopSmoke.csproj -c Debug -p:FilterLightDesktopHostDir="$stage" -warnaserror
 Copy-Item -LiteralPath 'tests/desktop/bin/Debug/net10.0-windows/FilterLight.Tests.dll' -Destination $stage
 dotnet exec --depsfile "$stage/FilterLight.deps.json" --runtimeconfig "$stage/FilterLight.runtimeconfig.json" "$stage/FilterLight.Tests.dll"
