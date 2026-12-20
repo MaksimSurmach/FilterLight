@@ -15,6 +15,7 @@ type Parameter =
   | { minimum: number; maximum: number };
 
 interface CatalogEntry {
+  defaultSeverity: string;
   template: string;
   parameters: Readonly<Record<string, Parameter>>;
 }
@@ -58,6 +59,18 @@ export function renderProblem(
     severity,
     text: english.fallbacks.invalidParameters.replace("{code}", safeCode),
   };
+}
+
+export function renderCode(
+  code: string,
+  params: SafeParams = {},
+): RenderedMessage {
+  const severity = Object.hasOwn(messages, code)
+    ? messages[code].defaultSeverity
+    : "Error";
+  const known =
+    severity === "Warning" || severity === "Critical" ? severity : "Error";
+  return renderProblem(code, known, params);
 }
 
 function resolveParameters(

@@ -373,6 +373,71 @@
       "defaultSeverity": "Critical",
       "template": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup or copy the diagnostic report.",
       "parameters": {}
+    },
+    "ui.connection_lost": {
+      "defaultSeverity": "Warning",
+      "template": "The connection to FilterLight was lost. Wait for reconnection or open the interface again from the tray.",
+      "parameters": {}
+    },
+    "app.execution_suppressed": {
+      "defaultSeverity": "Warning",
+      "template": "This test can send real actions. Switch to Live mode, then confirm the test.",
+      "parameters": {}
+    },
+    "rpc.timeout": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not confirm completion in time. Check the current status before trying again.",
+      "parameters": {}
+    },
+    "rpc.response_too_large": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not display the full response because it exceeded the connection limit.",
+      "parameters": {}
+    },
+    "rpc.request_too_large": {
+      "defaultSeverity": "Error",
+      "template": "The request exceeds the connection limit. Reduce the size of the edited configuration and try again.",
+      "parameters": {}
+    },
+    "rpc.invalid_response": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight returned an unexpected response. Reopen the interface from the tray if the problem persists.",
+      "parameters": {}
+    },
+    "rpc.invalid_params": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not use these settings. Correct the listed fields and try again.",
+      "parameters": {}
+    },
+    "rpc.busy": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight is handling other requests. Wait for them to finish, then try again.",
+      "parameters": {}
+    },
+    "rpc.internal": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not complete the request. Check Status for related problems before trying again.",
+      "parameters": {}
+    },
+    "config.revision_conflict": {
+      "defaultSeverity": "Warning",
+      "template": "The saved configuration changed. Refresh the revision and review your edits before saving again.",
+      "parameters": {}
+    },
+    "ui.invalid_json": {
+      "defaultSeverity": "Error",
+      "template": "The draft contains invalid JSON. Correct the syntax and try again.",
+      "parameters": {}
+    },
+    "ui.target_id_in_use": {
+      "defaultSeverity": "Error",
+      "template": "A target already uses this ID. Choose a different ID.",
+      "parameters": {}
+    },
+    "ui.pipeline_missing": {
+      "defaultSeverity": "Error",
+      "template": "This pipeline was removed from the saved configuration. Copy your draft to a new pipeline to save it.",
+      "parameters": {}
     }
   }
 }
