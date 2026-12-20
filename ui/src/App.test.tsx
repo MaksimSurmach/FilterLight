@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "./App";
+import { Trace } from "./features/Trace";
 import { MemoryCore } from "./testing/memory-core";
 
 afterEach(cleanup);
@@ -189,6 +190,32 @@ test("paused_mode_cannot_silently_send_test", async () => {
     method: "tests.feedback",
     params: { runId: "run-test", intentId: "intent-2", observed: false },
   });
+});
+
+test("stored_feedback_follows_the_run_even_when_intent_ids_repeat", async () => {
+  const client = new MemoryCore(true);
+  const actions = {
+    client,
+    can: () => true,
+    enabled: true,
+    refresh: () => client.call("config.get", {}),
+  };
+  const trace = await client.call("runs.get", { runId: "example" });
+  const saved = {
+    ...trace,
+    intents: trace.intents.map((intent) => ({ ...intent, observed: false })),
+  };
+  const view = render(<Trace trace={saved} actions={actions} test />);
+  const button = () => screen.getAllByRole("button", { name: "Observed" })[0];
+  expect(
+    screen.getAllByRole("button", { name: "Not observed", pressed: true })[0],
+  ).toBeDefined();
+  fireEvent.click(button());
+  await screen.findByText("Observed feedback recorded.");
+  expect(button()?.getAttribute("aria-pressed")).toBe("true");
+  const other = { ...trace, summary: { ...trace.summary, runId: "other" } };
+  view.rerender(<Trace trace={other} actions={actions} test />);
+  expect(button()?.getAttribute("aria-pressed")).toBe("false");
 });
 
 test("run_trace_explains_coalesced_and_failed_intents", async () => {

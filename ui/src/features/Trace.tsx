@@ -38,7 +38,10 @@ function Intent({
   actions: ConfigActions;
 }) {
   const task = useTask();
-  const [observed, setObserved] = useState<boolean>();
+  const [recorded, setObserved] = useState<boolean>();
+  const observed =
+    recorded ??
+    (typeof intent.observed === "boolean" ? intent.observed : undefined);
   const result = intent.result;
   const fault = result?.outcome.fault;
   const delivery = result?.delivery ?? intent.delivery;
@@ -188,7 +191,7 @@ export function Trace({
       )}
       {intents.map((intent) => (
         <Intent
-          key={intent.intentId}
+          key={JSON.stringify([summary.runId, intent.intentId])}
           intent={intent}
           runId={summary.runId}
           test={test || summary.mode === "TestEvent"}
