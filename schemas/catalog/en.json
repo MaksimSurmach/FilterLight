@@ -36,6 +36,16 @@
       "template": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check.",
       "parameters": {}
     },
+    "target.cancel_timeout": {
+      "defaultSeverity": "Error",
+      "template": "The target did not acknowledge cancellation. FilterLight suspended actions for this resource. Check the target connection and restart FilterLight if the resource stays unavailable.",
+      "parameters": {}
+    },
+    "target.restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not restore the target's previous state after an effect. Check the device and restore its state manually if needed.",
+      "parameters": {}
+    },
     "plugin.execution_failed": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not complete an action through this integration. Check the target connection and the integration settings.",
