@@ -1,4 +1,7 @@
-use crate::{BrokerSettings, DeliveryQos, MAX_INPUT_BYTES, MqttFault, PublishRequest};
+use crate::{
+    BrokerSettings, DeliveryQos, MAX_INPUT_BYTES, MIBOXER_BLINK_ACTION, MqttFault, PUBLISH_ACTION,
+    PublishRequest,
+};
 use fl_domain::{
     action::{FieldViolation, ValidateContext},
     ids::{EventId, SecretRef},
@@ -150,10 +153,45 @@ impl PublishParams {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MiboxerBlinkParams {
+    device: String,
+}
+
+impl MiboxerBlinkParams {
+    fn validate(&self) -> Result<(), MqttFault> {
+        let (first, rest) = self
+            .device
+            .as_bytes()
+            .split_first()
+            .ok_or(MqttFault::Invalid)?;
+        if self.device.len() > 64
+            || !first.is_ascii_alphanumeric()
+            || !rest
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || ["bridge", "all"]
+                .iter()
+                .any(|reserved| self.device.eq_ignore_ascii_case(reserved))
+        {
+            return Err(MqttFault::Invalid);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Params {
+    Publish(PublishParams),
+    MiboxerBlink(MiboxerBlinkParams),
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Invocation {
     event_id: u64,
-    params: PublishParams,
+    params: Params,
 }
 
 /// Attach the normalized source event identity at the composition boundary.
@@ -162,9 +200,11 @@ pub fn encode_invocation(event_id: EventId, params_json: &str) -> Result<Arc<str
     if params_json.len() > MAX_INPUT_BYTES {
         return Err(MqttFault::Invalid);
     }
-    let params: PublishParams =
-        serde_json::from_str(params_json).map_err(|_| MqttFault::Invalid)?;
-    params.validate()?;
+    let params = serde_json::from_str(params_json).map_err(|_| MqttFault::Invalid)?;
+    match &params {
+        Params::Publish(params) => params.validate().map(|_| ())?,
+        Params::MiboxerBlink(params) => params.validate()?,
+    }
     let encoded = serde_json::to_string(&Invocation {
         event_id: event_id.0,
         params,
@@ -177,6 +217,7 @@ pub fn encode_invocation(event_id: EventId, params_json: &str) -> Result<Arc<str
 }
 
 pub(crate) fn decode_invocation(
+    action: &str,
     value: &str,
     deadline: MonoTime,
 ) -> Result<PublishRequest, MqttFault> {
@@ -185,17 +226,32 @@ pub(crate) fn decode_invocation(
     }
     let Invocation { event_id, params } =
         serde_json::from_str(value).map_err(|_| MqttFault::Invalid)?;
-    let qos = params.validate()?;
-    let payload = match params.payload {
-        Value::String(text) => text.into_bytes(),
-        value => serde_json::to_vec(&value).map_err(|_| MqttFault::Invalid)?,
+    let (topic, payload, qos, retain) = match (action, params) {
+        (PUBLISH_ACTION, Params::Publish(params)) => {
+            let qos = params.validate()?;
+            let payload = match params.payload {
+                Value::String(text) => text.into_bytes(),
+                value => serde_json::to_vec(&value).map_err(|_| MqttFault::Invalid)?,
+            };
+            (params.topic, payload, qos, params.retain)
+        }
+        (MIBOXER_BLINK_ACTION, Params::MiboxerBlink(params)) => {
+            params.validate()?;
+            (
+                format!("zigbee2mqtt/{}/set", params.device),
+                br#"{"effect":"blink"}"#.to_vec(),
+                DeliveryQos::AtMostOnce,
+                false,
+            )
+        }
+        _ => return Err(MqttFault::Invalid),
     };
     Ok(PublishRequest {
         event_id: EventId(event_id),
         deadline,
-        topic: params.topic,
+        topic,
         payload,
         qos,
-        retain: params.retain,
+        retain,
     })
 }

@@ -4,6 +4,7 @@
 
 Игра проигрывает звуковой файл фильтра предметов на каждый дроп. FilterLight средствами ОС видит открытие этого файла и передаёт событие плагинам действий. В MVP входят Webhook, MQTT и Home Assistant. Устройствами Tuya можно управлять через Home Assistant. Прямое управление Tuya по LAN и его проверка на реальном устройстве запланированы после MVP.
 
+- [Настройка светодиодной ленты MiBoxer](docs/testing/miboxer.md) через сцену Smart Life, вспышку Home Assistant или Zigbee2MQTT
 - Спецификация: [docs/spec/SPEC.md](docs/spec/SPEC.md)
 - Архитектура ядра: [core.md](docs/architecture/core.md), [reliability.md](docs/architecture/reliability.md), [discovery.md](docs/architecture/discovery.md)
 - Правила разработки для людей и агентов: [AGENTS.md](AGENTS.md) (Claude Code подключает его через [CLAUDE.md](CLAUDE.md))

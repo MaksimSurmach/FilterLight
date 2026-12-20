@@ -16,6 +16,8 @@ const TOKEN_REF: &str = "secret://targets/ha-fixture/token/v1";
 const FIXTURE_URL: &str = "https://ha.example.invalid";
 const DEADLINE: MonoTime = MonoTime(Duration::from_secs(3));
 const STATUS_BODY: &[u8] = br#"{"message":"API running."}"#;
+const FLASH_LIGHT: &[u8] =
+    br#"{"entity_id":"light.fixture","state":"off","attributes":{"supported_features":40}}"#;
 
 struct FixtureSecret;
 
@@ -113,6 +115,40 @@ fn execution(target: &TargetHandle, action: &str, parameters: Value) -> Executio
 
 fn fire(target: &TargetHandle) -> Execution {
     execution(target, FIRE_EVENT, json!({"event":"fixture_drop"}))
+}
+
+fn flash(target: &TargetHandle) -> Execution {
+    execution(target, MIBOXER_FLASH, json!({"entityId":"light.fixture"}))
+}
+
+fn invalid_flash_params() -> Vec<Value> {
+    vec![
+        json!({}),
+        json!({"entityId":null}),
+        json!({"entityId":"all"}),
+        json!({"entityId":"light.all"}),
+        json!({"entityId":"light.*"}),
+        json!({"entityId":"light.fixture,light.other"}),
+        json!({"entityId":"group.fixture"}),
+        json!({"entityId":"light.fixture\n"}),
+        json!({"entityId":["light.fixture","light.other"]}),
+        json!({"entityId":"light.fixture","flash":"long"}),
+    ]
+}
+
+fn invalid_scene_params() -> Vec<Value> {
+    vec![
+        json!({}),
+        json!({"entityId":null}),
+        json!({"entityId":"all"}),
+        json!({"entityId":"scene.all"}),
+        json!({"entityId":"scene.*"}),
+        json!({"entityId":"scene.flash,scene.other"}),
+        json!({"entityId":"light.fixture"}),
+        json!({"entityId":"scene.flash\n"}),
+        json!({"entityId":["scene.flash","scene.other"]}),
+        json!({"entityId":"scene.flash","data":{"entity_id":"scene.other"}}),
+    ]
 }
 
 fn finished(result: ExecutionCompletion) -> ActionResult {
@@ -229,10 +265,14 @@ async fn capture(stream: &mut TcpStream) -> Captured {
 }
 
 async fn accept_ok(listener: &TcpListener) -> Captured {
+    accept_ok_with(listener, STATUS_BODY).await
+}
+
+async fn accept_ok_with(listener: &TcpListener, get_response: &[u8]) -> Captured {
     let (mut socket, _) = listener.accept().await.unwrap();
     let captured = capture(&mut socket).await;
     let response: &[u8] = if captured.line.starts_with("GET ") {
-        STATUS_BODY
+        get_response
     } else {
         b""
     };
@@ -243,6 +283,235 @@ async fn accept_ok(listener: &TcpListener) -> Captured {
     socket.write_all(head.as_bytes()).await.unwrap();
     socket.write_all(response).await.unwrap();
     captured
+}
+
+#[tokio::test]
+async fn miboxer_flash_sends_one_short_flash_after_targeted_preflight() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        accept_ok(&listener).await;
+        let state = accept_ok_with(&listener, FLASH_LIGHT).await;
+        let action = accept_ok(&listener).await;
+        (state, action)
+    });
+    let plugin = HomeAssistantPlugin::new(
+        ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
+        Arc::new(FixtureSecret),
+        ManualClock::new(),
+    );
+    let target = setup(&plugin, &url, 1).await;
+    let result = finished(plugin.execute(flash(&target)).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Success);
+    assert_eq!(result.delivery, Delivery::Accepted);
+    let (state, action) = server.await.unwrap();
+    assert_eq!(
+        state.line,
+        "GET /proxy/ha/api/states/light.fixture HTTP/1.1"
+    );
+    assert!(state.authorized && state.body.is_empty());
+    assert_eq!(
+        action.line,
+        "POST /proxy/ha/api/services/light/turn_on HTTP/1.1"
+    );
+    assert!(action.authorized && action.json);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&action.body).unwrap(),
+        json!({"entity_id":"light.fixture","flash":"short"})
+    );
+}
+
+#[tokio::test]
+async fn miboxer_flash_does_not_dispatch_without_available_single_light() {
+    for (response, fault) in [
+        (status_response(404), FLASH_UNSUPPORTED),
+        (status_response(200), BAD_EVIDENCE),
+        (
+            evidence_response(br#"{"entity_id":"light.other","state":"on","attributes":{"supported_features":8}}"#),
+            FLASH_UNSUPPORTED,
+        ),
+        (
+            evidence_response(br#"{"entity_id":"light.fixture","state":"unavailable","attributes":{"supported_features":8}}"#),
+            LIGHT_UNAVAILABLE,
+        ),
+        (
+            evidence_response(br#"{"entity_id":"light.fixture","state":"unknown","attributes":{"supported_features":8}}"#),
+            LIGHT_UNAVAILABLE,
+        ),
+        (
+            evidence_response(br#"{"entity_id":"light.fixture","state":"on","attributes":{"supported_features":32}}"#),
+            FLASH_UNSUPPORTED,
+        ),
+        (
+            evidence_response(br#"{"entity_id":"light.fixture","state":"on","attributes":{}}"#),
+            FLASH_UNSUPPORTED,
+        ),
+        (
+            evidence_response(br#"{"entity_id":"light.fixture","state":"on","attributes":{"supported_features":8,"entity_id":["light.other"]}}"#),
+            FLASH_UNSUPPORTED,
+        ),
+    ] {
+        let transport = RecordingTransport::with_replies([status_response(200), response]);
+        let requests = transport.requests.clone();
+        let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let result = finished(plugin.execute(flash(&target)).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Failed(fault));
+        assert_eq!(result.delivery, Delivery::NotSent);
+        assert_eq!(
+            *requests.lock().unwrap(),
+            [
+                (HaMethod::Get, format!("{FIXTURE_URL}/api/")),
+                (HaMethod::Get, format!("{FIXTURE_URL}/api/states/light.fixture")),
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn miboxer_flash_preflight_preserves_authentication_block() {
+    let transport = RecordingTransport::with_replies([status_response(200), status_response(401)]);
+    let requests = transport.requests.clone();
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    for action in [flash(&target), fire(&target)] {
+        let result = finished(plugin.execute(action).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Failed(AUTH_FAILED));
+        assert_eq!(result.delivery, Delivery::NotSent);
+    }
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn miboxer_flash_preflight_does_not_extend_original_deadline() {
+    struct SlowState(Arc<ManualClock>);
+
+    impl HaTransport for SlowState {
+        fn send(&self, request: HaRequest) -> PluginFuture<Result<HaResponse, HaTransportFault>> {
+            assert_eq!(request.method, HaMethod::Get);
+            let response = match request.url().rsplit('/').next() {
+                Some("") => status_response(200),
+                Some("light.fixture") => {
+                    self.0.advance(3);
+                    evidence_response(FLASH_LIGHT)
+                }
+                _ => panic!("unexpected preflight request"),
+            };
+            Box::pin(async move { response })
+        }
+    }
+
+    let clock = ManualClock::new();
+    let plugin = HomeAssistantPlugin::new(SlowState(clock.clone()), Arc::new(FixtureSecret), clock);
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(flash(&target)).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Failed(TIMED_OUT));
+    assert_eq!(result.delivery, Delivery::NotSent);
+}
+
+#[tokio::test]
+async fn miboxer_flash_preserves_service_rejection() {
+    let transport = RecordingTransport::with_replies([
+        status_response(200),
+        evidence_response(FLASH_LIGHT),
+        status_response(404),
+        evidence_response(b"[]"),
+    ]);
+    let requests = transport.requests.clone();
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(flash(&target)).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Failed(CAPABILITY_MISSING));
+    assert_eq!(result.delivery, Delivery::Unknown);
+    assert_eq!(
+        &requests.lock().unwrap()[2..],
+        [
+            (
+                HaMethod::Post,
+                format!("{FIXTURE_URL}/api/services/light/turn_on")
+            ),
+            (HaMethod::Get, format!("{FIXTURE_URL}/api/services")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn miboxer_flash_rejects_broadcast_and_overrides_before_network_io() {
+    let transport = RecordingTransport::with_replies([status_response(200)]);
+    let requests = transport.requests.clone();
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    for params in invalid_flash_params() {
+        let result = finished(
+            plugin
+                .execute(execution(&target, MIBOXER_FLASH, params))
+                .await,
+        );
+        assert_eq!(
+            result.outcome,
+            ExecutionOutcome::Failed(INVALID_CONFIGURATION)
+        );
+        assert_eq!(result.delivery, Delivery::NotSent);
+    }
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn miboxer_scene_posts_one_scene_without_preflight() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        accept_ok(&listener).await;
+        accept_ok(&listener).await
+    });
+    let plugin = HomeAssistantPlugin::new(
+        ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
+        Arc::new(FixtureSecret),
+        ManualClock::new(),
+    );
+    let target = setup(&plugin, &url, 1).await;
+    let result = finished(
+        plugin
+            .execute(execution(
+                &target,
+                MIBOXER_SCENE,
+                json!({"entityId":"scene.desk_strip_flash"}),
+            ))
+            .await,
+    );
+    assert_eq!(result.outcome, ExecutionOutcome::Success);
+    assert_eq!(result.delivery, Delivery::Accepted);
+    let action = server.await.unwrap();
+    assert_eq!(
+        action.line,
+        "POST /proxy/ha/api/services/scene/turn_on HTTP/1.1"
+    );
+    assert!(action.authorized && action.json);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&action.body).unwrap(),
+        json!({"entity_id":"scene.desk_strip_flash"})
+    );
+}
+
+#[tokio::test]
+async fn miboxer_scene_rejects_broadcast_and_overrides_before_network_io() {
+    let transport = RecordingTransport::with_replies([status_response(200)]);
+    let requests = transport.requests.clone();
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    for params in invalid_scene_params() {
+        let result = finished(
+            plugin
+                .execute(execution(&target, MIBOXER_SCENE, params))
+                .await,
+        );
+        assert_eq!(
+            result.outcome,
+            ExecutionOutcome::Failed(INVALID_CONFIGURATION)
+        );
+        assert_eq!(result.delivery, Delivery::NotSent);
+    }
+    assert_eq!(requests.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -656,4 +925,26 @@ fn registration_and_plugin_schema_match_contract() {
         service.is_valid(&json!({"domain":"light","service":"turn_on","entityId":"light.fixture"}))
     );
     assert!(!service.is_valid(&json!({"domain":"light","service":"turn_on","entityId":"light.fixture","data":{"entity_id":"light.other"}})));
+    for (id, entity, invalid_params) in [
+        (MIBOXER_FLASH, "light.fixture", invalid_flash_params()),
+        (
+            MIBOXER_SCENE,
+            "scene.desk_strip_flash",
+            invalid_scene_params(),
+        ),
+    ] {
+        let action = wire["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|action| action["id"] == id)
+            .unwrap();
+        let schema = jsonschema::draft7::options()
+            .build(&action["paramsSchema"])
+            .unwrap();
+        assert!(schema.is_valid(&json!({"entityId":entity})));
+        for params in invalid_params {
+            assert!(!schema.is_valid(&params));
+        }
+    }
 }

@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Short native flash on one Home Assistant light",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entityId"],
+  "properties": {
+    "entityId": {
+      "type": "string",
+      "pattern": "^light\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+      "not": { "const": "light.all" }
+    }
+  }
+}

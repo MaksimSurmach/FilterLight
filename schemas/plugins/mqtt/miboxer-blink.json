@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["device"],
+  "properties": {
+    "device": {
+      "type": "string",
+      "description": "The Zigbee2MQTT friendly name of an individual MiBoxer strip.",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?![\\s\\S])",
+      "not": { "pattern": "^(?:[Bb][Rr][Ii][Dd][Gg][Ee]|[Aa][Ll][Ll])$" }
+    }
+  }
+}

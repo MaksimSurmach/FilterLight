@@ -59,6 +59,26 @@
       "text": "Home Assistant could not find the requested service. Refresh the target capabilities and select an available service."
     }
   },
+  "ha.flash_unsupported": {
+    "code": "ha.flash_unsupported",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.flash_unsupported",
+      "severity": "Error",
+      "text": "Home Assistant could not verify a single flash-capable light. No flash was sent. Check the entity ID and choose a light that supports flash."
+    }
+  },
+  "ha.light_unavailable": {
+    "code": "ha.light_unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.light_unavailable",
+      "severity": "Error",
+      "text": "Home Assistant cannot determine the current light state. No flash was sent. Check the light connection and try again when it is available."
+    }
+  },
   "mqtt.invalid_config": {
     "code": "mqtt.invalid_config",
     "severity": "Error",

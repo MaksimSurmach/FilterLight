@@ -1,5 +1,5 @@
 use crate::{
-    BAD_EVIDENCE,
+    BAD_EVIDENCE, FLASH_UNSUPPORTED, LIGHT_UNAVAILABLE,
     input::{CALL_SERVICE, entity_id},
 };
 use fl_domain::{
@@ -38,6 +38,36 @@ struct State {
 #[derive(Deserialize)]
 struct Attributes {
     supported_features: Option<u64>,
+    // Home Assistant light groups expose their member entity IDs here.
+    entity_id: Option<IgnoredAny>,
+}
+
+impl Attributes {
+    fn supports_flash(&self) -> bool {
+        self.supported_features
+            .is_some_and(|bits| bits & LIGHT_FLASH != 0)
+    }
+}
+
+pub(crate) fn require_native_flash(bytes: &[u8], entity: &str) -> Result<(), PluginFault> {
+    #[derive(Deserialize)]
+    struct LightState {
+        entity_id: String,
+        state: String,
+        attributes: Attributes,
+    }
+
+    let light: LightState = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
+    if light.entity_id != entity || light.attributes.entity_id.is_some() {
+        return Err(FLASH_UNSUPPORTED);
+    }
+    if !matches!(light.state.as_str(), "on" | "off") {
+        return Err(LIGHT_UNAVAILABLE);
+    }
+    if !light.attributes.supports_flash() {
+        return Err(FLASH_UNSUPPORTED);
+    }
+    Ok(())
 }
 
 pub(crate) fn has_service(bytes: &[u8], domain: &str, service: &str) -> Result<bool, PluginFault> {
@@ -62,10 +92,7 @@ pub(crate) fn snapshot(
         .into_iter()
         .filter(|state| state.entity_id.starts_with("light.") && entity_id(&state.entity_id))
     {
-        let supports_flash = state
-            .attributes
-            .supported_features
-            .is_some_and(|bits| bits & LIGHT_FLASH != 0);
+        let supports_flash = state.attributes.supports_flash();
         if lights.insert(state.entity_id, supports_flash).is_some() {
             return Err(BAD_EVIDENCE);
         }

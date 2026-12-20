@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Activate one Home Assistant scene",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entityId"],
+  "properties": {
+    "entityId": {
+      "type": "string",
+      "pattern": "^scene\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+      "not": { "const": "scene.all" }
+    }
+  }
+}

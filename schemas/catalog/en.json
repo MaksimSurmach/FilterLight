@@ -36,6 +36,16 @@
       "template": "Home Assistant could not find the requested service. Refresh the target capabilities and select an available service.",
       "parameters": {}
     },
+    "ha.flash_unsupported": {
+      "defaultSeverity": "Error",
+      "template": "Home Assistant could not verify a single flash-capable light. No flash was sent. Check the entity ID and choose a light that supports flash.",
+      "parameters": {}
+    },
+    "ha.light_unavailable": {
+      "defaultSeverity": "Error",
+      "template": "Home Assistant cannot determine the current light state. No flash was sent. Check the light connection and try again when it is available.",
+      "parameters": {}
+    },
     "mqtt.invalid_config": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not use this MQTT target or publication. Check the broker, TLS settings, topic, and publication parameters.",

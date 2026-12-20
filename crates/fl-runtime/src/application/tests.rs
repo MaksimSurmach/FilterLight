@@ -456,9 +456,19 @@ impl fl_plugin_home_assistant::HaTransport for HaFixture {
         Box::pin(async move {
             assert!(request.token() == b"synthetic-token");
             let evidence = match request.method {
+                HaMethod::Get if request.url().ends_with("/api/states/light.strip") => {
+                    br#"{"entity_id":"light.strip","state":"off","attributes":{"supported_features":8}}"#.to_vec()
+                }
                 HaMethod::Get => {
                     assert!(request.url().ends_with("/api/"));
                     br#"{"message":"API running."}"#.to_vec()
+                }
+                HaMethod::Post if request.url().ends_with("/api/services/scene/turn_on") => {
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(request.body().unwrap()).unwrap(),
+                        json!({"entity_id":"scene.desk_strip_flash"})
+                    );
+                    Vec::new()
                 }
                 HaMethod::Post => {
                     assert!(request.url().ends_with("/api/services/light/turn_on"));
@@ -512,7 +522,15 @@ impl fl_plugin_mqtt::MqttTransport for MqttFixture {
         request: fl_plugin_mqtt::PublishRequest,
     ) -> fl_plugin_mqtt::TransportFuture<'_, fl_plugin_mqtt::PublishReceipt> {
         Box::pin(async move {
-            assert_eq!(request.qos, fl_plugin_mqtt::DeliveryQos::AtLeastOnce);
+            use fl_plugin_mqtt::DeliveryQos;
+            let delivery = if request.topic == "zigbee2mqtt/desk_strip/set" {
+                assert_eq!(request.qos, DeliveryQos::AtMostOnce);
+                assert!(!request.retain);
+                Delivery::Accepted
+            } else {
+                assert_eq!(request.qos, DeliveryQos::AtLeastOnce);
+                Delivery::Confirmed
+            };
             self.0
                 .lock()
                 .unwrap()
@@ -520,7 +538,7 @@ impl fl_plugin_mqtt::MqttTransport for MqttFixture {
                 .push((request.event_id, request.topic, request.payload));
             fl_plugin_mqtt::PublishReceipt {
                 event_id: request.event_id,
-                delivery: Delivery::Confirmed,
+                delivery,
                 result: Ok(()),
             }
         })
@@ -560,12 +578,23 @@ fn multi_vendor_document() -> Value {
              "secrets":{"password":"secret://mqtt/password"}}
         ],
         "pipelines":[{
-            "id":"drops","name":"Verified drops","trigger":{"type":"drop"},
+            "id":"drops","name":"Verified drops","trigger":{"type":"drop","name":["divine"]},
             "stages":[{"stageId":"verified","use":"require_game_session"}],
             "actions":[
                 {"target":"ha","action":"call_service","params":{"domain":"light","service":"turn_on","entityId":"light.fixture"}},
                 {"target":"mqtt","action":"publish","params":{"topic":"fixture/command","payload":"ON","qos":1}}
             ]
+        },{
+            "id":"strips","name":"MiBoxer strips","trigger":{"type":"drop","name":["strip-alert"]},
+            "stages":[{"stageId":"verified","use":"require_game_session"}],
+            "actions":[
+                {"target":"ha","action":"miboxer_flash","params":{"entityId":"light.strip"}},
+                {"target":"mqtt","action":"miboxer_blink","params":{"device":"desk_strip"}}
+            ]
+        },{
+            "id":"wifi","name":"Smart Life","trigger":{"type":"drop","name":["wifi-alert"]},
+            "stages":[{"stageId":"verified","use":"require_game_session"}],
+            "actions":[{"target":"ha","action":"miboxer_scene","params":{"entityId":"scene.desk_strip_flash"}}]
         }]
     })
 }
@@ -685,6 +714,51 @@ fn registered_ha_and_mqtt_consume_the_same_verified_event_and_worker_secrets() {
         assert_eq!(http.lock().unwrap().len(), 3);
         assert_eq!(mqtt.lock().unwrap().sends[1].0, EventId(11));
         assert_eq!(app.snapshot()["runTraces"][0]["summary"]["outcome"], "ok");
+
+        app.verified(
+            12,
+            EventId(12),
+            clock.now(),
+            fixture_session(),
+            "strip-alert".into(),
+        );
+        drain_vendor(&mut app, &mut inbox).await;
+        assert_eq!(app.snapshot()["runTraces"][0]["summary"]["outcome"], "ok");
+        assert_eq!(
+            &http.lock().unwrap()[3..],
+            &[
+                (fl_plugin_home_assistant::HaMethod::Get, Value::Null),
+                (
+                    fl_plugin_home_assistant::HaMethod::Post,
+                    json!({"entity_id":"light.strip","flash":"short"})
+                ),
+            ]
+        );
+        assert_eq!(
+            &mqtt.lock().unwrap().sends[2..],
+            &[(
+                EventId(12),
+                "zigbee2mqtt/desk_strip/set".into(),
+                br#"{"effect":"blink"}"#.to_vec()
+            ),]
+        );
+        app.verified(
+            13,
+            EventId(13),
+            clock.now(),
+            fixture_session(),
+            "wifi-alert".into(),
+        );
+        drain_vendor(&mut app, &mut inbox).await;
+        assert_eq!(app.snapshot()["runTraces"][0]["summary"]["outcome"], "ok");
+        assert_eq!(
+            &http.lock().unwrap()[5..],
+            &[(
+                fl_plugin_home_assistant::HaMethod::Post,
+                json!({"entity_id":"scene.desk_strip_flash"})
+            )]
+        );
+        assert_eq!(mqtt.lock().unwrap().sends.len(), 3);
         app.shutdown();
         drain_vendor(&mut app, &mut inbox).await;
         assert!(app.stopped());

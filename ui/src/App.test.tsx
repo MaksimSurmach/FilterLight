@@ -185,6 +185,71 @@ test("secret_field_never_displays_saved_value", async () => {
   expect(screen.getByRole("main").textContent).not.toContain("secret://");
 });
 
+test.each([
+  {
+    name: "Fixture Home Assistant",
+    targetId: "ha-fixture",
+    action: "miboxer_scene",
+    label: "Smart Life scene entity",
+    key: "entityId",
+    value: "scene.desk_strip_flash",
+  },
+  {
+    name: "Fixture Home Assistant",
+    targetId: "ha-fixture",
+    action: "miboxer_flash",
+    label: "Home Assistant light entity",
+    key: "entityId",
+    value: "light.desk_strip",
+  },
+  {
+    name: "Fixture MQTT",
+    targetId: "mqtt-fixture",
+    action: "miboxer_blink",
+    label: "Zigbee2MQTT device name",
+    key: "device",
+    value: "desk_strip",
+  },
+])(
+  "$action requires a destination and fresh confirmation",
+  async ({ name, targetId, action, label, key, value }) => {
+    const core = new MemoryCore(true);
+    await setup(core);
+    click("Targets");
+    click(new RegExp(name));
+    await screen.findAllByRole("option", { name: /MiBoxer/ });
+    enter("Action", action);
+    expect(screen.getByRole("button", { name: "Test Action" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    enter(label, value + "_old");
+    click("Test Action");
+    enter(label, value);
+    expect(
+      screen.queryByRole("button", { name: "Confirm Test Action" }),
+    ).toBeNull();
+    const sends = () =>
+      core.calls.filter(({ method }) => method === "plugins.testAction");
+    expect(sends()).toHaveLength(0);
+    click("Test Action");
+    click("Confirm Test Action");
+    await waitFor(() =>
+      expect(sends()).toEqual([
+        {
+          method: "plugins.testAction",
+          params: {
+            targetId,
+            action,
+            params: { [key]: value },
+            confirmed: true,
+          },
+        },
+      ]),
+    );
+  },
+);
+
 test("paused_mode_cannot_silently_send_test", async () => {
   const core = new MemoryCore(true, "Paused");
   await setup(core);

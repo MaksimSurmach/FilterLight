@@ -514,6 +514,10 @@ async fn registered_plugin_routes_actions_and_probes_to_the_same_connection() {
     assert_eq!(manifest.actions[0].id.0, "publish");
     assert_eq!(manifest.actions[0].execution, ExecutionKind::Instant);
     assert!(!manifest.actions[0].supports_cancel);
+    assert_eq!(manifest.actions[1].id.0, "miboxer_blink");
+    assert_eq!(manifest.actions[1].execution, ExecutionKind::Instant);
+    assert!(!manifest.actions[1].supports_cancel);
+    assert!(!manifest.actions[1].supports_restore);
     let target = TargetHandle {
         id: TargetId("fixture".into()),
         generation: Generation(5),
@@ -553,8 +557,8 @@ async fn registered_plugin_routes_actions_and_probes_to_the_same_connection() {
         })
         .await
         .unwrap();
-    let request = Execution {
-        id: ExecutionId(7),
+    let request = |id, action: &str, params| Execution {
+        id: ExecutionId(id),
         intent: Intent {
             id: IntentId(8),
             run: RunId(9),
@@ -562,9 +566,8 @@ async fn registered_plugin_routes_actions_and_probes_to_the_same_connection() {
             session: None,
             target: target.clone(),
             resource: ResourceKey("fixture-broker".into()),
-            action: ActionId("publish".into()),
-            params: encode_invocation(EventId(22), r#"{"topic":"fixture/command","payload":"ON"}"#)
-                .unwrap(),
+            action: ActionId(action.into()),
+            params,
             priority: 10,
             start_deadline: clock.deadline(),
             duration: Duration::ZERO,
@@ -572,7 +575,13 @@ async fn registered_plugin_routes_actions_and_probes_to_the_same_connection() {
         deadline: clock.deadline(),
         cancellation: Arc::new(FakeCancellation::default()),
     };
-    let (result, wire) = tokio::join!(plugin.execute(request), broker.publication());
+    let publish =
+        encode_invocation(EventId(22), r#"{"topic":"fixture/command","payload":"ON"}"#).unwrap();
+    let blink = encode_invocation(EventId(23), r#"{"device":"desk_strip"}"#).unwrap();
+    let (result, wire) = tokio::join!(
+        plugin.execute(request(7, "publish", publish.clone())),
+        broker.publication()
+    );
     assert!(matches!(
         result,
         ExecutionCompletion::Finished(ActionResult {
@@ -585,6 +594,43 @@ async fn registered_plugin_routes_actions_and_probes_to_the_same_connection() {
     ));
     assert_eq!(wire.payload.as_ref(), b"ON");
     assert_eq!(wire.topic, "fixture/command");
+
+    for (action, params) in [
+        ("miboxer_blink", publish),
+        ("publish", blink.clone()),
+        ("unknown", blink.clone()),
+    ] {
+        assert!(matches!(
+            plugin.execute(request(8, action, params)).await,
+            ExecutionCompletion::Finished(ActionResult {
+                delivery: Delivery::NotSent,
+                outcome: ExecutionOutcome::Failed(PluginFault {
+                    code: ProblemCode("mqtt.invalid_config"),
+                    kind: FaultKind::Rejected,
+                }),
+                ..
+            })
+        ));
+    }
+    let (result, wire) = tokio::join!(
+        plugin.execute(request(9, "miboxer_blink", blink)),
+        broker.publication()
+    );
+    assert!(matches!(
+        result,
+        ExecutionCompletion::Finished(ActionResult {
+            execution_id: ExecutionId(9),
+            generation: Generation(5),
+            delivery: Delivery::Accepted,
+            outcome: ExecutionOutcome::Success,
+            ..
+        })
+    ));
+    assert_eq!(wire.topic, "zigbee2mqtt/desk_strip/set");
+    assert_eq!(wire.payload.as_ref(), br#"{"effect":"blink"}"#);
+    assert_eq!(wire.qos, rumqttc::QoS::AtMostOnce);
+    assert!(!wire.retain);
+
     assert_eq!(secrets.0.load(Ordering::Relaxed), 1);
     plugin.teardown(target.clone()).await.unwrap();
     assert!(
@@ -659,8 +705,71 @@ fn embedded_manifest_schemas_and_runtime_reject_invalid_settings() {
         r#"{"topic":"fixture","payload":{"state":"ok"}}"#,
     )
     .unwrap();
-    let request = decode_invocation(&params, MonoTime::default()).unwrap();
+    let request = decode_invocation("publish", &params, MonoTime::default()).unwrap();
     assert_eq!(request.payload, br#"{"state":"ok"}"#);
     assert_eq!(request.qos, DeliveryQos::AtMostOnce);
     assert!(!request.retain);
+}
+
+#[test]
+fn miboxer_blink_schema_and_runtime_require_a_single_device_name() {
+    let schema = serde_json::from_str(MIBOXER_BLINK_SCHEMA).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let max_device = "a".repeat(64);
+    let too_long = "a".repeat(65);
+    for (name, expected) in [
+        ("0", true),
+        ("desk_strip-2", true),
+        ("all-strips", true),
+        (max_device.as_str(), true),
+        (too_long.as_str(), false),
+        ("", false),
+        ("_desk", false),
+        ("-desk", false),
+        ("desk/strip", false),
+        ("desk+", false),
+        ("#", false),
+        ("desk.strip", false),
+        ("desk strip", false),
+        ("desk\n", false),
+        ("déploiement", false),
+        ("bridge", false),
+        ("BRIDGE", false),
+        ("all", false),
+        ("All", false),
+    ] {
+        let value = serde_json::json!({"device": name});
+        let raw_invocation = serde_json::json!({"eventId": 1, "params": value});
+        assert_eq!(validator.is_valid(&value), expected, "{name:?}");
+        assert_eq!(
+            encode_invocation(EventId(1), &value.to_string()).is_ok(),
+            expected,
+            "{name:?}"
+        );
+        assert_eq!(
+            decode_invocation(
+                "miboxer_blink",
+                &raw_invocation.to_string(),
+                MonoTime::default()
+            )
+            .is_ok(),
+            expected,
+            "{name:?}"
+        );
+    }
+    for value in [
+        serde_json::json!({}),
+        serde_json::json!({"device": null}),
+        serde_json::json!({"device": 55}),
+        serde_json::json!({"device": "desk_strip", "topic": "another/route"}),
+        serde_json::json!({"device": "desk_strip", "payload": "ON"}),
+        serde_json::json!({"device": "desk_strip", "qos": 1, "retain": true}),
+        serde_json::json!({"device": "desk_strip", "topic": "arbitrary", "payload": "ON"}),
+    ] {
+        assert!(!validator.is_valid(&value), "{value}");
+        assert!(
+            encode_invocation(EventId(1), &value.to_string()).is_err(),
+            "{value}"
+        );
+    }
 }

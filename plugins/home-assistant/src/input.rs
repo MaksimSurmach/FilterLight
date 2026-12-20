@@ -12,6 +12,8 @@ const MAX_CONFIG_BYTES: usize = 4096;
 const MAX_ACTION_BYTES: usize = 64 * 1024;
 pub(crate) const FIRE_EVENT: &str = "fire_event";
 pub(crate) const CALL_SERVICE: &str = "call_service";
+pub(crate) const MIBOXER_FLASH: &str = "miboxer_flash";
+pub(crate) const MIBOXER_SCENE: &str = "miboxer_scene";
 
 pub(crate) struct Settings {
     pub base: Url,
@@ -87,6 +89,20 @@ struct ServiceCall {
     data: Map<String, Value>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SingleEntity {
+    entity_id: String,
+}
+
+impl SingleEntity {
+    fn parse(params: &str, domain: &str) -> Option<String> {
+        let Self { entity_id } = serde_json::from_str(params).ok()?;
+        let (actual_domain, object) = entity_id.split_once('.')?;
+        (actual_domain == domain && identifier(object) && object != "all").then_some(entity_id)
+    }
+}
+
 fn decode_entity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
 }
@@ -95,6 +111,12 @@ pub(crate) enum Operation {
     Status,
     Services,
     States,
+    State {
+        entity: String,
+    },
+    MiBoxerFlash {
+        entity: String,
+    },
     FireEvent {
         event: String,
         data: Vec<u8>,
@@ -143,8 +165,30 @@ impl Operation {
                     data: encode(data)?,
                 })
             }
+            MIBOXER_FLASH => {
+                let entity = SingleEntity::parse(params, "light")?;
+                Some(Self::MiBoxerFlash { entity })
+            }
+            MIBOXER_SCENE => {
+                let entity = SingleEntity::parse(params, "scene")?;
+                Self::turn_on_entity("scene", entity, Map::new())
+            }
             _ => None,
         }
+    }
+
+    pub fn short_light_flash(entity: String) -> Option<Self> {
+        let data = Map::from_iter([("flash".into(), Value::String("short".into()))]);
+        Self::turn_on_entity("light", entity, data)
+    }
+
+    fn turn_on_entity(domain: &str, entity: String, mut data: Map<String, Value>) -> Option<Self> {
+        data.insert("entity_id".into(), Value::String(entity));
+        Some(Self::CallService {
+            domain: domain.into(),
+            service: "turn_on".into(),
+            data: encode(data)?,
+        })
     }
 
     pub fn request(self, base: &Url, token: SecretLease, timeout: Duration) -> Option<HaRequest> {
@@ -164,6 +208,11 @@ impl Operation {
                 segments.push("states");
                 (None, 1024 * 1024)
             }
+            Self::State { entity } => {
+                segments.extend(["states", &entity]);
+                (None, 16 * 1024)
+            }
+            Self::MiBoxerFlash { .. } => return None,
             Self::FireEvent { event, data } => {
                 segments.extend(["events", &event]);
                 (Some(data), 0)

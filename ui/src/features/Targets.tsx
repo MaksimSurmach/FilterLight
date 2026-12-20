@@ -19,7 +19,7 @@ import {
   textValue,
 } from "../shared/ui";
 import { useTask } from "../shared/useTask";
-import { defaultAction, defaultParams } from "./action-defaults";
+import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
 import {
   type ConfigActions,
   patchConfig,
@@ -50,13 +50,28 @@ function TargetTest({
   const initial =
     choices.find(({ id }) => id === suggested.id)?.id ?? choices[0]?.id ?? "";
   const [action, setAction] = useState(initial);
-  const [params, setParams] = useState(() =>
-    textValue(defaultParams(target.plugin, initial)),
-  );
+  const strip = miBoxerAction(target.plugin, action);
+  function initialParams(id: string) {
+    return miBoxerAction(target.plugin, id)
+      ? ""
+      : textValue(defaultParams(target.plugin, id));
+  }
+  const [params, setParams] = useState(() => initialParams(initial));
+  const stripParams = strip ? { [strip.key]: params } : undefined;
   const [confirm, setConfirm] = useState(false);
   const [trace, setTrace] = useState<RunTrace>();
   const task = useTask();
-  const available = actions.can("plugins.testAction") && !task.busy && !!action;
+  const available =
+    actions.can("plugins.testAction") &&
+    !task.busy &&
+    !!action &&
+    (!strip || !!params.trim());
+
+  function edit(value: string) {
+    setParams(value);
+    setConfirm(false);
+    setTrace(undefined);
+  }
 
   return (
     <Panel title="Test action">
@@ -71,29 +86,52 @@ function TargetTest({
             onChange={(event) => {
               const id = event.currentTarget.value;
               setAction(id);
-              setParams(textValue(defaultParams(target.plugin, id)));
-              setConfirm(false);
+              edit(initialParams(id));
             }}
           >
             {choices.map(({ id }) => (
               <option key={`form-${id}`} value={id}>
-                {id}
+                {miBoxerAction(target.plugin, id)?.name ?? id}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Action parameters (JSON)">
-          <textarea
-            className="small-code"
-            value={params}
-            disabled={task.busy}
-            spellCheck={false}
-            onChange={(event) => {
-              setParams(event.currentTarget.value);
-              setConfirm(false);
-            }}
-          />
-        </Field>
+        {strip ? (
+          <>
+            <Field label={strip.label}>
+              <input
+                value={params}
+                placeholder={strip.example}
+                spellCheck={false}
+                disabled={task.busy}
+                onChange={(event) => edit(event.currentTarget.value)}
+              />
+            </Field>
+            <p className="muted">{strip.hint}</p>
+            {params && (
+              <details>
+                <summary>Pipeline action JSON</summary>
+                <pre>
+                  {textValue({
+                    target: target.id,
+                    action,
+                    params: stripParams,
+                  })}
+                </pre>
+              </details>
+            )}
+          </>
+        ) : (
+          <Field label="Action parameters (JSON)">
+            <textarea
+              className="small-code"
+              value={params}
+              disabled={task.busy}
+              spellCheck={false}
+              onChange={(event) => edit(event.currentTarget.value)}
+            />
+          </Field>
+        )}
         <div className="toolbar">
           <button
             type="button"
@@ -108,7 +146,11 @@ function TargetTest({
             <Notice code="app.execution_suppressed" />
           ) : (
             <div className="confirm">
-              <p>Send this action to {target.name}?</p>
+              <p>
+                {strip
+                  ? `Run ${strip.name} for ${params} through ${target.name}?`
+                  : `Send this action to ${target.name}?`}
+              </p>
               <div className="toolbar">
                 <button type="button" onClick={() => setConfirm(false)}>
                   Cancel
@@ -119,7 +161,7 @@ function TargetTest({
                   disabled={!available}
                   onClick={() =>
                     void task.run(async () => {
-                      const value = parseJson(params);
+                      const value = stripParams ?? parseJson(params);
                       if (!isRecord(value))
                         throw new RpcError("rpc.invalid_params", ["/params"]);
                       setConfirm(false);

@@ -1,3 +1,8 @@
+import flashSchema from "../../../schemas/plugins/home-assistant/miboxer-flash.json";
+import sceneSchema from "../../../schemas/plugins/home-assistant/miboxer-scene.json";
+import blinkSchema from "../../../schemas/plugins/mqtt/miboxer-blink.json";
+import mqttSchema from "../../../schemas/plugins/mqtt/config.json";
+import publishSchema from "../../../schemas/plugins/mqtt/publish-params.json";
 import firstRun from "../../../tests/contracts/fixtures/config/config-document/valid/first-run.json";
 import complete from "../../../tests/contracts/fixtures/config/config-document/valid/complete-v1.json";
 import appSnapshot from "../../../tests/contracts/fixtures/domain/app-view/valid/application-snapshot.json";
@@ -178,8 +183,38 @@ export class MemoryCore implements CoreClient {
         )
           throw new RpcError("rpc.invalid_params", ["/filters"]);
         return null;
-      case "plugins.list":
-        return [haManifest];
+      case "plugins.list": {
+        const instant = (id: string, paramsSchema: object) => ({
+          id,
+          version: 1,
+          paramsSchema,
+          execution: "instant",
+          supportsCancel: false,
+          supportsRestore: false,
+        });
+        return [
+          {
+            ...haManifest,
+            actions: [
+              ...haManifest.actions,
+              instant("miboxer_scene", sceneSchema),
+              instant("miboxer_flash", flashSchema),
+            ],
+          },
+          {
+            id: "mqtt",
+            name: "MQTT",
+            version: "1.0.0",
+            kind: "action",
+            connection: "local_push",
+            configSchema: mqttSchema,
+            actions: [
+              instant("publish", publishSchema),
+              instant("miboxer_blink", blinkSchema),
+            ],
+          },
+        ];
+      }
       case "runs.get":
         return this.trace.summary.runId === params.runId
           ? this.trace

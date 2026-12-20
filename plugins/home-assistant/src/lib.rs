@@ -23,7 +23,7 @@ use fl_domain::{
     ids::{ActionId, Generation, PluginId, Revision, SecretLease, TargetId},
     time::{Clock, MonoTime},
 };
-use input::{CALL_SERVICE, FIRE_EVENT, Operation, Settings};
+use input::{CALL_SERVICE, FIRE_EVENT, MIBOXER_FLASH, MIBOXER_SCENE, Operation, Settings};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, btree_map::Entry},
@@ -42,6 +42,10 @@ pub const HA_UNAVAILABLE: (ProblemCode, Severity) =
     (ProblemCode("ha.unavailable"), Severity::Error);
 pub const HA_CAPABILITY_MISSING: (ProblemCode, Severity) =
     (ProblemCode("ha.capability_missing"), Severity::Error);
+pub const HA_FLASH_UNSUPPORTED: (ProblemCode, Severity) =
+    (ProblemCode("ha.flash_unsupported"), Severity::Error);
+pub const HA_LIGHT_UNAVAILABLE: (ProblemCode, Severity) =
+    (ProblemCode("ha.light_unavailable"), Severity::Error);
 
 const CONFIG_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -54,6 +58,14 @@ const EVENT_SCHEMA: &str = include_str!(concat!(
 const SERVICE_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../schemas/plugins/home-assistant/call-service.json"
+));
+const MIBOXER_FLASH_SCHEMA: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../schemas/plugins/home-assistant/miboxer-flash.json"
+));
+const MIBOXER_SCENE_SCHEMA: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../schemas/plugins/home-assistant/miboxer-scene.json"
 ));
 
 const INVALID_CONFIGURATION: PluginFault = PluginFault {
@@ -83,6 +95,14 @@ const BAD_EVIDENCE: PluginFault = PluginFault {
 const CAPABILITY_MISSING: PluginFault = PluginFault {
     kind: FaultKind::Rejected,
     code: HA_CAPABILITY_MISSING.0,
+};
+const FLASH_UNSUPPORTED: PluginFault = PluginFault {
+    kind: FaultKind::Unsupported,
+    code: HA_FLASH_UNSUPPORTED.0,
+};
+const LIGHT_UNAVAILABLE: PluginFault = PluginFault {
+    kind: FaultKind::Busy,
+    code: HA_LIGHT_UNAVAILABLE.0,
 };
 const STATE_FAULT: PluginFault = PluginFault {
     kind: FaultKind::Protocol,
@@ -198,6 +218,8 @@ impl<T: HaTransport + 'static> ActionPlugin for HomeAssistantPlugin<T> {
             actions: vec![
                 action(FIRE_EVENT, EVENT_SCHEMA),
                 action(CALL_SERVICE, SERVICE_SCHEMA),
+                action(MIBOXER_FLASH, MIBOXER_FLASH_SCHEMA),
+                action(MIBOXER_SCENE, MIBOXER_SCENE_SCHEMA),
             ],
         }
     }
@@ -383,14 +405,50 @@ impl<T: HaTransport> Worker<T> {
         operation: Operation,
         deadline: MonoTime,
     ) -> Result<HaResponse, PluginFault> {
+        let reads_entity = matches!(operation, Operation::State { .. });
         let request = self.prepare(target, operation, deadline).await?;
         let response = self
             .send(request)
             .await
             .map_err(|error| transport_fault(error).0)?;
         target.observe(&*self.clock, &response)?;
+        if reads_entity && response.status == 404 {
+            return Err(FLASH_UNSUPPORTED);
+        }
         status(response.status)?;
         Ok(response)
+    }
+
+    async fn prepare_action(
+        &self,
+        target: &Target,
+        operation: Operation,
+        deadline: MonoTime,
+    ) -> Result<(HaRequest, Option<(String, String)>), PluginFault> {
+        let operation = match operation {
+            Operation::MiBoxerFlash { entity } => {
+                let response = self
+                    .read(
+                        target,
+                        Operation::State {
+                            entity: entity.clone(),
+                        },
+                        deadline,
+                    )
+                    .await?;
+                capability::require_native_flash(&response.evidence, &entity)?;
+                Operation::short_light_flash(entity).ok_or(INVALID_CONFIGURATION)?
+            }
+            operation => operation,
+        };
+        let service = match &operation {
+            Operation::CallService {
+                domain, service, ..
+            } => Some((domain.clone(), service.clone())),
+            _ => None,
+        };
+        let request = self.prepare(target, operation, deadline).await?;
+        Ok((request, service))
     }
 
     async fn confirm_rejected_service(
@@ -437,26 +495,23 @@ impl<T: HaTransport> Worker<T> {
             return cancelled(Delivery::NotSent);
         }
         let action = &execution.intent.action.0;
-        if !matches!(action.as_str(), FIRE_EVENT | CALL_SERVICE) {
+        if !matches!(
+            action.as_str(),
+            FIRE_EVENT | CALL_SERVICE | MIBOXER_FLASH | MIBOXER_SCENE
+        ) {
             return not_sent(PluginFault::UNSUPPORTED);
         }
         let Some(operation) = Operation::action(action, &execution.intent.params) else {
             return not_sent(INVALID_CONFIGURATION);
         };
-        let service = match &operation {
-            Operation::CallService {
-                domain, service, ..
-            } => Some((domain.clone(), service.clone())),
-            _ => None,
-        };
         let target = match self.target(&execution.intent.target) {
             Ok(target) => target,
             Err(error) => return not_sent(error),
         };
-        let request = tokio::select! {
+        let (request, service) = tokio::select! {
             biased;
             () = execution.cancellation.cancelled() => return cancelled(Delivery::NotSent),
-            request = self.prepare(&target, operation, execution.deadline) => match request {
+            request = self.prepare_action(&target, operation, execution.deadline) => match request {
                 Ok(request) => request,
                 Err(error) => return not_sent(error),
             },

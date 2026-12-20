@@ -51,7 +51,8 @@ pub const MQTT_PUBLISH_TIMEOUT: (ProblemCode, Severity) =
     (ProblemCode("mqtt.publish_timeout"), Severity::Error);
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
-const ACTION: &str = "publish";
+const PUBLISH_ACTION: &str = "publish";
+const MIBOXER_BLINK_ACTION: &str = "miboxer_blink";
 const CONFIG_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../schemas/plugins/mqtt/config.json"
@@ -59,6 +60,10 @@ const CONFIG_SCHEMA: &str = include_str!(concat!(
 const PARAMS_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../schemas/plugins/mqtt/publish-params.json"
+));
+const MIBOXER_BLINK_SCHEMA: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../schemas/plugins/mqtt/miboxer-blink.json"
 ));
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -155,14 +160,20 @@ impl ActionPlugin for MqttPlugin {
             version: env!("CARGO_PKG_VERSION").into(),
             connection: Connection::LocalPush,
             config_schema: SchemaDocument(CONFIG_SCHEMA.into()),
-            actions: vec![ActionDescriptor {
-                id: ActionId(ACTION.into()),
+            actions: [
+                (PUBLISH_ACTION, PARAMS_SCHEMA),
+                (MIBOXER_BLINK_ACTION, MIBOXER_BLINK_SCHEMA),
+            ]
+            .into_iter()
+            .map(|(id, schema)| ActionDescriptor {
+                id: ActionId(id.into()),
                 version: NonZeroU32::MIN,
-                params_schema: SchemaDocument(PARAMS_SCHEMA.into()),
+                params_schema: SchemaDocument(schema.into()),
                 execution: ExecutionKind::Instant,
                 supports_cancel: false,
                 supports_restore: false,
-            }],
+            })
+            .collect(),
         }
     }
 
@@ -340,10 +351,11 @@ impl Worker {
     }
 
     async fn publish(&self, request: &Execution) -> Result<PublishReceipt, MqttFault> {
-        if request.intent.action.0 != ACTION {
-            return Err(MqttFault::Invalid);
-        }
-        let publication = decode_invocation(&request.intent.params, request.deadline)?;
+        let publication = decode_invocation(
+            &request.intent.action.0,
+            &request.intent.params,
+            request.deadline,
+        )?;
         let expected = publication.event_id;
         let target = self.ready(&request.intent.target)?;
         let mut slot = target.session.try_lock().map_err(|_| MqttFault::Busy)?;
