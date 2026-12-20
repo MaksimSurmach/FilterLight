@@ -56,7 +56,6 @@ internal static class SyncRootQuery
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
         };
         try
         {
@@ -64,7 +63,6 @@ internal static class SyncRootQuery
             using var child = Process.Start(start) ?? throw new IOException("Could not start sync-root lookup.");
             using var input = child.StandardInput;
             using var output = child.StandardOutput;
-            using var error = child.StandardError;
             try
             {
                 await input.BaseStream.WriteAsync(payload, token).AsTask().WaitAsync(token).ConfigureAwait(false);

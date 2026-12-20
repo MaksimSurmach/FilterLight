@@ -74,7 +74,7 @@ public sealed class CloudSource : IAsyncDisposable
                 {
                     try
                     {
-                        if (notification.ProcessId != Environment.ProcessId && files.TryGetValue(notification.FileId, out var fileId))
+                        if (!CloudNotification.IsInternal(notification.ProcessId) && files.TryGetValue(notification.FileId, out var fileId))
                             sink(new CloudOpen(fileId, generation, notification.ProcessId, notification.ImagePath, notification.Path, notification.ObservedAt));
                     }
                     catch (Exception) { Failed(); }

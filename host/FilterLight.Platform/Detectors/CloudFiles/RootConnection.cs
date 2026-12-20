@@ -53,7 +53,7 @@ internal sealed unsafe class RootConnection : IDisposable
             if (process != null && process->Size >= sizeof(ProcessInfo))
             {
                 pid = process->Pid;
-                if (pid == Environment.ProcessId || pid == hostPid) return;
+                if (CloudNotification.IsInternal(pid, hostPid)) return;
                 if (process->Image != null) image = CloudImagePaths.Project(new string(process->Image), imagePaths);
             }
             receive(new(info->FileId, pid, image, new string(info->Path), DateTimeOffset.UtcNow));

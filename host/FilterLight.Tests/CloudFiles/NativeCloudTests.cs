@@ -79,13 +79,14 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             var api = new WindowsCloudApi();
             api.Register(owned);
             registered = true;
-            var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var provider = CloudProviderProcess.Connect(owned, _ => Assert.Fail(), () => lost.TrySetResult());
+            var lost = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var provider = CloudProviderProcess.Connect(owned, _ => Assert.Fail(),
+                () => lost.TrySetResult(Thread.CurrentThread.IsThreadPoolThread));
             Assert.NotEqual(Environment.ProcessId, provider.ProcessId);
             using var child = Process.GetProcessById(provider.ProcessId);
             child.Kill();
             await child.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
-            await lost.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.False(await lost.Task.WaitAsync(TimeSpan.FromSeconds(5), token));
         }
         finally
         {

@@ -100,7 +100,11 @@ internal interface ICloudApi
     IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure);
 }
 
-internal readonly record struct CloudNotification(long FileId, uint? ProcessId, string? ImagePath, string Path, DateTimeOffset ObservedAt);
+internal readonly record struct CloudNotification(long FileId, uint? ProcessId, string? ImagePath, string Path, DateTimeOffset ObservedAt)
+{
+    internal static bool IsInternal(uint? pid, uint? peer = null) =>
+        pid.HasValue && (pid == Environment.ProcessId || pid == peer);
+}
 
 internal sealed unsafe class WindowsCloudApi : ICloudApi
 {

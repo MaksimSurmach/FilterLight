@@ -27,8 +27,6 @@ internal sealed class CloudProviderProcess : IDisposable
     private readonly uint workerPid;
     private readonly StreamWriter input;
     private readonly StreamReader output;
-    private readonly StreamReader error;
-    private readonly CancellationTokenSource stop = new();
     private Task pump = Task.CompletedTask;
     private int disposed;
     private int failed;
@@ -41,7 +39,6 @@ internal sealed class CloudProviderProcess : IDisposable
         workerPid = (uint)child.Id;
         input = child.StandardInput;
         output = child.StandardOutput;
-        error = child.StandardError;
     }
 
     internal static CloudProviderProcess Connect(CloudRoot root, Action<CloudNotification> receive, Action failure)
@@ -54,7 +51,6 @@ internal sealed class CloudProviderProcess : IDisposable
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
         };
         try
         {
@@ -63,8 +59,10 @@ internal sealed class CloudProviderProcess : IDisposable
             try
             {
                 provider.WaitForReadyAsync(root).GetAwaiter().GetResult();
-                var token = provider.stop.Token;
-                provider.pump = Task.Run(() => provider.ReplayAsync(receive, failure, token));
+                // Windows redirected output is a synchronous pipe. A dedicated reader
+                // keeps the pool free while the provider waits for a sound open.
+                provider.pump = Task.Factory.StartNew(() => provider.Replay(receive, failure),
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 return provider;
             }
             catch
@@ -90,17 +88,17 @@ internal sealed class CloudProviderProcess : IDisposable
         if (response[0] != Ready) throw new IOException("Unexpected Cloud Files provider response.");
     }
 
-    private async Task ReplayAsync(Action<CloudNotification> receive, Action failure, CancellationToken ct)
+    private void Replay(Action<CloudNotification> receive, Action failure)
     {
         try
         {
             while (Volatile.Read(ref disposed) == 0)
             {
-                var open = await ReadFrameAsync<CloudNotification>(output.BaseStream, ct).ConfigureAwait(false);
+                var open = ReadFrame<CloudNotification>(output.BaseStream);
                 if (open.Path is not { Length: > 0 and <= MaxPathLength } || open.ImagePath?.Length > MaxPathLength ||
                     open.ObservedAt == default || open.ObservedAt.Offset != TimeSpan.Zero)
                     throw new IOException("Invalid Cloud Files provider observation.");
-                if (open.ProcessId != workerPid && open.ProcessId != Environment.ProcessId && Volatile.Read(ref disposed) == 0)
+                if (!CloudNotification.IsInternal(open.ProcessId, workerPid) && Volatile.Read(ref disposed) == 0)
                     receive(open);
             }
         }
@@ -130,16 +128,18 @@ internal sealed class CloudProviderProcess : IDisposable
                 _ = child.WaitForExit(Deadline);
                 throw new IOException("Cloud Files provider shutdown timed out.");
             }
-            if (checkExit && child.ExitCode != 0 && Volatile.Read(ref failed) == 0)
-                throw new IOException("Cloud Files provider shutdown failed.");
         }
         catch (Win32Exception ex) { shutdownError = new IOException("Cloud Files provider shutdown failed.", ex); }
         catch (IOException ex) { shutdownError = ex; }
         finally
         {
-            stop.Cancel();
             // Observe the pump even when the child required termination.
-            try { pump.WaitAsync(Deadline).GetAwaiter().GetResult(); }
+            try
+            {
+                pump.WaitAsync(Deadline).GetAwaiter().GetResult();
+                if (checkExit && child.HasExited && child.ExitCode != 0 && Volatile.Read(ref failed) == 0)
+                    shutdownError ??= new IOException("Cloud Files provider shutdown failed.");
+            }
             catch (Exception ex) when (ex is TimeoutException or IOException or InvalidOperationException)
             {
                 shutdownError ??= new IOException("Cloud Files callback drain failed.", ex);
@@ -147,9 +147,7 @@ internal sealed class CloudProviderProcess : IDisposable
             finally
             {
                 output.Dispose();
-                error.Dispose();
                 child.Dispose();
-                stop.Dispose();
             }
         }
         if (shutdownError is not null) throw shutdownError;
@@ -167,7 +165,7 @@ internal sealed class CloudProviderProcess : IDisposable
         int result = 1;
         try
         {
-            var request = await ReadFrameAsync<Request>(input, token).AsTask().WaitAsync(token).ConfigureAwait(false);
+            var request = await Task.Run(() => ReadFrame<Request>(input), token).WaitAsync(token).ConfigureAwait(false);
             if (request is not { Directory.Length: > 0 and <= MaxPathLength, Identity.Length: > 0 and <= 64, HostPid: > 0 } ||
                 request.HostPid == Environment.ProcessId) return 2;
             var notifications = Channel.CreateBounded<CloudNotification>(32);
@@ -228,14 +226,14 @@ internal sealed class CloudProviderProcess : IDisposable
         await stream.WriteAsync(payload, ct).ConfigureAwait(false);
     }
 
-    private static async ValueTask<T> ReadFrameAsync<T>(Stream stream, CancellationToken ct)
+    private static T ReadFrame<T>(Stream stream)
     {
         byte[] header = new byte[4];
-        await stream.ReadExactlyAsync(header, ct).ConfigureAwait(false);
+        stream.ReadExactly(header);
         var size = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (size is < 1 or > MaxFrame) throw new IOException("Invalid Cloud Files provider frame size.");
         byte[] payload = new byte[size];
-        await stream.ReadExactlyAsync(payload, ct).ConfigureAwait(false);
+        stream.ReadExactly(payload);
         return JsonSerializer.Deserialize<T>(payload) ?? throw new IOException("Invalid Cloud Files provider frame.");
     }
 }
