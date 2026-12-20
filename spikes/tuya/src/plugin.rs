@@ -259,7 +259,6 @@ fn strip_fault(value: Fault) -> PluginFault {
         Fault::Unsupported => fault(FaultKind::Unsupported, "tuya.capability_missing"),
         Fault::Unconfirmed => fault(FaultKind::Protocol, "tuya.unconfirmed"),
         Fault::Restore => fault(FaultKind::Transport, "tuya.restore_failed"),
-        Fault::Busy => BUSY,
     }
 }
 

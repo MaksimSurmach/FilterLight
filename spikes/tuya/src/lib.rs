@@ -20,7 +20,6 @@ pub enum Fault {
     Cancelled,
     Unconfirmed,
     Restore,
-    Busy,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -143,10 +142,16 @@ impl<T: Transport> Strip<T> {
             },
             _ => Err(Fault::Unconfirmed),
         };
-        if self.restore(&original, &pulse).await.is_err() {
-            return Err(Fault::Restore);
-        }
+        self.restore(&original, &pulse)
+            .await
+            .map_err(|_| Fault::Restore)?;
         self.retired = result.is_err() && result != Err(Fault::Cancelled);
-        result
+        // Check for cancellation during cleanup without interrupting restoration
+        // or polling an already completed cancellation future.
+        tokio::select! {
+            biased;
+            () = &mut cancel, if result.is_ok() => Err(Fault::Cancelled),
+            outcome = std::future::ready(result) => outcome,
+        }
     }
 }

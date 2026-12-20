@@ -9,6 +9,7 @@ struct Fake {
     ignore: Option<usize>,
     lost_ack: bool,
     blocked_send: bool,
+    slow_readback: bool,
     manual: bool,
     reads: usize,
 }
@@ -27,6 +28,7 @@ fn fixture(on: bool) -> Strip<Fake> {
         ignore: None,
         lost_ack: false,
         blocked_send: false,
+        slow_readback: false,
         manual: false,
         reads: 0,
     })
@@ -35,6 +37,9 @@ fn fixture(on: bool) -> Strip<Fake> {
 impl Transport for Fake {
     async fn read(&mut self) -> Result<State, Fault> {
         self.reads += 1;
+        if self.slow_readback && self.reads == 4 {
+            sleep(Duration::from_millis(100)).await;
+        }
         if self.unavailable {
             return pending().await;
         }
@@ -57,6 +62,20 @@ impl Transport for Fake {
         }
         Ok(())
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_during_final_readback_waits_for_restoration() {
+    let mut strip = fixture(false);
+    strip.transport.slow_readback = true;
+    let start = Instant::now();
+    assert_eq!(
+        strip.flash(sleep(PULSE + Duration::from_millis(50))).await,
+        Err(Fault::Cancelled)
+    );
+    assert_eq!(start.elapsed(), PULSE + Duration::from_millis(100));
+    assert_eq!(strip.transport.writes, [true, false]);
+    assert_eq!(strip.inspect().await, Ok(()));
 }
 
 #[tokio::test(start_paused = true)]

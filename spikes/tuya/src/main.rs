@@ -28,7 +28,6 @@ fn message(fault: Fault) -> &'static str {
         Fault::Restore => {
             "Restoration could not be verified. Check the strip now and restore it manually if needed."
         }
-        Fault::Busy => "The strip is busy. Wait until the active operation ends.",
     }
 }
 
@@ -125,10 +124,6 @@ fn operator_messages_are_stable() {
         (
             Fault::Restore,
             "Restoration could not be verified. Check the strip now and restore it manually if needed.",
-        ),
-        (
-            Fault::Busy,
-            "The strip is busy. Wait until the active operation ends.",
         ),
     ] {
         assert_eq!(message(fault), expected);
