@@ -201,6 +201,24 @@ impl Actor {
         let response = self
             .rpc
             .dispatch(Caller::Host, &packet, self.app.as_mut(), &self.clock)?;
+        if method == "config.get"
+            && let Some(app) = &mut self.app
+        {
+            // The browser is bounded to one message. Native callers have
+            // an existing host.read transfer path for large configurations.
+            if response["error"]["data"]["code"] == "rpc.response_too_large" {
+                let result = app.request(method, &packet["params"]);
+                return reply
+                    .send(answer(&packet["id"], result)?)
+                    .map_err(Status::from);
+            }
+            if let Some(result) = response.get("result") {
+                let result = app.fit_native(result.clone());
+                return reply
+                    .send(answer(&packet["id"], result)?)
+                    .map_err(Status::from);
+            }
+        }
         send(reply, &response)
     }
 }
@@ -209,6 +227,12 @@ fn host_bootstrap(method: &str) -> bool {
     HostMethod::ALL.iter().any(|entry| entry.name() == method)
         || matches!(
             method,
-            "system.report" | "targets.start" | "status.get" | "status.snapshot"
+            "system.report"
+                | "targets.start"
+                | "status.get"
+                | "status.snapshot"
+                | "platform.complete"
+                | "filters.inspect_uploaded"
+                | "config.patch"
         )
 }

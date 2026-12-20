@@ -361,6 +361,10 @@ impl<C: Send + 'static> Bootstrap<C> {
         let result = self.route(method, p, now)?;
         self.transfers.fit(result, now.0)
     }
+
+    pub(crate) fn fit_native(&mut self, result: Value) -> Result<Value> {
+        self.transfers.fit(result, self.clock.now().0)
+    }
     fn route(&mut self, method: &str, p: &Value, now: MonoTime) -> Result<Value> {
         match method {
             "core.init" => {

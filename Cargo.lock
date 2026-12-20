@@ -385,8 +385,11 @@ dependencies = [
  "fl-runtime",
  "fl-web",
  "futures-util",
+ "reqwest",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
