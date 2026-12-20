@@ -13,6 +13,7 @@ internal static class Program
     private const int WarmupCycles = 8;
     private const int MeasuredCycles = 6;
     private const int HandleAllowance = 3;
+    private const int SampleWorkers = 8;
 
     private static Task<int> Main(string[] args) =>
         args is ["--reader", var root, var token] ? Task.FromResult(ReadOwnedSound(root, token)) : RunFixtureAsync(args);
@@ -26,6 +27,8 @@ internal static class Program
         }
         try
         {
+            ThreadPool.GetMinThreads(out int workers, out int io);
+            Require(workers >= SampleWorkers || ThreadPool.SetMinThreads(SampleWorkers, io), "fixture worker minimum");
             using var profile = new SmokeProfile();
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             return await RunAsync(profile, args[0], timeout.Token);
@@ -36,6 +39,18 @@ internal static class Program
             Console.Error.WriteLine($"FAIL {ex.GetType().Name} in {ex.TargetSite?.Name}");
             return 1;
         }
+    }
+
+    // Measure with the same worker demand at every boundary. An idle CLR
+    // worker retiring just before the baseline can otherwise look like a
+    // native leak when that worker returns. Never subtract thread handles.
+    private static async Task WarmWorkersAsync(CancellationToken ct)
+    {
+        using var barrier = new Barrier(SampleWorkers);
+        await Task.WhenAll(Enumerable.Range(0, SampleWorkers).Select(_ => Task.Run(() =>
+        {
+            Require(barrier.SignalAndWait(TimeSpan.FromSeconds(5), ct), "worker rendezvous");
+        }, ct)));
     }
 
     private static int ReadOwnedSound(string root, string token)
@@ -156,6 +171,7 @@ internal static class Program
                     Require(bytes.SequenceEqual(expected), "owned whistle integrity");
                 }
                 // Measure retained handles at the same finalization boundary each cycle.
+                await WarmWorkersAsync(ct);
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
