@@ -23,6 +23,7 @@ internal interface IGameSources
 internal interface IRunningSource : IAsyncDisposable
 {
     void EnableObservations();
+    void DisableObservations();
     Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct);
 }
 
@@ -231,9 +232,10 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
 internal sealed class ObservationRelay(GameSettings game, ulong generation, string detector, HostRpc rpc)
 {
-    private int enabled;
-    internal void Enable() => Volatile.Write(ref enabled, 1);
-    internal void Disable() => Volatile.Write(ref enabled, 0);
+    private readonly Lock admission = new();
+    private bool enabled;
+    internal void Enable() { lock (admission) enabled = true; }
+    internal void Disable() { lock (admission) enabled = false; }
 
     internal void Open(CloudOpen observation)
     {
@@ -258,14 +260,19 @@ internal sealed class ObservationRelay(GameSettings game, ulong generation, stri
 
     private void Publish(string id, DateTimeOffset at, Dictionary<string, object> origin)
     {
-        if (Volatile.Read(ref enabled) == 0) return;
-        _ = rpc.Push(new { kind = "fileOpen", game = game.Key, sourceGeneration = generation, observedAt = HostRpc.Utc(at), detector, fileId = id, origin });
+        lock (admission)
+        {
+            if (!enabled) return;
+            _ = rpc.Push(new { kind = "fileOpen", game = game.Key, sourceGeneration = generation, observedAt = HostRpc.Utc(at), detector, fileId = id, origin });
+        }
     }
 
     internal void Report(string code)
     {
-        if (Volatile.Read(ref enabled) == 0) return;
-        Report(rpc, game.Key, generation, detector, code);
+        lock (admission)
+        {
+            if (enabled) Report(rpc, game.Key, generation, detector, code);
+        }
     }
 
     internal static void Report(HostRpc rpc, string game, ulong generation, string source, string code) =>
@@ -277,6 +284,7 @@ internal sealed class RunningSource(ObservationRelay relay, FilterPublisher publ
 {
     private bool cleanupComplete;
     public void EnableObservations() => relay.Enable();
+    public void DisableObservations() => relay.Disable();
 
     public async Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct)
     {
@@ -290,7 +298,7 @@ internal sealed class RunningSource(ObservationRelay relay, FilterPublisher publ
 
     public async ValueTask DisposeAsync()
     {
-        relay.Disable();
+        DisableObservations();
         await Task.WhenAll(detectors.Select(detector => detector.DisposeAsync().AsTask())).ConfigureAwait(false);
     }
 }

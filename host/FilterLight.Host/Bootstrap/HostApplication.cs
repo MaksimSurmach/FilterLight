@@ -287,10 +287,12 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
 
     private async Task StopProducersAsync()
     {
-        await foreground.CancelAsync().ConfigureAwait(false);
+        foreach (var source in producers) source.DisableObservations();
+        var cancellation = foreground.CancelAsync();
+        var detectorStop = Task.WhenAll(producers.Select(source => source.DisposeAsync().AsTask()));
         try
         {
-            var pumps = contextPumps.ToArray().Concat(new[] { processPump, systemPump }.OfType<Task>());
+            var pumps = contextPumps.Concat(new[] { processPump, systemPump, cancellation }.OfType<Task>());
             await Task.WhenAll(pumps).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested) { }
@@ -298,7 +300,7 @@ internal sealed class HostApplication : IHostApplication, IAsyncDisposable
         {
             // After a process reporting fault, still release every native source before the core.
         }
-        finally { await Task.WhenAll(producers.Select(source => source.DisposeAsync().AsTask())).ConfigureAwait(false); }
+        finally { await detectorStop.ConfigureAwait(false); }
     }
 
     public async ValueTask DisposeAsync()
