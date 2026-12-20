@@ -51,6 +51,16 @@
         }
       }
     },
+    "source.process_watcher_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not check which games are running. Item drop detection may be unavailable until the process check recovers. Restart FilterLight if the problem persists.",
+      "parameters": {}
+    },
+    "source.process_info_unavailable": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not verify the process that opened the sound file. Unverified drops are skipped. Check that the selected game installation is accessible, then restart FilterLight if the problem persists.",
+      "parameters": {}
+    },
     "source.no_detector": {
       "defaultSeverity": "Critical",
       "template": "FilterLight could not start Cloud Files or oplock for this game. Item drop actions for this game are unavailable. Recheck detection in FilterLight settings.",

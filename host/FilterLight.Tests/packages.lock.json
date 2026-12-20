@@ -142,6 +142,9 @@
           "FilterLight.Contracts": "[1.0.0, )"
         }
       },
+      "filterlight.platform": {
+        "type": "Project"
+      },
       "Corvus.Text.Json": {
         "type": "CentralTransitive",
         "requested": "[5.8.15, )",

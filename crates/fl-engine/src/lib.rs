@@ -8,5 +8,6 @@ pub mod notifications;
 pub mod problems;
 pub mod projection;
 pub mod runs;
+pub mod sessions;
 pub mod state;
 pub mod timers;
