@@ -1,7 +1,9 @@
 # FilterLight — Engineering Instructions
 
 These rules apply to all coding agents and all components of this repository.
-Codex ("Astra") implements changes. Claude Code leads design and reviews them. The owner approves architectural decisions.
+Codex (Astra and Sol 6.2) and Claude Code implement assigned changes. Claude Code
+leads design. Sol 6.2 covers Claude Code implementation work during Claude Code
+rate limits. The owner approves architectural decisions.
 
 ## 1. Project and authority
 
@@ -27,7 +29,7 @@ Open questions, proposed solutions and TODOs are not approved requirements.
 
 ## 2. Current stage — MVP IMPLEMENTATION (approved 2026-12-20)
 
-- Implementation is authorized only for tasks in the MVP roadmap
+- Implementation is authorized only for tasks within the approved MVP scope
   ([docs/plan/mvp-roadmap.md](docs/plan/mvp-roadmap.md), mirrored in the Linear project "FilterLight MVP").
 - Take one task at a time. Respect its "Blocked by" list; do not start a blocked task.
 - Stay inside the task's scope and files. Anything else is a proposal for the owner, not a change.
@@ -135,6 +137,8 @@ Prioritize correctness, maintainability and architectural consistency over speed
   error responses and backward compatibility within a major version.
 - Follow the test catalogue and release gates in reliability.md §7.
 - Every bug fix requires a regression test.
+- Run automated verification locally through the Makefile `check` target. Use
+  `nmake check` or `make check`. Hosted CI is outside the approved scope.
 
 A change is done when acceptance criteria and relevant error paths are covered,
 builds, tests, formatting, static analysis and dependency checks pass,
@@ -164,5 +168,6 @@ Never claim that an unexecuted test or hardware scenario passed.
 - Never push or merge into master without explicit owner approval.
 - Never force-push shared branches or overwrite another contributor's work.
 - Read applicable nested AGENTS.md files before changing a component.
-- Keep implementation and review independent. Report unresolved disagreements
-  to the owner with evidence and references to the relevant specification.
+- Claude Code independently reviews Codex work. Codex independently reviews
+  Claude Code work. Report unresolved disagreements to the owner with evidence
+  and references to the relevant specification.

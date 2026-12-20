@@ -1,12 +1,12 @@
 # FilterLight MVP — roadmap and agent tasks
 
-Status: **approved to start 2026-12-20** (owner). Decomposition by Astra (Codex gpt-6.3-astra), reviewed by Claude Code. Mirrored in Linear project **FilterLight MVP** (team MAX); the Linear issue for each task carries the same text. Agent-facing, therefore English (P10).
+Status: **approved to start 2026-12-20** (owner). Decomposition by Astra (Codex gpt-6.3-astra), reviewed by Claude Code. The roadmap is tracked in Linear project **FilterLight MVP** (team MAX). Agent-facing, therefore English (P10).
 
 OWNER-2 approved 2026-12-20: MVP cut (§1), crate boundaries (§2), schema-first contracts, deferred features (§1.2) and default coalesce grouping `(pipeline, game)` per session with opt-in `groupBy: "name"`.
 
 Owner adjustments applied by Claude: P4 release gate removed (owner: audibility/sound-after-crash is not our concern; we only react to the game opening our file).
 
-Linear: [FilterLight MVP](https://linear.app/maxsurm/project/filterlight-mvp-dca25d24320d). Agent labels `fl:astra`, `fl:sol`, `fl:haiku`, `fl:owner`. Blockers are Linear "blocked by" relations matching §7. Linear milestone names differ from the long names in the task bodies: M1 "Detection → core → webhook", M2 "Plugins + reliability", M3 "UI + host", M4 "Discovery spike".
+Linear: [FilterLight MVP](https://linear.app/maxsurm/project/filterlight-mvp-dca25d24320d). Existing issue IDs are listed below. Current assignments, milestones and blockers are defined in §7.
 
 | Task | Linear | Task | Linear | Task | Linear | Task | Linear |
 |---|---|---|---|---|---|---|---|
@@ -25,11 +25,12 @@ Linear: [FilterLight MVP](https://linear.app/maxsurm/project/filterlight-mvp-dca
 
 # FilterLight MVP — Implementation roadmap
 
-**Planning date:** 2026-12-20  
-**Target:** Windows 10/11, Path of Exile 1 and 2  
-**Implementation agents:** Astra, Sol, Haiku  
-**Independent reviewer:** Claude Code, for every task  
-**Architecture authority:** Owner
+- **Planning date** — 2026-12-20
+- **Target** — Windows 10/11, Path of Exile 1 and 2
+- **Implementation agents** — Codex (Astra and Sol 6.2) and Claude Code
+- **Rate-limit coverage** — Sol 6.2 covers assigned Claude Code implementation work during Claude Code rate limits
+- **Independent review** — Claude Code reviews Codex work. Codex reviews Claude Code work.
+- **Architecture authority** — Owner
 
 ## 1. MVP cut
 
@@ -51,7 +52,7 @@ Use the proposed baseline with the following scope adjustments.
 | Pipelines | Immutable compiled snapshots, hot swap, `require_game_session`, fixed-window `coalesce`, `condition`, `throttle`. |
 | Arbitration | `priority` policy, shared `resourceKey`, bounded Q2, cancellation-capable preemption, restoration. |
 | Reliability | ProblemRegistry, HealthManager, notification policy, bounded memory, recovery, diagnostics. |
-| Actions | Webhook, Home Assistant REST, MQTT, direct Tuya conditional on hardware spike. |
+| Actions | Webhook, Home Assistant REST and MQTT. Tuya devices can be controlled through Home Assistant. |
 | Configuration | Versioned JSON, migration infrastructure, transactional persistence, last-good recovery, DPAPI secret references. |
 | API | JSON-RPC 2.0 over FFI and authenticated loopback WebSocket. |
 | Host | .NET 10 Windows application, native tray, WebView2, emergency dialogs, Event Log integration. |
@@ -68,6 +69,7 @@ Use the proposed baseline with the following scope adjustments.
 - General-purpose effect library.
 - Production LAN discovery, device fingerprint catalogue and automatic address migration.
 - Generic dynamic capability-based action editor.
+- Direct Tuya LAN control, including the hardware spike (FL-28), implementation (FL-29), test environment (OWNER-4) and hardware acceptance (C20).
 - Tuya Cloud onboarding.
 - LAN-accessible UI.
 - Automatic startup, installer polish, code signing and localization beyond English fallback.
@@ -90,13 +92,13 @@ Production discovery also carries requirements beyond returning an IP address:
 - Firewall behaviour without elevation.
 - Identification of unsupported devices, as requested by the owner.
 
-Manual configuration provides immediate access to all four integrations. The spike determines the reusable discovery implementation for the next increment.
+Manual configuration provides access to all three MVP integrations. The spike determines the reusable discovery implementation for the next increment.
 
 ### 1.4. Delivery expectations
 
 The complete baseline represents approximately **50–65 agent-hours of implementation**, before independent review, hardware experiments and release testing. This is a planning estimate.
 
-A one-day implementation target is credible for a thin M1 demonstration with multiple independent workers and an already prepared toolchain. Completing the entire baseline in one day with exactly one Astra, one Sol and one Haiku worker would be an aggressive and unreliable commitment.
+A one-day implementation target is credible for a thin M1 demonstration with multiple independent workers and an already prepared toolchain. Completing the entire baseline in one day with the assigned workers would be an aggressive and unreliable commitment.
 
 | Milestone | Deliverable | Priority |
 |---|---|---|
@@ -145,6 +147,7 @@ FilterLight/
 ├── Directory.Build.props
 ├── Directory.Packages.props
 ├── FilterLight.slnx
+├── Makefile
 ├── crates/
 │   ├── fl-contracts/
 │   ├── fl-domain/
@@ -158,8 +161,7 @@ FilterLight/
 ├── plugins/
 │   ├── webhook/
 │   ├── home-assistant/
-│   ├── mqtt/
-│   └── tuya/
+│   └── mqtt/
 ├── host/
 │   ├── FilterLight.Host/
 │   ├── FilterLight.Contracts/
@@ -192,18 +194,16 @@ FilterLight/
 ├── tools/
 │   ├── contracts/
 │   ├── check.ps1
+│   ├── test-check.ps1
 │   └── smoke.ps1
 ├── spikes/
-│   ├── tuya/
 │   └── lanwatch/
-├── docs/
-│   ├── architecture/
-│   │   └── ADR.md
-│   ├── plan/
-│   │   └── mvp-roadmap.md
-│   └── testing/
-└── .github/workflows/
-    └── ci.yml
+└── docs/
+    ├── architecture/
+    │   └── ADR.md
+    ├── plan/
+    │   └── mvp-roadmap.md
+    └── testing/
 ```
 
 ### 2.1. Crate ownership
@@ -255,7 +255,7 @@ All entries are candidates subject to AGENTS.md §4 approval checks in the intro
 | HTTP/WS | `axum`, `tower`, `tower-http` | `UiServer` |
 | HTTP integrations | `reqwest` with verified TLS | `HttpTransport` |
 | MQTT | `rumqttc` | `MqttTransport` |
-| Tuya | `rustuya`, `rustuya-tokio` after spike | `TuyaTransport` |
+| Direct Tuya (post-MVP) | `rustuya`, `rustuya-tokio` after spike | `TuyaTransport` |
 | Windows bindings | `Microsoft.Windows.CsWin32`, BCL `LibraryImport` where necessary | `ICloudFilesApi`, `IOplockApi` |
 | Secret storage | `System.Security.Cryptography.ProtectedData` | `ISecretStore` |
 | Audio import | NAudio | `IAudioImporter` |
@@ -300,56 +300,26 @@ The task-specific context below identifies the most relevant sections.
 - Keep generated files under generator ownership.
 - Each task introduces only its own dependencies.
 - For shared manifests and lockfiles, serialize integration and regenerate lockfiles after rebasing.
-- Every task receives independent Claude Code review.
+- Claude Code reviews Codex work. Codex reviews Claude Code work.
+- Sol 6.2 covers Claude Code implementation work during Claude Code rate limits. Claude Code reviews work implemented by Sol 6.2 during coverage.
 - A task becomes an available dependency only after checks pass and review findings are resolved.
 - Architectural disagreements go to the owner.
 
 ### 3.3. Mandatory verification
 
-FL-01 creates `tools/check.ps1`. Every task runs it in addition to the focused commands listed in its Verify field.
+Run the local Makefile `check` target from the repository root for every task. Use `nmake check` in Developer PowerShell for Visual Studio or `make check` with GNU Make. Run the focused commands in the task’s Verify field as well. Hosted CI is outside the approved scope.
 
-The script executes the following applicable checks from the repository root:
-
-```powershell
-cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
-cargo deny check
-cargo audit
-
-dotnet restore FilterLight.slnx --locked-mode
-dotnet build FilterLight.slnx --no-restore -warnaserror
-dotnet test FilterLight.slnx --no-build
-dotnet format FilterLight.slnx --verify-no-changes
-dotnet list FilterLight.slnx package --vulnerable --include-transitive
-
-npm --prefix ui ci
-npm --prefix ui run typecheck
-npm --prefix ui run lint
-npm --prefix ui run format:check
-npm --prefix ui test -- --run
-npm --prefix ui run build
-npm --prefix ui audit
-
-git diff --check
-```
-
-After FL-03, also execute:
-
-```powershell
-pwsh -File tools/contracts/generate.ps1 -Check
-```
+The target runs `tools/check.ps1` for locked builds, formatting, static analysis, tests and dependency audits across Rust, .NET and the UI. It also runs `tools/test-check.ps1` to verify failure propagation. FL-03 adds the deterministic contract regeneration check to this target.
 
 **Common definition of done for every task**
 
 - [ ] Acceptance tests and negative cases pass.
-- [ ] `pwsh -File tools/check.ps1` passes.
+- [ ] The local Makefile `check` target passes.
 - [ ] Dependencies satisfy AGENTS.md §4, with supporting evidence in the change description.
 - [ ] Applicable lockfiles are committed.
 - [ ] Every new user-visible error has a stable code, severity and exact English rendering test.
 - [ ] No secrets, private logs, real credentials or unrelated changes appear in the diff.
-- [ ] Claude Code independently reviews the change.
+- [ ] The independent reviewer specified in §3.2 reviews the change.
 - [ ] Unexecuted manual and hardware checks are explicitly reported.
 
 Code snippets below describe proposed project-owned interfaces. FL-02 through FL-04 establish their authoritative spelling.
@@ -370,17 +340,16 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 | ID | Owner item | Required outcome | Blocks |
 |---|---|---|---|
-| OWNER-1 | Prepare development toolchain | Install Rust stable MSVC through rustup, rustfmt, Clippy, cargo-deny, cargo-audit, MSVC build tools, Windows SDK, .NET 10 SDK, Node.js/npm, Git with SHA-256 repository support and PowerShell 7. Make them available to agents. | FL-01 |
+| OWNER-1 | Prepare development toolchain | Install Rust stable MSVC through rustup, rustfmt, Clippy, cargo-deny, cargo-audit, MSVC build tools, Windows SDK, .NET 10 SDK, Node.js/npm, Git with SHA-256 repository support and PowerShell 7, with NMAKE or GNU Make. Make them available to agents. | FL-01 |
 | OWNER-2 | Approve roadmap and MVP scope | Approve this cut, crate boundaries, schema-first approach, grouping rule, deferred features and corresponding documentation changes. Publish the approved roadmap in the repository and Linear. | All implementation through FL-01 |
 | OWNER-3 | Approve distributable default sound | Supply or approve an original or freely licensed whistle, with provenance and redistribution terms. No extracted game audio. | FL-18 |
-| OWNER-4 | Provide Tuya test environment | Make a test lamp available, confirm IP, device ID, protocol version if known, and provide `localKey` through a secure local mechanism. Authorize a controlled read, command and restore experiment. | FL-28 |
 | OWNER-5 | Provide Home Assistant test environment | Supply trusted HA URL, long-lived token through secure storage, and a safe test entity or event. | Manual C19 |
 | OWNER-6 | Provide MQTT test environment | Supply broker address, port, TLS requirements, credentials if needed and a dedicated safe test topic. | Manual C19 |
 | OWNER-7 | Confirm PoE2 saved-filter representation | Select a local filter in PoE2, observe when the approved user INI keys are saved, and provide sanitized examples for selected, successful and failed states. | Final PoE2 INI acceptance |
 | OWNER-8 | Decide discovery implementation | Review FL-35 evidence. Approve LANwatch or the documented fallback library set and subsequent production discovery scope. | Future production discovery |
-| OWNER-9 | Execute game and hardware acceptance | Run FL-34 checklist, including C11, C14, C16, C20 and the oplock hang test. Record evidence and release decision. | MVP release |
+| OWNER-9 | Execute game and hardware acceptance | Run FL-34 checklist, including C11, C14, C16 and the oplock hang test. Record evidence and release decision. | MVP release |
 
-**Environment observations from this read-only session:** the repository contains the architecture documents and AGENTS.md, but `docs/plan/mvp-roadmap.md` is absent. Linear returned no matching `FilterLight MVP` project. Rust, Node.js and Git were unavailable on the current shell PATH, and no .NET SDK was listed. The historical detector sources were read directly from commit `93b4646` without restoring them.
+OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for the locally verified toolchain.
 
 ---
 
@@ -388,16 +357,16 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ## M0 — Foundation
 
-### FL-01 — Bootstrap workspace, Windows solution and CI
+### FL-01 — Bootstrap workspace, Windows solution and local verification
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M0 Foundation
 - Blocked by: OWNER-1, OWNER-2
 - Context: [AGENTS §§2,4,7–9](../../AGENTS.md), [core §§1,11,13](../architecture/core.md). All subsequent work needs a reproducible build and stable project layout.
-- Goal: Create the proposed Cargo workspace, .NET solution and React/TypeScript application skeleton with working local and CI verification. Every package must build independently before feature implementation begins.
-- Scope: Root build files, empty package/project scaffolding, `.github/workflows/ci.yml`, `tools/check.ps1`, `.gitignore`, `docs/architecture/ADR.md` and development setup documentation. Exclude business logic, actual detectors and integration implementations.
-- Design: Use Cargo workspaces, the .NET SDK, WinForms targeting `net10.0-windows`, npm, Vite and GitHub Actions. Establish a Windows CI runner and separate portable Rust checks.
+- Goal: Create the proposed Cargo workspace, .NET solution and React/TypeScript application skeleton with reproducible local Makefile verification. Every package must build independently before feature implementation begins.
+- Scope: Root build files, empty package/project scaffolding, `Makefile`, `tools/check.ps1`, `tools/test-check.ps1`, `.gitignore`, `docs/architecture/ADR.md` and development setup documentation. Exclude business logic, actual detectors and integration implementations.
+- Design: Use Cargo workspaces, the .NET SDK, WinForms targeting `net10.0-windows`, npm, Vite and a Makefile compatible with NMAKE and GNU Make. Provide full Windows verification and separate portable Rust checks.
 
   ```rust
   // crates/fl-ffi/src/lib.rs
@@ -418,23 +387,23 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   Package names must match the layout and verification commands in this roadmap. Enable nullable references, analyzers, locked restores and strict TypeScript.
 - Behaviour & edge cases:
   - Missing SDK or build tool produces an actionable build failure.
-  - CI must fail on formatting, type errors, analyzer warnings or unresolved dependency audit findings.
+  - The local Makefile `check` target fails on formatting, type errors, analyzer warnings or unresolved dependency audit findings.
   - No application Problem codes are introduced.
   - Do not scaffold fake production behaviour or globally suppress warnings.
 - Tests:
-  - `workspace_packages_build` — given a clean checkout, when CI restores and builds, then every project succeeds.
+  - `workspace_packages_build` — given a clean checkout, when the local Makefile `build` target restores and builds, then every project succeeds.
   - `check_script_propagates_failure` — given a deliberately failing temporary test, when the script runs, then it exits nonzero.
   - `native_artifact_name_is_stable` — given the FFI crate, when built for Windows x64, then `filterlight_core.dll` exists.
-- Verify: `cargo build --workspace`, `dotnet build FilterLight.slnx -warnaserror`, `npm --prefix ui ci`, `npm --prefix ui run build`, `pwsh -File tools/check.ps1`. Inspect the clean-checkout Windows CI result.
+- Verify: `nmake build`, `nmake check`, and `nmake rust` on a clean local Windows checkout. GNU Make users can substitute `make`.
 - Done when:
   - [ ] All workspace members and solution projects build.
   - [ ] All three ecosystems have committed lockfiles.
-  - [ ] CI and local verification run the same substantive checks.
+  - [ ] The local Makefile runs the full set of checks and verifies failure propagation.
   - [ ] Shared verification and independent review pass.
 
 ### FL-02 — Define versioned JSON schemas and contract fixtures
 
-- Agent: Haiku
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M0 Foundation
 - Blocked by: FL-01
@@ -481,7 +450,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `unknown_context_round_trips` — unknown town and hideout values → preserved.
   - `invalid_session_missing_start_time` — PID-only session → invalid.
   - `older_client_accepts_added_response_field` — additive wire field → compatible. C01.
-- Verify: `npm --prefix ui test -- --run`, `pwsh -File tools/check.ps1`. Validate all fixtures with a pinned schema validator and review the published method inventory.
+- Verify: `npm --prefix ui test -- --run`, `nmake check`. Validate all fixtures with a pinned schema validator and review the published method inventory.
 - Done when:
   - [ ] Every required contract family has positive and negative fixtures.
   - [ ] Core-owned and host-owned fields are distinguishable.
@@ -490,13 +459,13 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-03 — Generate Rust, C# and TypeScript contracts
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M0 Foundation
 - Blocked by: FL-02
 - Context: [core §1.1](../architecture/core.md), [reliability §§5.5,7 C01](../architecture/reliability.md). Hand-maintained DTOs would allow silent contract drift.
 - Goal: Generate compile-ready DTOs for all three languages and establish cross-language schema conformance tests with deterministic regeneration.
-- Scope: `tools/contracts/`, `crates/fl-contracts/`, `host/FilterLight.Contracts/Generated/`, `ui/src/generated/`, `tests/contracts/`, generator-specific dependencies and CI contract checks. Exclude business models and validation policy.
+- Scope: `tools/contracts/`, `crates/fl-contracts/`, `host/FilterLight.Contracts/Generated/`, `ui/src/generated/`, `tests/contracts/`, generator-specific dependencies and local Makefile contract checks. Exclude business models and validation policy.
 - Design: Evaluate Typify for Rust, NJsonSchema for C# and `json-schema-to-typescript` for TypeScript. Use `jsonschema`, NJsonSchema and Ajv for fixture validation behind project adapters.
 
   ```rust
@@ -521,7 +490,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   ): T;
   ```
 
-  CI regenerates into temporary output and compares against committed artifacts.
+  The local Makefile `check` target regenerates into temporary output and compares against committed artifacts.
 - Behaviour & edge cases:
   - Fail generation on unsupported schema constructs or unresolved references.
   - Wire representations must agree on nullable values, enum strings and timestamp formats.
@@ -532,11 +501,11 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `all_languages_reject_negative_fixtures` — invalid values → matching rejection paths.
   - `unknown_response_properties_are_ignored` — older DTO → compatible response.
   - `generation_is_deterministic` — two runs → identical output.
-- Verify: `pwsh -File tools/contracts/generate.ps1`, `pwsh -File tools/contracts/generate.ps1 -Check`, `cargo test -p fl-contracts`, `dotnet test FilterLight.slnx --filter Contracts`, `npm --prefix ui test -- --run contracts`, `pwsh -File tools/check.ps1`.
+- Verify: `pwsh -File tools/contracts/generate.ps1`, `pwsh -File tools/contracts/generate.ps1 -Check`, `cargo test -p fl-contracts`, `dotnet test FilterLight.slnx --filter Contracts`, `npm --prefix ui test -- --run contracts`, `nmake check`.
 - Done when:
   - [ ] All generated packages compile.
   - [ ] C01 runs in all three languages.
-  - [ ] CI detects stale generated artifacts.
+  - [ ] The local Makefile `check` target detects stale generated artifacts.
   - [ ] Shared verification and independent review pass.
 
 ### FL-04 — Establish domain contracts, plugin ports and deterministic testkit
@@ -588,7 +557,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `same_seed_produces_same_sequence` — repeated inputs → identical IDs and jitter. A38.
   - `secret_debug_is_redacted` — secret wrapper → no value in debug output.
   - `fake_plugin_records_cancellation` — cancelled execution → observable terminal response.
-- Verify: `cargo test -p fl-domain -p fl-testkit`, `cargo clippy -p fl-domain -p fl-testkit --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Inspect dependency direction using `cargo tree -p fl-domain`.
+- Verify: `cargo test -p fl-domain -p fl-testkit`, `cargo clippy -p fl-domain -p fl-testkit --all-targets -- -D warnings`, `nmake check`. Inspect dependency direction using `cargo tree -p fl-domain`.
 - Done when:
   - [ ] Consumers can implement every port using controlled fakes.
   - [ ] Common faults and execution contracts are stable.
@@ -597,7 +566,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-05 — Create English message catalog and rendering tests
 
-- Agent: Haiku
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M0 Foundation
 - Blocked by: FL-02
@@ -643,11 +612,11 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `unknown_code_has_english_fallback` — unknown code → safe English response.
   - `native_and_web_messages_match` — same fixture → identical text and severity.
   - `secret_parameter_is_rejected` — forbidden parameter → no exposed value.
-- Verify: `npm --prefix ui test -- --run messages`, `dotnet test FilterLight.slnx --filter MessageCatalog`, `pwsh -File tools/check.ps1`. Inspect all emergency messages without WebView2.
+- Verify: `npm --prefix ui test -- --run messages`, `dotnet test FilterLight.slnx --filter MessageCatalog`, `nmake check`. Inspect all emergency messages without WebView2.
 - Done when:
   - [ ] Shared English catalog is consumable by both presentation layers.
   - [ ] Golden tests assert code, severity and exact text.
-  - [ ] Adding a new visible Problem without a corresponding fixture fails CI.
+  - [ ] Adding a new visible Problem without a corresponding fixture fails the local Makefile `check` target.
   - [ ] Shared verification and independent review pass.
 
 ---
@@ -699,7 +668,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `timer_runs_during_continuous_ingress` — sustained events → expired timer serviced.
   - `wall_clock_change_does_not_move_deadlines` — backward clock adjustment → unchanged monotonic behaviour. B32.
   - `bounded_random_replay_is_deterministic` — identical seed/messages → identical bounded state. A36, A38.
-- Verify: `cargo test -p fl-engine loop`, `cargo test -p fl-runtime ingress`, `cargo clippy -p fl-engine -p fl-runtime --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Run a controlled flood test and record queue-depth metrics.
+- Verify: `cargo test -p fl-engine loop`, `cargo test -p fl-runtime ingress`, `cargo clippy -p fl-engine -p fl-runtime --all-targets -- -D warnings`, `nmake check`. Run a controlled flood test and record queue-depth metrics.
 - Done when:
   - [ ] Exactly one owner mutates AppState.
   - [ ] Q1-data and Q1-ctl overflow semantics are proven.
@@ -758,7 +727,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `hung_host_callback_does_not_block_core` — blocked dispatcher → core continues. B48.
   - `q4_preserves_storage_commit` — notification flood → commit delivered. B52.
   - `incompatible_abi_fails_before_init` — wrong version → native diagnostic. B58.
-- Verify: `cargo test -p fl-ffi`, `cargo build -p fl-ffi`, `dotnet test FilterLight.slnx --filter Interop`, `pwsh -File tools/check.ps1`. Run repeated create/shutdown cycles with forced GC.
+- Verify: `cargo test -p fl-ffi`, `cargo build -p fl-ffi`, `dotnet test FilterLight.slnx --filter Interop`, `nmake check`. Run repeated create/shutdown cycles with forced GC.
 - Done when:
   - [ ] Memory ownership and thread rules are documented and exercised.
   - [ ] Native and managed exceptions cannot cross the ABI.
@@ -767,7 +736,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-08 — Implement ProblemRegistry, impact projection and notification policy
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-04, FL-05
@@ -809,7 +778,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `fullscreen_summary_omits_recovered_problems` — two Critical episodes, one resolved → one summary. A35.
   - `partial_target_failure_is_not_global_critical` — two affected pipelines of five → Error. A40.
   - `warning_never_reaches_event_log` — Warning → no native write. A48.
-- Verify: `cargo test -p fl-engine problems`, `cargo test -p fl-engine notifications`, `cargo test -p fl-engine projection`, `pwsh -File tools/check.ps1`. Inspect representative AppView and TrayView snapshots.
+- Verify: `cargo test -p fl-engine problems`, `cargo test -p fl-engine notifications`, `cargo test -p fl-engine projection`, `nmake check`. Inspect representative AppView and TrayView snapshots.
 - Done when:
   - [ ] Problem, resolution and acknowledgement behaviour follows §9.
   - [ ] Impact and aggregate health are computed independently from presentation.
@@ -867,7 +836,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `two_games_have_independent_windows` — identical drops → independent state. A10.
   - `unknown_town_does_not_pass_negation` — missing context → skip. A11.
   - `compatible_swap_preserves_windows` and `changed_prefix_resets_windows` — A25–A26.
-- Verify: `cargo test -p fl-engine pipeline`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Replay the owner’s fixed-window scenarios and inspect trace output.
+- Verify: `cargo test -p fl-engine pipeline`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `nmake check`. Replay the owner’s fixed-window scenarios and inspect trace output.
 - Done when:
   - [ ] Trigger indexing, all four stages and snapshot transfer work.
   - [ ] Boundary behaviour is proven using virtual time.
@@ -927,7 +896,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `late_completion_cannot_override_successor` — obsolete result → ignored. A22.
   - `mixed_results_produce_partial_run` — success and skipped target → partial. A23.
   - `unavailable_target_has_empty_queue` — sustained input during outage → zero backlog.
-- Verify: `cargo test -p fl-engine arbiter`, `cargo test -p fl-engine intents`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Inspect the logical execution timeline for core §5.3.
+- Verify: `cargo test -p fl-engine arbiter`, `cargo test -p fl-engine intents`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `nmake check`. Inspect the logical execution timeline for core §5.3.
 - Done when:
   - [ ] One executor owns each physical resource.
   - [ ] All intent paths terminate or have an explicit deadline.
@@ -936,7 +905,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-11 — Implement configuration loading, migration and transactional snapshot changes
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: L
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-04, FL-09
@@ -981,7 +950,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `invalid_patch_is_atomic` — invalid field → no revision change. B07.
   - `concurrent_revision_allows_one_commit` — same revision → one conflict. B08.
   - `late_rename_requires_reconciliation` — timed-out write → read-back before next commit. B11.
-- Verify: `cargo test -p fl-engine config`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Inspect migration and last-good fixtures for accidental plaintext secrets.
+- Verify: `cargo test -p fl-engine config`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `nmake check`. Inspect migration and last-good fixtures for accidental plaintext secrets.
 - Done when:
   - [ ] Storage failure cannot activate an uncommitted snapshot.
   - [ ] Recovery and revision conflicts are deterministic.
@@ -990,7 +959,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-12 — Implement Windows atomic storage and DPAPI secret adapter
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-04
@@ -1031,7 +1000,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `missing_secret_only_blocks_its_target` — unavailable DPAPI blob → typed fault. B12.
   - `unreadable_config_returns_read_only_mode` — no read access → safe in-memory mode. B64.
   - `secret_never_appears_in_config_or_diagnostics` — set/get → redacted output. C24.
-- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter Storage`, `pwsh -File tools/check.ps1`. Manually verify current-user DPAPI round-trip using synthetic credentials in an isolated test directory.
+- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter Storage`, `nmake check`. Manually verify current-user DPAPI round-trip using synthetic credentials in an isolated test directory.
 - Done when:
   - [ ] Storage operations preserve the previous valid document on failure.
   - [ ] Secrets are protected at rest and absent from ordinary DTOs.
@@ -1040,7 +1009,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-13 — Implement process watcher and asynchronous game-session verification
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-04
@@ -1088,7 +1057,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `stale_exit_cannot_remove_reused_pid` — reused PID → new session preserved. A05.
   - `pending_lookup_does_not_block_loop` — delayed watcher → asynchronous resolution. B19.
   - `late_lookup_is_ignored` — 200 ms timeout → terminal verification. B20.
-- Verify: `cargo test -p fl-engine sessions`, `dotnet test FilterLight.slnx --filter Processes`, `pwsh -File tools/check.ps1`. Manually exercise the process adapter against a controlled test executable.
+- Verify: `cargo test -p fl-engine sessions`, `dotnet test FilterLight.slnx --filter Processes`, `nmake check`. Manually exercise the process adapter against a controlled test executable.
 - Done when:
   - [ ] PID reuse and dual-session cases are safe.
   - [ ] No game binary contents or memory are accessed.
@@ -1139,7 +1108,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `one_game_root_failure_is_isolated` — PoE2 failure → PoE1 continues. B24.
   - `provider_self_open_never_dispatches_drop` — provider operation → ignored.
   - `disconnect_preserves_readable_bytes` — disconnect → independently readable WAV.
-- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter CloudFiles`, `pwsh -File tools/check.ps1`. On an isolated NTFS directory, use a separate helper process to verify opens and readable bytes after shutdown.
+- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter CloudFiles`, `nmake check`. On an isolated NTFS directory, use a separate helper process to verify opens and readable bytes after shutdown.
 - Done when:
   - [ ] Per-game registrations and callbacks operate without elevation.
   - [ ] No dehydration or experimental fetch-data behaviour is carried forward.
@@ -1189,7 +1158,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `failed_rearm_is_bounded_and_reported` — 400 ms contention → visible degraded health. B25.
   - `shutdown_timeout_retains_pending_operation` — stalled completion → resources remain owned. B62.
   - `watchdog_detects_stalled_worker` — injected blocked worker → controlled recovery.
-- Verify: `dotnet test FilterLight.slnx --filter Oplock`, `dotnet build FilterLight.slnx -warnaserror`, `pwsh -File tools/check.ps1`. Run a controlled separate-process open/cancel stress harness on temporary owned files. Record opener delay and handle counts.
+- Verify: `dotnet test FilterLight.slnx --filter Oplock`, `dotnet build FilterLight.slnx -warnaserror`, `nmake check`. Run a controlled separate-process open/cancel stress harness on temporary owned files. Record opener delay and handle counts.
 - Done when:
   - [ ] The historical cancellation defect has a dedicated regression test.
   - [ ] ACK precedes every downstream operation.
@@ -1241,7 +1210,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `cloudfiles_recovery_resolves_warning` — recheck succeeds → primary restored. A46.
   - `partial_filter_burst_is_not_full_probe` — incomplete set → preserved candidate drops.
   - `one_drive_parent_is_detected` — redirected Documents → independent safe sound root. C06.
-- Verify: `cargo test -p fl-engine detector_policy`, `dotnet test FilterLight.slnx --filter Environment`, `pwsh -File tools/check.ps1`. Run `FilterLight.exe --probe <isolated-owned-probe-path>` through the integration harness and inspect PID attribution.
+- Verify: `cargo test -p fl-engine detector_policy`, `dotnet test FilterLight.slnx --filter Environment`, `nmake check`. Run `FilterLight.exe --probe <isolated-owned-probe-path>` through the integration harness and inspect PID attribution.
 - Done when:
   - [ ] E1–E7 and the subprocess decision matrix are implemented.
   - [ ] Automatic fallback and preferred-mode recovery are tested.
@@ -1250,7 +1219,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-17 — Parse local filters and produce non-destructive generation plans
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-04
@@ -1286,7 +1255,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `builtin_sound_uses_default_mapping` — built-in alert → approved default plan.
   - `ambiguous_updated_block_requires_confirmation` — modified source → no unsafe automatic rewrite.
   - `output_cannot_equal_input` — collision → generation refused.
-- Verify: `cargo test -p fl-engine filters`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Inspect golden diffs for representative PoE1 and PoE2 filters.
+- Verify: `cargo test -p fl-engine filters`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `nmake check`. Inspect golden diffs for representative PoE1 and PoE2 filters.
 - Done when:
   - [ ] Generation is deterministic and original input remains immutable.
   - [ ] Complex filter fixtures preserve unrelated content.
@@ -1295,7 +1264,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-18 — Import sounds and publish recoverable filter copies
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: L
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-17, OWNER-3
@@ -1336,7 +1305,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `busy_sound_is_not_overwritten` — active reader → deferred retry. B28.
   - `missing_backup_is_isolated` — damaged sound and backup → event-specific Problem. B29.
   - `interrupted_publish_preserves_previous_set` — interruption before replacement → coherent old generation. B60.
-- Verify: `dotnet test FilterLight.slnx --filter "Audio|Filters"`, `dotnet build FilterLight.slnx -warnaserror`, `pwsh -File tools/check.ps1`. Inspect staged and published files in an isolated directory and verify unchanged source hashes.
+- Verify: `dotnet test FilterLight.slnx --filter "Audio|Filters"`, `dotnet build FilterLight.slnx -warnaserror`, `nmake check`. Inspect staged and published files in an isolated directory and verify unchanged source hashes.
 - Done when:
   - [ ] A generated copy references a complete owned sound set.
   - [ ] Sound provenance is recorded in `sounds/LICENSES.md`.
@@ -1389,7 +1358,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `timeout_after_send_is_unknown` — missing reply → Unknown delivery.
   - `shutdown_finishes_or_retains_owned_resources` — blocked worker → bounded shutdown outcome. B62.
   - `random_execution_sequences_terminate` — virtual deadlines advanced → all runs terminal. A37.
-- Verify: `cargo test -p fl-runtime plugins`, `cargo test -p fl-engine targets`, `cargo clippy -p fl-runtime --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Stress fake blocked workers while observing actor progress.
+- Verify: `cargo test -p fl-runtime plugins`, `cargo test -p fl-engine targets`, `cargo clippy -p fl-runtime --all-targets -- -D warnings`, `nmake check`. Stress fake blocked workers while observing actor progress.
 - Done when:
   - [ ] Plugin work never executes on the core loop.
   - [ ] All teardown, cancellation and timeout outcomes are explicit.
@@ -1398,7 +1367,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-20 — Implement webhook action plugin
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
 - Milestone: M1 Detection→core→one action end-to-end
 - Blocked by: FL-03, FL-04, FL-05
@@ -1437,7 +1406,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `no_health_url_never_sends_background_post` — scheduled probe → zero POSTs. B39.
   - `timeout_after_dispatch_does_not_retry` — lost response → one request, Unknown.
   - `secret_headers_are_redacted` — failed authenticated request → no leaked values. C24.
-- Verify: `cargo test -p fl-plugin-webhook`, `cargo clippy -p fl-plugin-webhook --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Inspect a captured request from a loopback-only fake HTTP server.
+- Verify: `cargo test -p fl-plugin-webhook`, `cargo clippy -p fl-plugin-webhook --all-targets -- -D warnings`, `nmake check`. Inspect a captured request from a loopback-only fake HTTP server.
 - Done when:
   - [ ] Manifest, validation, execution, health and teardown implement the common plugin contract.
   - [ ] Tests never contact a real webhook.
@@ -1489,7 +1458,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `foreign_open_never_reaches_plugin` — foreign process → no delivery.
   - `storage_failure_preserves_previous_pipeline` — failed save → old revision remains active.
   - `shutdown_stops_sources_before_release` — active host → deterministic teardown.
-- Verify: `cargo test -p fl-ffi composition`, `cargo build -p fl-ffi`, `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter Bootstrap`, `pwsh -File tools/check.ps1`. Run headless startup against an isolated profile and loopback fake endpoint.
+- Verify: `cargo test -p fl-ffi composition`, `cargo build -p fl-ffi`, `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter Bootstrap`, `nmake check`. Run headless startup against an isolated profile and loopback fake endpoint.
 - Done when:
   - [ ] A Windows host can bootstrap the actual Rust DLL.
   - [ ] The production composition path reaches a registered webhook.
@@ -1540,7 +1509,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `endpoint_failure_does_not_stop_detection` — unavailable server → additional events continue.
   - `restart_preserves_readable_owned_audio` — stop and restart → verified readable bytes.
   - `repeated_start_stop_does_not_leak_handles` — repeated lifecycle → stable handles. C03.
-- Verify: `pwsh -File tools/smoke.ps1 -Detector CloudFiles`, `pwsh -File tools/smoke.ps1 -Detector Oplock`, `pwsh -File tools/check.ps1`. Inspect sanitized evidence, measured latency and terminal trace counts.
+- Verify: `pwsh -File tools/smoke.ps1 -Detector CloudFiles`, `pwsh -File tools/smoke.ps1 -Detector Oplock`, `nmake check`. Inspect sanitized evidence, measured latency and terminal trace counts.
 - Done when:
   - [ ] The actual host and DLL complete the controlled end-to-end workflow.
   - [ ] Smoke failures identify the failed component.
@@ -1550,13 +1519,13 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ---
 
-## M2 — All v1 plugins + reliability
+## M2 — MVP plugins + reliability
 
 ### FL-23 — Implement bounded Client.txt tailing and approved INI observation
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
-- Milestone: M2 All v1 plugins + reliability
+- Milestone: M2 MVP plugins + reliability
 - Blocked by: FL-03, FL-04
 - Context: [SPEC §3.1](../spec/SPEC.md), [reliability §§4.2–4.4,7 B13–B18/B30](../architecture/reliability.md). The host supplies raw user-level file facts with bounded memory and trusted paths.
 - Goal: Read new complete Client.txt lines and approved user INI keys, detect file replacement and truncation, and report source resets safely to the core.
@@ -1598,7 +1567,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `split_utf8_character_is_preserved` — split character → valid complete line. B17.
   - `twenty_megabyte_line_has_bounded_memory` — oversize input → skipped safely. B18.
   - `empty_ini_is_unknown` — file temporarily empty → no false mismatch. B30.
-- Verify: `dotnet test FilterLight.slnx --filter Context`, `dotnet build FilterLight.slnx -warnaserror`, `pwsh -File tools/check.ps1`. Exercise rotation and truncation with synthetic temporary files.
+- Verify: `dotnet test FilterLight.slnx --filter Context`, `dotnet build FilterLight.slnx -warnaserror`, `nmake check`. Exercise rotation and truncation with synthetic temporary files.
 - Done when:
   - [ ] File cursors are byte-accurate and memory-bounded.
   - [ ] Private log contents never reach diagnostics or snapshots.
@@ -1607,9 +1576,9 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-24 — Parse game context and evaluate selected-filter evidence
 
-- Agent: Haiku
+- Agent: Sol 6.2
 - Size: M
-- Milestone: M2 All v1 plugins + reliability
+- Milestone: M2 MVP plugins + reliability
 - Blocked by: FL-04, FL-05
 - Context: [SPEC §3.1](../spec/SPEC.md), [reliability §§4.3–4.4,5.2,7 A11/A39,9.3](../architecture/reliability.md), [research §6](../research/research.md). Game context enriches events independently from the sound detector.
 - Goal: Parse supported, sanitized Client.txt system-message patterns into typed zone, town, hideout and death facts, and evaluate saved filter selection using verified per-game INI formats.
@@ -1649,7 +1618,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `empty_ini_does_not_raise_mismatch` — transient rewrite → Unknown. B30.
   - `selected_and_loaded_keys_agree` — known PoE1 pair → Ours. A39.
   - `failed_load_resolves_after_correct_keys` — corrected evidence → Resolved. A39.
-- Verify: `cargo test -p fl-engine context`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Review sanitized fixtures against documented observations. Record PoE2 C14 as pending until confirmed.
+- Verify: `cargo test -p fl-engine context`, `cargo clippy -p fl-engine --all-targets -- -D warnings`, `nmake check`. Review sanitized fixtures against documented observations. Record PoE2 C14 as pending until confirmed.
 - Done when:
   - [ ] Supported context facts are deterministic.
   - [ ] Unknown values never silently become false.
@@ -1660,7 +1629,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 - Agent: Astra
 - Size: L
-- Milestone: M2 All v1 plugins + reliability
+- Milestone: M2 MVP plugins + reliability
 - Blocked by: FL-06, FL-08, FL-10, FL-19
 - Context: [reliability §§4,5,6.5,7,9](../architecture/reliability.md). Connectivity, component readiness and individual action results are distinct state dimensions.
 - Goal: Implement health evidence evaluation, passive and active checking, jittered recovery, outage grouping, source monitoring and safe resume behaviour.
@@ -1703,7 +1672,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `outage_does_not_accumulate_intents` — disconnected target → zero stale queue. B34.
   - `network_recovery_limits_probe_concurrency` — reconnect → bounded probes. B35.
   - `resume_expires_stale_work` — one-hour sleep → no late effects. B31.
-- Verify: `cargo test -p fl-engine health`, `cargo test -p fl-runtime health`, `dotnet test FilterLight.slnx --filter SystemEvents`, `pwsh -File tools/check.ps1`. Inspect a virtual-time recovery timeline.
+- Verify: `cargo test -p fl-engine health`, `cargo test -p fl-runtime health`, `dotnet test FilterLight.slnx --filter SystemEvents`, `nmake check`. Inspect a virtual-time recovery timeline.
 - Done when:
   - [ ] All scheduled probes and recovery delays use injected jitter.
   - [ ] Circuit breakers prevent stale target queues.
@@ -1712,9 +1681,9 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-26 — Implement Home Assistant REST plugin
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: M
-- Milestone: M2 All v1 plugins + reliability
+- Milestone: M2 MVP plugins + reliability
 - Blocked by: FL-03, FL-04, FL-05
 - Context: [SPEC §3.5](../spec/SPEC.md), [reliability §§2.5,4.5,6.4](../architecture/reliability.md), [discovery §§2.5,3,5](../architecture/discovery.md). HA provides the broadest immediate smart-home integration.
 - Goal: Implement manual HA connection configuration, authenticated validation, `fire_event`, `call_service`, safe health checks and basic capability evidence.
@@ -1749,7 +1718,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `retry_after_controls_recovery` — 429 → correct next eligible probe. B37.
   - `lost_response_is_not_replayed` — accepted request, missing reply → Unknown. B38.
   - `unsupported_flash_is_not_advertised` — missing feature evidence → unavailable native flash. D19.
-- Verify: `cargo test -p fl-plugin-home-assistant`, `cargo clippy -p fl-plugin-home-assistant --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Manual C19 requires OWNER-5 and explicit test-action authorization.
+- Verify: `cargo test -p fl-plugin-home-assistant`, `cargo clippy -p fl-plugin-home-assistant --all-targets -- -D warnings`, `nmake check`. Manual C19 requires OWNER-5 and explicit test-action authorization.
 - Done when:
   - [ ] Both required REST actions work against a controlled HA fake.
   - [ ] Authentication and delivery failures are correctly classified.
@@ -1758,9 +1727,9 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-27 — Implement MQTT publishing with bounded reconnect semantics
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: L
-- Milestone: M2 All v1 plugins + reliability
+- Milestone: M2 MVP plugins + reliability
 - Blocked by: FL-03, FL-04, FL-05
 - Context: [SPEC §3.5](../spec/SPEC.md), [reliability §§2.5,4.5,6.4](../architecture/reliability.md), [discovery §§3.2,8](../architecture/discovery.md). MQTT reconnection must not replay old drop actions.
 - Goal: Implement MQTT QoS 0/1 publishing, authentication, TLS configuration, health observation and a connection lifecycle that discards expired work.
@@ -1800,107 +1769,11 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `lost_puback_preserves_event_identity` — QoS 1 retry → same event ID. B41.
   - `health_does_not_publish_messages` — scheduled health check → no application payload.
   - `invalid_server_certificate_is_rejected` — untrusted TLS endpoint → controlled failure.
-- Verify: `cargo test -p fl-plugin-mqtt`, `cargo clippy -p fl-plugin-mqtt --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Exercise a controlled broker disconnect/reconnect scenario. Manual C19 requires OWNER-6.
+- Verify: `cargo test -p fl-plugin-mqtt`, `cargo clippy -p fl-plugin-mqtt --all-targets -- -D warnings`, `nmake check`. Exercise a controlled broker disconnect/reconnect scenario. Manual C19 requires OWNER-6.
 - Done when:
   - [ ] QoS 0/1 delivery semantics are documented and tested.
   - [ ] Reconnection cannot replay expired drop actions.
   - [ ] Health monitoring does not require a second MQTT client.
-  - [ ] Shared verification and independent review pass.
-
-### FL-28 — Validate rustuya on the owner's lamp
-
-- Agent: Astra
-- Size: M
-- Milestone: M2 All v1 plugins + reliability
-- Blocked by: FL-01, OWNER-4
-- Context: [SPEC §3.5](../spec/SPEC.md), [reliability §4.5](../architecture/reliability.md), [discovery §§3.2,4.1,8](../architecture/discovery.md). Direct Tuya compatibility is the highest hardware uncertainty.
-- Goal: Establish whether the selected `rustuya` libraries support the owner's actual device, Windows toolchain, protocol, DPS representation and controlled restoration workflow.
-- Scope: `spikes/tuya/`, isolated dependency lockfile, `docs/testing/tuya-spike.md` and a proposed decision entry. Exclude production plugin registration, credential acquisition, library forks and implementation of custom Tuya cryptography.
-- Design: Use an isolated harness with `rustuya` and `rustuya-tokio`. Test the library through a small adapter representing the eventual plugin boundary.
-
-  ```rust
-  pub trait TuyaProbe {
-      fn identify(&mut self) -> ProbeFuture<DeviceIdentity>;
-      fn read_state(&mut self) -> ProbeFuture<DpsSnapshot>;
-      fn set_verified_state(&mut self, change: SafeChange)
-          -> ProbeFuture<CommandEvidence>;
-      fn restore(&mut self, snapshot: DpsSnapshot)
-          -> ProbeFuture<CommandEvidence>;
-  }
-  ```
-
-  Use the supplied protocol and credentials locally. Record sanitized protocol, capability and result data only.
-- Behaviour & edge cases:
-  - Begin with a read-only identity and DPS check.
-  - Require explicit authorization before changing hardware state.
-  - Preserve original power, mode, brightness and colour where supported.
-  - Test one physical connection, timeout, competing-client behaviour and restoration.
-  - Record untested protocol versions as unverified.
-  - Candidate results include `tuya.protocol_unsupported` — Error, `tuya.auth_failed` — Error and `tuya.connection_busy` — Warning or Error according to persistence.
-  - A failed spike remains valid evidence. Do not silently substitute another protocol implementation.
-- Tests:
-  - `library_builds_on_windows_msvc` — clean build → compatible harness.
-  - `verified_identity_returns_dps` — supported device → normalized state. D22–D23.
-  - `unknown_dps_never_receives_write` — missing profile → read-only result. D25.
-  - `authorized_change_restores_original_state` — controlled change → observed restoration.
-  - `connection_contention_is_bounded` — competing client → no connection storm. B42.
-- Verify: `cargo test --manifest-path spikes/tuya/Cargo.toml`, `cargo clippy --manifest-path spikes/tuya/Cargo.toml --all-targets -- -D warnings`, `cargo audit --file spikes/tuya/Cargo.lock`, `pwsh -File tools/check.ps1`. Run the separately authorized manual hardware scenario with sensitive output disabled.
-- Done when:
-  - [ ] Exact tested device profile and protocol support are recorded safely.
-  - [ ] Dependency suitability and security evidence are documented.
-  - [ ] A clear supported/unsupported verdict exists.
-  - [ ] No real credentials or device identifiers are committed.
-  - [ ] Shared verification and independent review pass.
-
-### FL-29 — Implement Tuya LAN actions, cancellation and restoration
-
-- Agent: Astra
-- Size: L
-- Milestone: M2 All v1 plugins + reliability
-- Blocked by: FL-10, FL-19, FL-28
-- Context: [SPEC §3.5](../spec/SPEC.md), [core §5.2](../architecture/core.md), [reliability §§4.5,7 B42–B45](../architecture/reliability.md), [discovery §§3,5](../architecture/discovery.md). Start only after FL-28 produces a positive compatibility verdict.
-- Goal: Implement direct LAN control for verified Tuya profiles, including power, colour, brightness and a cancellable flash sequence with original-state restoration.
-- Scope: `plugins/tuya/`, `schemas/plugins/tuya/`, Tuya emulator fixtures, catalog entries and dedicated registration module. Exclude cloud onboarding, unsupported DPS mappings, network discovery and custom protocol implementation.
-- Design: Use the FL-28-approved libraries behind `TuyaTransport`. Integrate commands with the resource arbiter.
-
-  ```rust
-  pub trait TuyaTransport {
-      fn verify_identity(&mut self) -> PluginFuture<DeviceIdentity>;
-      fn read_dps(&mut self) -> PluginFuture<DpsSnapshot>;
-      fn set_dps(&mut self, patch: VerifiedDpsPatch)
-          -> PluginFuture<DeviceAck>;
-  }
-
-  pub struct EffectChain {
-      pub generation: Generation,
-      pub execution_id: ExecutionId,
-      pub original: RestorableState,
-  }
-  ```
-
-  Derive resource ownership from verified device identity. Publish supported capability descriptors for confirmed mappings.
-- Behaviour & edge cases:
-  - One connection and one physical executor per device.
-  - No write to an unverified replacement device at the prior address.
-  - Verify DPS meaning and ranges before exposing commands.
-  - Serialize setup, state reads, commands, cancellation and restore.
-  - Suppress intermediate restoration during preemption chains.
-  - Restore exactly once after the final compatible effect.
-  - Missing capabilities block only dependent actions.
-  - `tuya.identity_conflict`, `tuya.auth_failed`, `tuya.restore_failed`, `tuya.capability_missing` — Error.
-- Tests:
-  - `single_device_uses_one_connection` — concurrent probe/action → serialized requests. B42, D27.
-  - `reused_ip_is_not_trusted` — changed device identity → zero commands. B43, D35.
-  - `confirmed_key_failure_blocks_target` — authentication failure → corrective action. B44, D26.
-  - `preemption_chain_restores_original_once` — three effects → exact restoration. A21.
-  - `old_generation_cannot_restore` — obsolete completion → no write. A22.
-  - `restore_failure_creates_distinct_problem` — disconnect during restoration → explicit Problem. B45.
-  - `capability_loss_blocks_only_affected_action` — changed DPS → isolated impact. D28–D31.
-- Verify: `cargo test -p fl-plugin-tuya`, `cargo clippy -p fl-plugin-tuya --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Run emulator tests first. Reserve real flash/cancel/restore acceptance for C20 with owner authorization.
-- Done when:
-  - [ ] Supported device mappings are explicit and evidence-based.
-  - [ ] Physical execution, cancellation and restoration are serialized.
-  - [ ] Unsupported hardware remains safely blocked.
   - [ ] Shared verification and independent review pass.
 
 ---
@@ -1957,7 +1830,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `slow_subscriber_receives_lagged` — overflow → recovery snapshot. B51.
   - `ui_cannot_inject_source_events` — forbidden method → denial. B54.
   - `diagnostic_export_removes_sensitive_values` — private fixture → safe output. C24.
-- Verify: `cargo test -p fl-rpc`, `cargo test -p fl-engine modes`, `cargo clippy -p fl-rpc --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Replay identical allowed commands through the FFI and simulated WS caller.
+- Verify: `cargo test -p fl-rpc`, `cargo test -p fl-engine modes`, `cargo clippy -p fl-rpc --all-targets -- -D warnings`, `nmake check`. Replay identical allowed commands through the FFI and simulated WS caller.
 - Done when:
   - [ ] Controller authority is independent of transport implementation.
   - [ ] All five execution modes have observable tested semantics.
@@ -2006,7 +1879,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `all_bind_failures_preserve_automation` — no endpoint → configured execution continues.
   - `oversize_and_rate_limit_are_enforced` — excess input → controlled rejection.
   - `ffi_and_websocket_share_response_contract` — equivalent requests → matching DTOs. C01.
-- Verify: `npm --prefix ui run build`, `cargo test -p fl-web`, `cargo clippy -p fl-web --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Open the test application in a browser and confirm replaying a consumed launch URL does not authenticate.
+- Verify: `npm --prefix ui run build`, `cargo test -p fl-web`, `cargo clippy -p fl-web --all-targets -- -D warnings`, `nmake check`. Open the test application in a browser and confirm replaying a consumed launch URL does not authenticate.
 - Done when:
   - [ ] The production server listens exclusively on loopback.
   - [ ] Authentication, method permissions and request limits are tested.
@@ -2015,7 +1888,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-32 — Build minimal React setup, status, pipeline and target UI
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: L
 - Milestone: M3 UI + host polish
 - Blocked by: FL-03, FL-05, FL-30
@@ -2059,7 +1932,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `lagged_subscription_requests_snapshot` — missed revisions → fresh view.
   - `paused_mode_cannot_silently_send_test` — real action attempt → explicit confirmation requirement.
   - `run_trace_explains_coalesced_and_failed_intents` — mixed outcomes → readable explanations.
-- Verify: `npm --prefix ui run typecheck`, `npm --prefix ui run lint`, `npm --prefix ui test -- --run`, `npm --prefix ui run build`, `pwsh -File tools/check.ps1`. Manually exercise the four sections with mocked contracts and, when available, FL-31.
+- Verify: `npm --prefix ui run typecheck`, `npm --prefix ui run lint`, `npm --prefix ui test -- --run`, `npm --prefix ui run build`, `nmake check`. Manually exercise the four sections with mocked contracts and, when available, FL-31.
 - Done when:
   - [ ] A user can configure one game, one filter, one target and one pipeline.
   - [ ] Problems and execution traces explain observable outcomes.
@@ -2068,7 +1941,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-33 — Complete tray, WebView2, emergency handling and Windows notifications
 
-- Agent: Sol
+- Agent: Sol 6.2
 - Size: L
 - Milestone: M3 UI + host polish
 - Blocked by: FL-21, FL-23, FL-24, FL-25, FL-26, FL-27, FL-30, FL-31, FL-32
@@ -2095,7 +1968,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   }
   ```
 
-  Integrate optional Tuya registration when FL-29 is available. Register completed context, process, recovery and action services at composition boundaries.
+  Register completed context, process, recovery and action services at composition boundaries.
 - Behaviour & edge cases:
   - Second instance activates the first instance and exits.
   - Tray supports Open, Open in browser, Pause/Resume, Test Drop and Exit.
@@ -2114,7 +1987,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `event_log_receives_only_error_and_critical` — all severities → expected routing. A48.
   - `event_sink_failure_does_not_recurse` — unavailable Event Log → bounded internal warning.
   - `watchdog_stops_sources_before_restart_offer` — stalled core → controlled emergency state.
-- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter "Tray|Window|Notification|Lifecycle"`, `cargo build -p fl-ffi`, `npm --prefix ui run build`, `pwsh -File tools/check.ps1`, `pwsh -File tools/smoke.ps1 -Detector CloudFiles`. Manually validate tray operation, browser fallback and single-instance behaviour under a standard Windows user.
+- Verify: `dotnet build FilterLight.slnx -warnaserror`, `dotnet test FilterLight.slnx --filter "Tray|Window|Notification|Lifecycle"`, `cargo build -p fl-ffi`, `npm --prefix ui run build`, `nmake check`, `pwsh -File tools/smoke.ps1 -Detector CloudFiles`. Manually validate tray operation, browser fallback and single-instance behaviour under a standard Windows user.
 - Done when:
   - [ ] Windows startup, normal operation and controlled shutdown work through the actual UI.
   - [ ] Context, health and available plugin registrations are composed.
@@ -2124,7 +1997,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ### FL-34 — Prepare game manual test checklist and release evidence template
 
-- Agent: Haiku
+- Agent: Sol 6.2
 - Size: S
 - Milestone: M3 UI + host polish
 - Blocked by: FL-02
@@ -2155,15 +2028,15 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - Cover filter reload, selected/loaded INI evidence, OneDrive Documents, source immutability and recovery after shutdown.
   - Cover original/default/custom WAV and MP3 import.
   - Cover oplock acknowledgement and hang safety using an isolated helper before any game acceptance.
-  - Include C19 HA/MQTT, C20 Tuya, C21 fullscreen, C23 soak and C24 diagnostics.
+  - Include C19 HA/MQTT, C21 fullscreen, C23 soak and C24 diagnostics. Mark C20 Tuya as post-MVP.
   - Explicitly prohibit volume, mute and audibility testing.
   - Record expected `source.fallback_oplock` — Warning and `source.no_detector` — Critical cases.
 - Tests:
-  - `all_release_gates_have_manual_steps` — checklist audit → C11, C14, C16, C20 and oplock hang covered.
+  - `all_release_gates_have_manual_steps` — checklist audit → C11, C14, C16 and oplock hang covered.
   - `both_games_and_detectors_have_rows` — matrix review → no omitted combination.
   - `evidence_template_defaults_to_unverified` — blank record → no implied pass.
   - `manual_procedure_preserves_safety_boundaries` — document review → no prohibited game access.
-- Verify: `git diff --check`, `pwsh -File tools/check.ps1`. Manually cross-reference reliability §7 C01–C24 and discovery §9 D37–D47, marking deferred discovery cases explicitly.
+- Verify: `git diff --check`, `nmake check`. Manually cross-reference reliability §7 C01–C24 and discovery §9 D37–D47, marking deferred direct Tuya and discovery cases explicitly.
 - Done when:
   - [ ] Every release-blocking manual test has executable instructions.
   - [ ] Expected evidence is measurable and sanitized.
@@ -2225,7 +2098,7 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
   - `interfaces_remain_distinct` — identical synthetic addresses on separate interfaces → distinct observations. D09.
   - `cancel_discards_late_observations` — stopped discovery → no accepted late result. D40, D42.
   - `unprivileged_firewall_failure_preserves_manual_add` — controlled refusal → safe degradation. D37, D47.
-- Verify: `cargo build --manifest-path spikes/lanwatch/Cargo.toml --target x86_64-pc-windows-msvc`, `cargo test --manifest-path spikes/lanwatch/Cargo.toml`, `cargo clippy --manifest-path spikes/lanwatch/Cargo.toml --all-targets -- -D warnings`, `cargo audit --file spikes/lanwatch/Cargo.lock`, `pwsh -File tools/check.ps1`. Record any upstream build failure in the isolated spike report while keeping the main workspace green.
+- Verify: `cargo build --manifest-path spikes/lanwatch/Cargo.toml --target x86_64-pc-windows-msvc`, `cargo test --manifest-path spikes/lanwatch/Cargo.toml`, `cargo clippy --manifest-path spikes/lanwatch/Cargo.toml --all-targets -- -D warnings`, `cargo audit --file spikes/lanwatch/Cargo.lock`, `nmake check`. Record any upstream build failure in the isolated spike report while keeping the main workspace green.
 - Done when:
   - [ ] A pass/fail matrix identifies build, privileges, capture, network isolation, cancellation, licensing and maintenance constraints.
   - [ ] The same `Discoverer` boundary can support fallback libraries.
@@ -2235,20 +2108,126 @@ These are owner-controlled prerequisites and acceptance activities, separate fro
 
 ---
 
+## Post-MVP — Direct Tuya
+
+Start this work after the MVP release. The direct Tuya release requires C20.
+
+| ID | Owner item | Required outcome | Blocks |
+|---|---|---|---|
+| OWNER-4 | Provide Tuya test environment | Make a test lamp available, confirm IP, device ID, protocol version if known, and provide `localKey` through a secure local mechanism. Authorize a controlled read, command and restore experiment. | FL-28 |
+
+### FL-28 — Validate rustuya on the owner's lamp
+
+- Agent: Astra
+- Size: M
+- Milestone: Post-MVP
+- Blocked by: FL-01, OWNER-4
+- Context: [SPEC §3.5](../spec/SPEC.md), [reliability §4.5](../architecture/reliability.md), [discovery §§3.2,4.1,8](../architecture/discovery.md). Direct Tuya compatibility is the highest hardware uncertainty.
+- Goal: Establish whether the selected `rustuya` libraries support the owner's actual device, Windows toolchain, protocol, DPS representation and controlled restoration workflow.
+- Scope: `spikes/tuya/`, isolated dependency lockfile, `docs/testing/tuya-spike.md` and a proposed decision entry. Exclude production plugin registration, credential acquisition, library forks and implementation of custom Tuya cryptography.
+- Design: Use an isolated harness with `rustuya` and `rustuya-tokio`. Test the library through a small adapter representing the eventual plugin boundary.
+
+  ```rust
+  pub trait TuyaProbe {
+      fn identify(&mut self) -> ProbeFuture<DeviceIdentity>;
+      fn read_state(&mut self) -> ProbeFuture<DpsSnapshot>;
+      fn set_verified_state(&mut self, change: SafeChange)
+          -> ProbeFuture<CommandEvidence>;
+      fn restore(&mut self, snapshot: DpsSnapshot)
+          -> ProbeFuture<CommandEvidence>;
+  }
+  ```
+
+  Use the supplied protocol and credentials locally. Record sanitized protocol, capability and result data only.
+- Behaviour & edge cases:
+  - Begin with a read-only identity and DPS check.
+  - Require explicit authorization before changing hardware state.
+  - Preserve original power, mode, brightness and colour where supported.
+  - Test one physical connection, timeout, competing-client behaviour and restoration.
+  - Record untested protocol versions as unverified.
+  - Candidate results include `tuya.protocol_unsupported` — Error, `tuya.auth_failed` — Error and `tuya.connection_busy` — Warning or Error according to persistence.
+  - A failed spike remains valid evidence. Do not silently substitute another protocol implementation.
+- Tests:
+  - `library_builds_on_windows_msvc` — clean build → compatible harness.
+  - `verified_identity_returns_dps` — supported device → normalized state. D22–D23.
+  - `unknown_dps_never_receives_write` — missing profile → read-only result. D25.
+  - `authorized_change_restores_original_state` — controlled change → observed restoration.
+  - `connection_contention_is_bounded` — competing client → no connection storm. B42.
+- Verify: `cargo test --manifest-path spikes/tuya/Cargo.toml`, `cargo clippy --manifest-path spikes/tuya/Cargo.toml --all-targets -- -D warnings`, `cargo audit --file spikes/tuya/Cargo.lock`, `pwsh -File tools/check.ps1`. Run the separately authorized manual hardware scenario with sensitive output disabled.
+- Done when:
+  - [ ] Exact tested device profile and protocol support are recorded safely.
+  - [ ] Dependency suitability and security evidence are documented.
+  - [ ] A clear supported/unsupported verdict exists.
+  - [ ] No real credentials or device identifiers are committed.
+  - [ ] Shared verification and independent review pass.
+
+### FL-29 — Implement Tuya LAN actions, cancellation and restoration
+
+- Agent: Astra
+- Size: L
+- Milestone: Post-MVP
+- Blocked by: FL-10, FL-19, FL-28
+- Context: [SPEC §3.5](../spec/SPEC.md), [core §5.2](../architecture/core.md), [reliability §§4.5,7 B42–B45](../architecture/reliability.md), [discovery §§3,5](../architecture/discovery.md). Start only after FL-28 produces a positive compatibility verdict.
+- Goal: Implement direct LAN control for verified Tuya profiles, including power, colour, brightness and a cancellable flash sequence with original-state restoration.
+- Scope: `plugins/tuya/`, `schemas/plugins/tuya/`, Tuya emulator fixtures, catalog entries and dedicated registration module. Exclude cloud onboarding, unsupported DPS mappings, network discovery and custom protocol implementation.
+- Design: Use the FL-28-approved libraries behind `TuyaTransport`. Integrate commands with the resource arbiter.
+
+  ```rust
+  pub trait TuyaTransport {
+      fn verify_identity(&mut self) -> PluginFuture<DeviceIdentity>;
+      fn read_dps(&mut self) -> PluginFuture<DpsSnapshot>;
+      fn set_dps(&mut self, patch: VerifiedDpsPatch)
+          -> PluginFuture<DeviceAck>;
+  }
+
+  pub struct EffectChain {
+      pub generation: Generation,
+      pub execution_id: ExecutionId,
+      pub original: RestorableState,
+  }
+  ```
+
+  Derive resource ownership from verified device identity. Publish supported capability descriptors for confirmed mappings.
+- Behaviour & edge cases:
+  - One connection and one physical executor per device.
+  - No write to an unverified replacement device at the prior address.
+  - Verify DPS meaning and ranges before exposing commands.
+  - Serialize setup, state reads, commands, cancellation and restore.
+  - Suppress intermediate restoration during preemption chains.
+  - Restore exactly once after the final compatible effect.
+  - Missing capabilities block only dependent actions.
+  - `tuya.identity_conflict`, `tuya.auth_failed`, `tuya.restore_failed`, `tuya.capability_missing` — Error.
+- Tests:
+  - `single_device_uses_one_connection` — concurrent probe/action → serialized requests. B42, D27.
+  - `reused_ip_is_not_trusted` — changed device identity → zero commands. B43, D35.
+  - `confirmed_key_failure_blocks_target` — authentication failure → corrective action. B44, D26.
+  - `preemption_chain_restores_original_once` — three effects → exact restoration. A21.
+  - `old_generation_cannot_restore` — obsolete completion → no write. A22.
+  - `restore_failure_creates_distinct_problem` — disconnect during restoration → explicit Problem. B45.
+  - `capability_loss_blocks_only_affected_action` — changed DPS → isolated impact. D28–D31.
+- Verify: `cargo test -p fl-plugin-tuya`, `cargo clippy -p fl-plugin-tuya --all-targets -- -D warnings`, `pwsh -File tools/check.ps1`. Run emulator tests first. Reserve real flash/cancel/restore acceptance for C20 with owner authorization.
+- Done when:
+  - [ ] Supported device mappings are explicit and evidence-based.
+  - [ ] Physical execution, cancellation and restoration are serialized.
+  - [ ] Unsupported hardware remains safely blocked.
+  - [ ] Shared verification and independent review pass.
+
+---
+
 ## 6. Parallel execution plan
 
 ### 6.1. Recommended first assignments
 
-| Order | Astra | Sol | Haiku |
-|---|---|---|---|
-| Bootstrap | Review foundational interfaces with Claude Code | FL-01 | Prepare schema inventory from approved documents |
-| Contracts | FL-04 after FL-02 | FL-03 after FL-02 | FL-02 |
-| First independent work | FL-06 | FL-12 | FL-05 |
-| Next independent work | FL-14 | FL-13 | FL-34 |
-| Detection chain | FL-15 | FL-17 | FL-24 |
-| Business chain | FL-09, FL-10 | FL-08, FL-20 | Contract fixtures and review corrections within assigned tasks |
-| Integration | FL-07, FL-16, FL-19 | FL-11, FL-18 | Approved review corrections |
-| M1 gate | FL-21, FL-22 | Assist through fixes within owned tasks | Checklist consistency review |
+| Order | Astra | Sol 6.2 |
+|---|---|---|
+| Bootstrap | Review foundational interfaces with Claude Code | FL-01, prepare schema inventory from approved documents |
+| Contracts | FL-04 after FL-02 | FL-02, then FL-03 |
+| First independent work | FL-06 | FL-12, FL-05 |
+| Next independent work | FL-14 | FL-13, FL-34 |
+| Detection chain | FL-15 | FL-17, FL-24 |
+| Business chain | FL-09, FL-10 | FL-08, FL-20 |
+| Integration | FL-07, FL-16, FL-19 | FL-11, FL-18 |
+| M1 gate | FL-21, FL-22 | Fixes within owned tasks and checklist consistency review |
 
 Additional independent workers of the same model class can execute ready tasks concurrently without sharing mutable implementation files.
 
@@ -2263,7 +2242,6 @@ OWNER-1 + OWNER-2
         │           ├── FL-05 ── Message catalog
         │           └── FL-34 ── Manual acceptance checklist
         │
-        ├── FL-28 ── Tuya hardware evidence, with OWNER-4
         └── FL-35 ── LANwatch evidence
 
 After contracts
@@ -2283,7 +2261,7 @@ M1 acceptance
         FL-21 → FL-22
 
 MVP acceptance
-        FL-22 + FL-29 + FL-33 + FL-34
+        FL-22 + FL-33 + FL-34
                     ↓
                  OWNER-9
 ```
@@ -2306,19 +2284,18 @@ The JSON dependency list below is authoritative wherever this simplified diagram
 
 | Gate | Required evidence | Blocking |
 |---|---|---|
-| Automated quality | Workspace build, formatting, static analysis, tests and dependency checks | Yes |
+| Automated quality | Local Makefile verification of builds, formatting, static analysis, tests and dependency audits | Yes |
 | M1 controlled smoke | FL-22 | Yes |
 | Detector safety | Oplock cancellation regression, delayed completion and hang test | Yes |
 | C11 | Actual filter reload behaviour for both detector modes | Yes |
 | C14 | Verified saved and loaded filter representation for both games | Yes |
 | C16 | Real opens of original/default/imported owned sounds | Yes |
-| C20 | Real Tuya execution, cancellation and restoration | Yes for direct Tuya release |
 | C19 | Controlled real HA and MQTT integration evidence | Required for claiming validated integrations |
 | C23 | 24-hour soak with bounded memory and handles | Required before production-readiness claim |
 | C24 | Sanitized diagnostics and secret-handling evidence | Yes |
 | Discovery | FL-35 verdict and OWNER-8 decision | Blocks production discovery only |
 
-If FL-28 fails, direct Tuya remains unavailable until the owner approves an alternative or explicitly changes the MVP release scope. HA-mediated Tuya control can still be tested through FL-26.
+C20 blocks the post-MVP direct Tuya release. Home Assistant-mediated Tuya control can be tested through FL-26 as part of C19.
 
 
 
@@ -2355,7 +2332,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
     "title": "Provide Tuya test environment",
     "agent": "Owner",
     "size": "S",
-    "milestone": "M2",
+    "milestone": "Post-MVP",
     "blockedBy": []
   },
   {
@@ -2401,15 +2378,14 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
       "OWNER-6",
       "OWNER-7",
       "FL-22",
-      "FL-29",
       "FL-33",
       "FL-34"
     ]
   },
   {
     "id": "FL-01",
-    "title": "Bootstrap workspace, Windows solution and CI",
-    "agent": "Sol",
+    "title": "Bootstrap workspace, Windows solution and local verification",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M0",
     "blockedBy": ["OWNER-1", "OWNER-2"]
@@ -2417,7 +2393,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-02",
     "title": "Define versioned JSON schemas and contract fixtures",
-    "agent": "Haiku",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M0",
     "blockedBy": ["FL-01"]
@@ -2425,7 +2401,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-03",
     "title": "Generate Rust, C# and TypeScript contracts",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M0",
     "blockedBy": ["FL-02"]
@@ -2441,7 +2417,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-05",
     "title": "Create English message catalog and rendering tests",
-    "agent": "Haiku",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M0",
     "blockedBy": ["FL-02"]
@@ -2465,7 +2441,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-08",
     "title": "Implement ProblemRegistry, impact projection and notification policy",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M1",
     "blockedBy": ["FL-04", "FL-05"]
@@ -2489,7 +2465,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-11",
     "title": "Implement configuration loading, migration and transactional snapshot changes",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "L",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-04", "FL-09"]
@@ -2497,7 +2473,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-12",
     "title": "Implement Windows atomic storage and DPAPI secret adapter",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-04"]
@@ -2505,7 +2481,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-13",
     "title": "Implement process watcher and asynchronous game-session verification",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-04"]
@@ -2537,7 +2513,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-17",
     "title": "Parse local filters and produce non-destructive generation plans",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-04"]
@@ -2545,7 +2521,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-18",
     "title": "Import sounds and publish recoverable filter copies",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "L",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-17", "OWNER-3"]
@@ -2561,7 +2537,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-20",
     "title": "Implement webhook action plugin",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M1",
     "blockedBy": ["FL-03", "FL-04", "FL-05"]
@@ -2597,7 +2573,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-23",
     "title": "Implement bounded Client.txt tailing and approved INI observation",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M2",
     "blockedBy": ["FL-03", "FL-04"]
@@ -2605,7 +2581,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-24",
     "title": "Parse game context and evaluate selected-filter evidence",
-    "agent": "Haiku",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M2",
     "blockedBy": ["FL-04", "FL-05"]
@@ -2621,7 +2597,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-26",
     "title": "Implement Home Assistant REST plugin",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "M",
     "milestone": "M2",
     "blockedBy": ["FL-03", "FL-04", "FL-05"]
@@ -2629,7 +2605,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-27",
     "title": "Implement MQTT publishing with bounded reconnect semantics",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "L",
     "milestone": "M2",
     "blockedBy": ["FL-03", "FL-04", "FL-05"]
@@ -2639,7 +2615,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
     "title": "Validate rustuya on the owner's lamp",
     "agent": "Astra",
     "size": "M",
-    "milestone": "M2",
+    "milestone": "Post-MVP",
     "blockedBy": ["FL-01", "OWNER-4"]
   },
   {
@@ -2647,7 +2623,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
     "title": "Implement Tuya LAN actions, cancellation and restoration",
     "agent": "Astra",
     "size": "L",
-    "milestone": "M2",
+    "milestone": "Post-MVP",
     "blockedBy": ["FL-10", "FL-19", "FL-28"]
   },
   {
@@ -2669,7 +2645,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-32",
     "title": "Build minimal React setup, status, pipeline and target UI",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "L",
     "milestone": "M3",
     "blockedBy": ["FL-03", "FL-05", "FL-30"]
@@ -2677,7 +2653,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-33",
     "title": "Complete tray, WebView2, emergency handling and Windows notifications",
-    "agent": "Sol",
+    "agent": "Sol 6.2",
     "size": "L",
     "milestone": "M3",
     "blockedBy": [
@@ -2695,7 +2671,7 @@ If FL-28 fails, direct Tuya remains unavailable until the owner approves an alte
   {
     "id": "FL-34",
     "title": "Prepare game manual test checklist and release evidence template",
-    "agent": "Haiku",
+    "agent": "Sol 6.2",
     "size": "S",
     "milestone": "M3",
     "blockedBy": ["FL-02"]

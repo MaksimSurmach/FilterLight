@@ -20,7 +20,7 @@ For portable Rust, use `make rust` or `pwsh -File tools/check.ps1 -RustOnly` wit
 
 - Windows native library at `target/x86_64-pc-windows-msvc/debug/filterlight_core.dll` with the default Cargo target directory.
 - Empty WinForms entry point at `host/FilterLight.Host/bin/Debug/net10.0-windows/FilterLight.Host.exe`. The process exits immediately. The test project is reserved for the first managed tests.
-- React build at `ui/dist/`. See the UI package notes for dependency evidence.
+- React build at `ui/dist/`. See the [UI package notes](../ui/README.md#dependency-review) for dependency evidence.
 - Rust and .NET currently use only workspace code and SDK components. After an approved package change, regenerate NuGet locks with `dotnet restore FilterLight.slnx -p:RestoreLockedMode=false`. Review the lockfile diff, then run locked verification again.
 
 ## Local build tools for FL-01
