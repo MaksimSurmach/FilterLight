@@ -27,10 +27,15 @@ struct App {
     names: Vec<&'static str>,
     last_operation: Option<OperationId>,
     revision: u64,
+    now: MonoTime,
     mode: ExecutionMode,
 }
 
 impl ApplicationPort for App {
+    fn now(&self) -> MonoTime {
+        self.now
+    }
+
     fn supports(&self, method: &Method) -> bool {
         matches!(
             method.name(),
@@ -566,4 +571,31 @@ fn oversized_completion_fails_without_retaining_its_output() {
         "rpc.response_too_large"
     );
     assert!(output[0]["params"].get("result").is_none());
+}
+
+#[test]
+fn operation_reserves_its_full_deadline_after_a_long_idle() {
+    let mut controller = Controller::new().unwrap();
+    let mut app = App {
+        now: MonoTime(Duration::from_secs(1000)),
+        ..App::default()
+    };
+    let response = call(
+        &mut controller,
+        &mut app,
+        ui(1),
+        "config.patch",
+        json!({"revision":0,"patch":[]}),
+    );
+    let operation = response["result"]["operationId"].clone();
+    assert!(operation.is_string());
+    let deadline = MonoTime(Duration::from_secs(1060));
+    assert_eq!(controller.next_deadline(), Some(deadline));
+    controller.advance(MonoTime(Duration::from_secs(1001)));
+    assert!(controller.drain_notifications(ui(1), 8).is_empty());
+    assert_eq!(controller.next_deadline(), Some(deadline));
+    controller.advance(deadline);
+    let expired = controller.drain_notifications(ui(1), 8);
+    assert_eq!(expired[0]["params"]["operationId"], operation);
+    assert_eq!(expired[0]["params"]["error"]["data"]["code"], "rpc.timeout");
 }

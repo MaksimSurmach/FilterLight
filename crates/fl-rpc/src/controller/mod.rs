@@ -46,6 +46,8 @@ pub enum ApplicationReply {
 /// The port runs on the authoritative actor. It validates domain references
 /// and accepts durable work without waiting for platform or plugin I/O.
 pub trait ApplicationPort {
+    /// Use the same monotonic clock as Controller::advance.
+    fn now(&self) -> MonoTime;
     fn supports(&self, method: &Method) -> bool;
     fn execution_mode(&self) -> ExecutionMode {
         ExecutionMode::Paused
@@ -304,6 +306,7 @@ impl Controller {
             return Err(RpcFault::ModeSuppressed);
         }
         let operation = if commands::can_pend(&method) {
+            self.advance(app.now());
             Some(self.operations.reserve(caller, method.clone(), self.now)?)
         } else {
             None

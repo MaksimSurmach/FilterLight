@@ -262,8 +262,12 @@ impl Modes {
             return Err(ModeFault::ExecutionSuppressed);
         }
 
-        let mut effects = self.refresh(execution.live);
-        if self.tests.len() >= MAX_PENDING_TESTS {
+        let current_tests = self
+            .tests
+            .values()
+            .filter(|test| same_revision(test, execution.live))
+            .count();
+        if current_tests >= MAX_PENDING_TESTS {
             return Err(ModeFault::TestCapacity);
         }
         let id = execution
@@ -271,6 +275,9 @@ impl Modes {
             .next_id()
             .map(EventId)
             .ok_or(ModeFault::IdExhausted)?;
+        // A rejected test leaves obsolete windows for the next successful
+        // refresh, which can return their terminal traces to the actor.
+        let mut effects = self.refresh(execution.live);
         let mut isolated = execution.live.isolated();
         let runs = isolated.process_event(
             test.0.build(id, id.0, now),
