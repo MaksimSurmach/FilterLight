@@ -136,6 +136,12 @@
       "filterlight.host": {
         "type": "Project"
       },
+      "filterlight.platform": {
+        "type": "Project",
+        "dependencies": {
+          "System.Security.Cryptography.ProtectedData": "[10.0.16, )"
+        }
+      },
       "Corvus.Text.Json": {
         "type": "CentralTransitive",
         "requested": "[5.8.15, )",
@@ -154,6 +160,12 @@
         "dependencies": {
           "Corvus.Text.Json": "5.8.15"
         }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "OQ//5KAkMYVd4qboo5sUKfYZW+BDprAgx7wzLNBkNXB1+hmh8u0GIglDwakZ2rEDUHpczbIipqlIfNscAPV2tw=="
       }
     }
   }

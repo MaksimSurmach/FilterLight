@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../FilterLight.Contracts/FilterLight.Contracts.csproj" />
     <ProjectReference Include="../FilterLight.Host/FilterLight.Host.csproj" />
+    <ProjectReference Include="../FilterLight.Platform/FilterLight.Platform.csproj" />
     <Compile Include="../../tests/contracts/messages/MessageCatalogTests.cs" Link="Messages/MessageCatalogTests.cs" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Tests.Messages.en.json" />
     <EmbeddedResource Include="../../tests/contracts/messages/golden.json" LogicalName="FilterLight.Tests.Messages.golden.json" />
