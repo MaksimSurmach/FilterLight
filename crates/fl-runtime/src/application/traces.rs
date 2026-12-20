@@ -44,6 +44,15 @@ impl Traces {
     pub fn get(&self, id: RunId) -> Option<Value> {
         self.runs.get(&id).map(Trace::view)
     }
+    pub fn mark_direct_test(&mut self, id: RunId) {
+        if let Some(trace) = self.runs.get_mut(&id)
+            && let Some(summary) = trace.summary.as_object_mut()
+        {
+            summary.remove("pipelineId");
+            summary.insert("type".into(), json!("test_action"));
+        }
+    }
+
     pub fn feedback(&mut self, id: RunId, intent: IntentId, observed: bool) -> bool {
         let Some(trace) = self.runs.get_mut(&id) else {
             return false;

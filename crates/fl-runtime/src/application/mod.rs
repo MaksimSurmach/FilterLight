@@ -7,11 +7,13 @@ mod projection;
 use fl_engine::modes::{Execution, ExecutionMode as Mode, Modes};
 mod registration;
 mod supervisor;
+mod test_action;
 mod traces;
 
-pub use bindings::Bindings;
+pub use bindings::{Bindings, validation};
 pub use projection::{parse_utc, stamp};
-pub use registration::{RegisteredPlugins, register_plugins};
+pub use registration::{RegisteredPlugins, manifest_view, register_plugins};
+pub use test_action::TestActionFault;
 
 use crate::plugins::{
     EffectDispatch, PluginRuntime, RuntimeEvent, ShutdownProgress, WorkerCommand, WorkerReport,
@@ -520,21 +522,40 @@ impl<C: Send + 'static> Application<C> {
                     } else {
                         stamp(self.clock.utc_now())
                     };
-                    self.traces.record(&record, &started_at, mode);
-                    if let RunState::Scheduled(intents) = record.state {
-                        let mut event = action_event(&record.context, &started_at);
-                        event["test"] = json!(mode == Mode::TestEvent);
-                        self.traces
-                            .schedule(record.context.run_id, &intents, self.clock.now());
-                        for intent in intents {
-                            self.schedule(intent, &event, mode);
-                        }
-                    }
+                    self.dispatch_run(record, &started_at, mode, false);
                 }
                 RunOutput::Problem { pipeline, problem } => {
                     self.report(problem.diagnostic(), Subject::Pipeline(pipeline))
                 }
                 RunOutput::BatchEnd(_) => {}
+            }
+        }
+    }
+
+    fn dispatch_run(
+        &mut self,
+        record: fl_engine::pipeline::RunRecord,
+        started_at: &str,
+        mode: Mode,
+        direct_test: bool,
+    ) {
+        let run = record.context.run_id;
+        self.traces.record(&record, started_at, mode);
+        if direct_test {
+            self.traces.mark_direct_test(run);
+        }
+        if let RunState::Scheduled(intents) = record.state {
+            let mut event = action_event(&record.context, started_at);
+            if mode == Mode::TestEvent {
+                event["test"] = json!(true);
+                event["source"] = json!("test");
+            }
+            if direct_test {
+                event["type"] = json!("test_action");
+            }
+            self.traces.schedule(run, &intents, self.clock.now());
+            for intent in intents {
+                self.schedule(intent, &event, mode);
             }
         }
     }

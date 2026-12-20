@@ -32,6 +32,7 @@ struct Calls {
     setup: Vec<Generation>,
     payloads: Vec<Value>,
     teardown: Vec<Generation>,
+    probes: Vec<TargetId>,
 }
 
 struct InspectPlugin {
@@ -44,7 +45,7 @@ impl ActionPlugin for InspectPlugin {
         PluginManifest {
             id: PluginId("webhook".into()),
             name: "Synthetic webhooks".into(),
-            version: "1".into(),
+            version: "1.0.0".into(),
             connection: Connection::LocalPush,
             config_schema: SchemaDocument(r#"{"type":"object"}"#.into()),
             actions: vec![ActionDescriptor {
@@ -98,8 +99,12 @@ impl ActionPlugin for InspectPlugin {
         })
     }
 
-    fn probe(&self, _: Probe) -> PluginFuture<ProbeResult> {
-        Box::pin(async { Ok(()) })
+    fn probe(&self, request: Probe) -> PluginFuture<ProbeResult> {
+        let calls = self.calls.clone();
+        Box::pin(async move {
+            calls.lock().unwrap().probes.push(request.target.id);
+            Ok(())
+        })
     }
 
     fn teardown(&self, handle: TargetHandle) -> PluginFuture<ProbeResult> {
@@ -710,4 +715,211 @@ fn resume_discards_elapsed_burst_without_blocking_a_fresh_action() {
         assert_eq!(harness.calls.lock().unwrap().payloads.len(), 1);
         assert_eq!(harness.app.snapshot()["recentRuns"][0]["outcome"], "ok");
     });
+}
+
+#[test]
+fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(2, false, false), 1);
+        harness.drain().await;
+        let descriptors = [("webhook".into(), harness.actions.clone())].into();
+        assert_eq!(
+            harness
+                .app
+                .test_action("missing", "post", json!({}), &descriptors),
+            Err(TestActionFault::InvalidTarget)
+        );
+        assert_eq!(
+            harness
+                .app
+                .test_action("fixture", "missing", json!({}), &descriptors),
+            Err(TestActionFault::InvalidAction)
+        );
+        assert_eq!(
+            harness
+                .app
+                .test_action("fixture", "post", json!({"unexpected":true}), &descriptors),
+            Err(TestActionFault::InvalidParams)
+        );
+        assert!(
+            harness.app.snapshot()["recentRuns"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(harness.calls.lock().unwrap().payloads.is_empty());
+
+        let pending = harness
+            .app
+            .test_action("fixture", "post", json!({}), &descriptors)
+            .unwrap();
+        assert_eq!(pending["summary"]["type"], "test_action");
+        assert_eq!(pending["summary"]["mode"], "TestEvent");
+        assert!(pending["summary"].get("pipelineId").is_none());
+        let run = RunId(
+            pending["summary"]["runId"]
+                .as_str()
+                .unwrap()
+                .parse()
+                .unwrap(),
+        );
+        let intent = fl_domain::ids::IntentId(
+            pending["intents"][0]["intentId"]
+                .as_str()
+                .unwrap()
+                .parse()
+                .unwrap(),
+        );
+        assert!(harness.app.feedback(run, intent, false));
+        // A live event shares the same resource and must progress without
+        // inheriting the direct test's trace, mode, or payload.
+        harness.verified(200);
+        harness.drain().await;
+        let trace = harness.app.run(run).unwrap();
+        assert_eq!(trace["intents"][0]["result"]["delivery"], "Accepted");
+        assert_eq!(trace["intents"][0]["observed"], false);
+        validate_snapshot(&harness.app.snapshot());
+        let calls = harness.calls.lock().unwrap();
+        assert_eq!(calls.payloads.len(), 2);
+        assert_eq!(calls.payloads[0]["event"]["type"], "test_action");
+        assert_eq!(calls.payloads[0]["event"]["source"], "test");
+        assert_eq!(calls.payloads[0]["event"]["test"], true);
+        assert_eq!(calls.payloads[1]["event"]["test"], false);
+    });
+}
+
+#[test]
+fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
+    use fl_engine::modes::{ConfirmedTest, ModeFault, SyntheticEvent};
+
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(2, false, false), 1);
+        harness.drain().await;
+        let descriptors = [("webhook".into(), harness.actions.clone())].into();
+        let event = SyntheticEvent {
+            game: Game::Poe1,
+            kind: EventKind::Drop,
+            name: Some(EventName("divine".into())),
+        };
+        let preview = harness.app.preview(event.clone()).unwrap();
+        assert_eq!(preview[0]["summary"]["mode"], "DryRun");
+        assert_eq!(preview[0]["intents"][0]["reason"], "runtime.dry_run");
+        assert!(
+            harness.app.snapshot()["recentRuns"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(harness.calls.lock().unwrap().payloads.is_empty());
+
+        harness.app.change_mode(Some(Mode::Paused)).unwrap();
+        assert_eq!(
+            harness
+                .app
+                .test_action("fixture", "post", json!({}), &descriptors),
+            Err(TestActionFault::Mode(ModeFault::ExecutionSuppressed))
+        );
+        assert_eq!(
+            harness
+                .app
+                .test_event(ConfirmedTest::new(event.clone(), true).unwrap()),
+            Err(ModeFault::ExecutionSuppressed)
+        );
+        harness.verified(200);
+        harness.drain().await;
+        assert!(harness.calls.lock().unwrap().payloads.is_empty());
+
+        harness.app.change_mode(None).unwrap();
+        assert_eq!(
+            harness
+                .app
+                .test_event(ConfirmedTest::new(event, true).unwrap())
+                .unwrap()[0]["summary"]["mode"],
+            "TestEvent"
+        );
+        harness.verified(201);
+        harness.drain().await;
+        let calls = harness.calls.lock().unwrap();
+        assert_eq!(calls.payloads.len(), 2);
+        assert_eq!(calls.payloads[0]["event"]["test"], true);
+        assert_eq!(calls.payloads[1]["event"]["test"], false);
+    });
+}
+
+#[test]
+fn health_rechecks_only_probe_configured_safe_health_endpoints() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        let mut config = document(2, false, false);
+        config["health"] = json!({"jitterPct":0});
+        config["targets"].as_array_mut().unwrap().push(json!({
+            "id":"monitored","name":"Monitored","plugin":"webhook",
+            "config":{"url":"https://broker.example.invalid/action","healthUrl":"https://broker.example.invalid/health"}
+        }));
+        harness.configure(&config, 1);
+        harness.drain().await;
+        assert!(
+            !harness
+                .app
+                .check_health(Some(&json!({"kind":"Target","targetId":"missing"})))
+        );
+        assert!(
+            harness
+                .app
+                .check_health(Some(&json!({"kind":"Target","targetId":"fixture"})))
+        );
+        tokio::time::advance(Duration::from_secs(5)).await;
+        harness.app.tick();
+        harness.drain().await;
+        {
+            // The monitored target performs its ordinary startup probe.
+            // That probe provides no evidence for the passive target.
+            let mut calls = harness.calls.lock().unwrap();
+            assert_eq!(calls.probes, [TargetId("monitored".into())]);
+            calls.probes.clear();
+        }
+        assert!(harness.app.check_health(None));
+        tokio::time::advance(Duration::from_secs(5)).await;
+        harness.app.tick();
+        harness.drain().await;
+        let calls = harness.calls.lock().unwrap();
+        assert_eq!(calls.probes, [TargetId("monitored".into())]);
+        assert!(calls.payloads.is_empty());
+    });
+}
+
+#[test]
+fn manifest_and_validation_views_reuse_registered_contracts_and_secret_references() {
+    let plugin = InspectPlugin {
+        calls: Arc::new(Mutex::new(Calls::default())),
+        fail_setup: false,
+    };
+    let view = manifest_view(&plugin.manifest()).unwrap();
+    ContractValidator::new()
+        .unwrap()
+        .validate(
+            "https://filterlight.local/schemas/plugins/plugin-manifest.schema.json",
+            &view,
+        )
+        .unwrap();
+    assert_eq!(view["actions"][0]["execution"], "instant");
+    let target = json!({
+        "id":"fixture","name":"Fixture","plugin":"home-assistant",
+        "config":{"url":"https://ha.example.invalid"},
+        "secrets":{"token":"secret://targets/fixture/token/v1"}
+    });
+    let prepared = validation(&target).unwrap();
+    assert_eq!(
+        prepared.references["token"].as_str(),
+        "secret://targets/fixture/token/v1"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&prepared.config).unwrap(),
+        target["config"]
+    );
+    let mut invalid = target;
+    invalid["secrets"]["token"] = json!("plaintext rejected");
+    assert!(validation(&invalid).is_none());
 }
