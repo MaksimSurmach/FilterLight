@@ -1,4 +1,24 @@
 {
+  "plugin.panicked": {
+    "code": "plugin.panicked",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "plugin.panicked",
+      "severity": "Error",
+      "text": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs."
+    }
+  },
+  "target.timeout": {
+    "code": "target.timeout",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "target.timeout",
+      "severity": "Error",
+      "text": "This target repeatedly took too long to respond. Some actions may have been missed. Check the target connection, then run a health check."
+    }
+  },
   "source.clientlog.missing": {
     "code": "source.clientlog.missing",
     "severity": "Warning",

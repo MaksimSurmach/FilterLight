@@ -251,6 +251,7 @@ dependencies = [
  "fl-engine",
  "fl-testkit",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -6,6 +6,16 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "plugin.panicked": {
+      "defaultSeverity": "Error",
+      "template": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "parameters": {}
+    },
+    "target.timeout": {
+      "defaultSeverity": "Error",
+      "template": "This target repeatedly took too long to respond. Some actions may have been missed. Check the target connection, then run a health check.",
+      "parameters": {}
+    },
     "source.clientlog.missing": {
       "defaultSeverity": "Warning",
       "template": "The client log is unavailable. Zone and death events are paused. Check the log folder while FilterLight retries.",
