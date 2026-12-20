@@ -202,7 +202,7 @@ impl<C: Send + 'static> Application<C> {
     }
 
     fn install_targets(&mut self, targets: Vec<TargetConfig>, generation: Generation) {
-        let old = std::mem::take(&mut self.scheduling.targets);
+        let mut old = std::mem::take(&mut self.scheduling.targets);
         self.scheduling.resources.clear();
         let mut setups = Vec::new();
         for target in &targets {
@@ -233,29 +233,40 @@ impl<C: Send + 'static> Application<C> {
             }
         }
         let replacing: BTreeSet<_> = setups.iter().map(|setup| setup.target.id.clone()).collect();
-        for (_, prior) in old {
-            if !replacing.contains(&prior.handle.id) {
-                self.resolve_subject(
-                    &Subject::Target(prior.handle.id.clone()),
-                    ResolutionEvidence::ComponentRemoved,
-                );
-                if let Ok(events) = self.plugins.submit(WorkerCommand::Teardown(prior.handle)) {
-                    self.handle(events.into_iter().map(Work::Event));
-                }
+        old.retain(|id, prior| {
+            if replacing.contains(id) {
+                return true;
             }
-        }
+            self.resolve_subject(
+                &Subject::Target(id.clone()),
+                ResolutionEvidence::ComponentRemoved,
+            );
+            self.retire_target(prior.handle.clone());
+            false
+        });
         for setup in setups {
             let handle = setup.target.clone();
             match self.plugins.submit(WorkerCommand::Setup(setup)) {
                 Ok(events) => self.handle(events.into_iter().map(Work::Event)),
-                Err(_) => self.target_setup_failed(
-                    &handle,
-                    PluginFault {
-                        kind: FaultKind::Rejected,
-                        code: TARGET_UNAVAILABLE.0,
-                    },
-                ),
+                Err(_) => {
+                    if let Some(prior) = old.remove(&handle.id) {
+                        self.retire_target(prior.handle);
+                    }
+                    self.target_setup_failed(
+                        &handle,
+                        PluginFault {
+                            kind: FaultKind::Rejected,
+                            code: TARGET_UNAVAILABLE.0,
+                        },
+                    );
+                }
             }
+        }
+    }
+
+    fn retire_target(&mut self, target: TargetHandle) {
+        if let Ok(events) = self.plugins.submit(WorkerCommand::Teardown(target)) {
+            self.handle(events.into_iter().map(Work::Event));
         }
     }
 
@@ -386,6 +397,8 @@ impl<C: Send + 'static> Application<C> {
         self.tick();
     }
 
+    /// True when shutdown finished or the caller must retain the plugin
+    /// executor and its outstanding resources beyond the ordinary deadline.
     pub fn stopped(&self) -> bool {
         matches!(
             self.plugins.shutdown_progress(),
@@ -584,7 +597,11 @@ impl<C: Send + 'static> Application<C> {
         let Some(entry) = self.scheduling.targets.get_mut(&target.id) else {
             return;
         };
-        if !entry.state.apply_result(target, result) && entry.handle != *target {
+        if entry.handle != *target {
+            return;
+        }
+        let changed = entry.state.apply_result(target, result);
+        if !changed && matches!(result, LifecycleResult::Setup(_)) {
             return;
         }
         match result {
@@ -749,3 +766,6 @@ impl<C: Send + 'static> Application<C> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

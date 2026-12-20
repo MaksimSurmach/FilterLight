@@ -111,7 +111,7 @@ pub(super) fn problem(value: &Problem) -> Value {
         "firstSeen":stamp(value.first_seen),"lastSeen":stamp(value.last_seen),
         "occurrences":scalar(value.occurrences),"retryable":value.retryable,"recovery":format!("{:?}",value.recovery),
         "impact":value.impact.iter().map(|pipeline|&pipeline.0).collect::<Vec<_>>(),
-        "details":details,"actions":value.actions.iter().map(|action|format!("{action:?}")).collect::<Vec<_>>(),
+        "details":details,"actions":value.actions.iter().map(|action|json!({"kind":format!("{action:?}")})).collect::<Vec<_>>(),
     });
     for (name, instant) in [
         ("resolvedAt", value.resolved_at),
