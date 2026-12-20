@@ -1,3 +1,4 @@
+pub mod application;
 pub mod driver;
 pub mod health;
 pub mod host_dispatch;

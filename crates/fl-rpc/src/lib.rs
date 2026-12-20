@@ -1,4 +1,5 @@
 pub mod authorization;
+pub mod bootstrap;
 pub mod controller;
 pub mod subscriptions;
 

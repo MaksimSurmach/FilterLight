@@ -132,6 +132,19 @@ pub struct ConfigState {
 }
 
 impl ConfigState {
+    pub fn pending_pipelines(&self) -> Option<&PipelineSet> {
+        match &self.transaction {
+            Transaction::Writing(pending) => Some(&pending.pipelines),
+            _ => None,
+        }
+    }
+
+    pub fn cancel_before_dispatch(&mut self, key: &CommitKey) {
+        if matches!(&self.transaction, Transaction::Writing(pending) if pending.key == *key) {
+            self.transaction = Transaction::Idle;
+        }
+    }
+
     pub(super) fn new(
         current: ConfigSnapshot,
         primary: Option<&[u8]>,

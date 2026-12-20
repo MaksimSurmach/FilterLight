@@ -6,8 +6,19 @@
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../FilterLight.Interop/FilterLight.Interop.csproj" />
     <ProjectReference Include="../FilterLight.Platform/FilterLight.Platform.csproj" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Messages.en.json" />
     <InternalsVisibleTo Include="FilterLight.Tests" />
   </ItemGroup>
+  <Target Name="CopyExistingNativeCore" AfterTargets="Build">
+    <PropertyGroup>
+      <CoreTargetDir Condition="'$(CARGO_TARGET_DIR)' == ''">$(MSBuildProjectDirectory)/../../target</CoreTargetDir>
+      <CoreTargetDir Condition="'$(CARGO_TARGET_DIR)' != ''">$(CARGO_TARGET_DIR)</CoreTargetDir>
+      <CoreBuildProfile Condition="'$(Configuration)' == 'Debug'">debug</CoreBuildProfile>
+      <CoreBuildProfile Condition="'$(Configuration)' == 'Release'">release</CoreBuildProfile>
+      <FilterLightCorePath Condition="'$(FilterLightCorePath)' == ''">$(CoreTargetDir)/$(CoreBuildProfile)/filterlight_core.dll</FilterLightCorePath>
+    </PropertyGroup>
+    <Copy Condition="Exists('$(FilterLightCorePath)')" SourceFiles="$(FilterLightCorePath)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

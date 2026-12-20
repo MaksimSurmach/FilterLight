@@ -9,6 +9,7 @@ const ORDINARY: usize = 256;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Response,
+    Command,
     Notify,
     Tray,
     Storage,

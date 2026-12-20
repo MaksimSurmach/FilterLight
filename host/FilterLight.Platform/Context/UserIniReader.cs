@@ -20,20 +20,36 @@ public interface IUserIniReader
 public sealed class UserIniReader : IUserIniReader
 {
     private readonly string documents;
+    private readonly bool useConfirmedDirectory;
     public UserIniReader() : this(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) { }
-    internal UserIniReader(string documents) => this.documents = documents;
+    internal UserIniReader(string documents) : this(documents, false) { }
+
+    private UserIniReader(string documents, bool useConfirmedDirectory)
+    {
+        this.documents = documents;
+        this.useConfirmedDirectory = useConfirmedDirectory;
+    }
+
+    public static UserIniReader ForConfirmedDirectory(string directory) => new(directory, true);
+
+    public static string Filename(ContextGame game) => game switch
+    {
+        ContextGame.Poe1 => "production_Config.ini",
+        ContextGame.Poe2 => "poe2_production_Config.ini",
+        _ => throw new ArgumentOutOfRangeException(nameof(game)),
+    };
 
     public async Task<IniObservation> ReadApprovedKeysAsync(ContextGame game, CancellationToken ct)
     {
-        var path = game switch
+        var directory = useConfirmedDirectory ? documents : game switch
         {
-            ContextGame.Poe1 => Path.Combine(documents, "My Games", "Path of Exile", "production_Config.ini"),
-            ContextGame.Poe2 => Path.Combine(documents, "My Games", "Path of Exile 2", "poe2_production_Config.ini"),
+            ContextGame.Poe1 => Path.Combine(documents, "My Games", "Path of Exile"),
+            ContextGame.Poe2 => Path.Combine(documents, "My Games", "Path of Exile 2"),
             _ => throw new ArgumentOutOfRangeException(nameof(game))
         };
         try
         {
-            using var file = ContextFiles.Open(path);
+            using var file = ContextFiles.Open(Path.Combine(directory, Filename(game)));
             if (file.Length is <= 0 or > 1024 * 1024) return new();
             var data = new byte[file.Length];
             await file.ReadExactlyAsync(data, ct).ConfigureAwait(false);

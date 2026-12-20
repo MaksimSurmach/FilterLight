@@ -1,0 +1,222 @@
+use super::{Bindings, Bootstrap, notify};
+use fl_domain::{
+    ids::{Generation, Revision},
+    time::MonoTime,
+};
+use fl_engine::{config::*, pipeline::PipelineSet};
+use fl_rpc::bootstrap::{Fault, Result, number, text};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub(super) struct Pending {
+    id: u64,
+    key: CommitKey,
+    attempt: Option<u64>,
+    pub(super) deadline: MonoTime,
+}
+
+fn primary<'a>(status: &str, data: &'a [u8]) -> Result<Primary<'a>> {
+    match status {
+        "found" => Ok(Primary::Found(data)),
+        "missing" => Ok(Primary::Missing),
+        "readOnly" => Ok(Primary::ReadOnly),
+        "failed" => Ok(Primary::Unavailable),
+        _ => Err(Fault::Invalid),
+    }
+}
+impl<C: Send + 'static> Bootstrap<C> {
+    fn bindings(&self) -> Bindings {
+        Bindings::new(Generation(self.generation.0 + 1), self.descriptors.clone())
+    }
+    fn activate(&mut self, pipelines: PipelineSet) -> Result<()> {
+        let state = self.state.as_ref().ok_or(Fault::Startup)?;
+        let snapshot = state.snapshot();
+        // Keep dependency information for health only when all authored rules validated.
+        self.document = snapshot
+            .document()
+            .cloned()
+            .unwrap_or_else(|| snapshot.runtime_settings());
+        if !state.external_execution_allowed() {
+            self.document["app"]["executionMode"] = json!("logOnly");
+        }
+        if !state.snapshot().isolated_pipelines().is_empty() {
+            self.problems.insert("config.invalid");
+        }
+        self.generation.0 += 1;
+        if self.generation.0 == 1 || self.deferred.is_some() {
+            self.deferred = Some(pipelines);
+        } else {
+            self.app
+                .configure(&self.document, pipelines, self.generation);
+        }
+        Ok(())
+    }
+    pub(super) fn load(&mut self, p: &Value) -> Result<Value> {
+        let status = text(p, "primary")?;
+        let good = text(p, "lastGood")?;
+        let data = self.transfers.take("primary").unwrap_or_default();
+        let last = self.transfers.take("lastGood").unwrap_or_default();
+        let decision = self
+            .config
+            .load(
+                primary(status, &data)?,
+                (good == "found").then_some(last.as_slice()),
+                &self.bindings(),
+            )
+            .map_err(|_| Fault::Startup)?;
+        if let Some(problem) = decision.problem {
+            self.problems.insert(problem.diagnostic().0.0);
+        }
+        self.state = Some(decision.state);
+        self.activate(decision.pipelines)?;
+        if let Some(write) = decision.write {
+            self.send_storage(write)?;
+        }
+        let doc = &self.document;
+        Ok(
+            json!({"firstRun":matches!(decision.origin,LoadOrigin::FirstRun|LoadOrigin::Setup),
+        "revision":doc["revision"],"games":doc["games"],"sources":doc.get("sources").cloned().unwrap_or(json!({})),
+        "filters":doc.get("filters").cloned().unwrap_or(json!({})),"problems":self.problems}),
+        )
+    }
+    pub(super) fn patch(&mut self, p: &Value) -> Result<Value> {
+        if self.pending.is_some() {
+            return Err(Fault::Busy);
+        }
+        let registry = self.bindings();
+        let state = self.state.as_mut().ok_or(Fault::Startup)?;
+        let command = self
+            .config
+            .prepare_patch(
+                state,
+                Revision(number(p, "revision")?),
+                ConfigPatch::from_json(p["patch"].clone()).map_err(|_| Fault::Invalid)?,
+                &registry,
+            )
+            .map_err(|fault| match fault {
+                ConfigFault::Conflict { current } => Fault::Conflict(current.0),
+                ConfigFault::ReconciliationRequired => Fault::Busy,
+                _ => Fault::Invalid,
+            })?;
+        let StorageCommand::Write { ref key, .. } = command else {
+            return Err(Fault::Startup);
+        };
+        if !state
+            .pending_pipelines()
+            .is_some_and(|p| self.app.check_install(p))
+        {
+            state.cancel_before_dispatch(key);
+            return Err(Fault::Busy);
+        }
+        let key = key.clone();
+        if let Err(fault) = self.send_storage(command) {
+            if let Some(state) = self.state.as_mut() {
+                state.cancel_before_dispatch(&key);
+            }
+            return Err(fault);
+        }
+        Ok(json!({"operationId":self.operation}))
+    }
+    fn send_storage(&mut self, cmd: StorageCommand) -> Result<()> {
+        let now = self.clock.now();
+        self.operation = self.operation.checked_add(1).ok_or(Fault::Busy)?;
+        let id = self.operation;
+        let (key, attempt) = match cmd {
+            StorageCommand::Write {
+                key,
+                document,
+                expected_primary,
+                backup,
+            } => {
+                let document = self.transfers.store(document, now.0)?;
+                let previous = expected_primary
+                    .map(|v| self.transfers.store(v, now.0))
+                    .transpose()?;
+                notify(
+                    &self.out,
+                    "storage.write",
+                    json!({"operationId":id,"document":document,"expectedPrimary":previous,"backup":format!("{backup:?}")}),
+                )?;
+                (key, None)
+            }
+            StorageCommand::ReadPrimary { key, attempt } => {
+                notify(&self.out, "storage.read", json!({"operationId":id}))?;
+                (key, Some(attempt))
+            }
+        };
+        self.pending = Some(Pending {
+            id,
+            key,
+            attempt,
+            deadline: now.after(Duration::from_secs(10)),
+        });
+        Ok(())
+    }
+    pub(super) fn expire_storage(&mut self, now: MonoTime) {
+        if let Some(pending) = &self.pending
+            && pending.deadline <= now
+        {
+            let id = pending.id;
+            if self
+                .complete(&json!({"operationId":id,"outcome":"Indeterminate","primary":"failed"}))
+                .is_err()
+            {
+                self.problems
+                    .insert(ConfigProblem::CommitUnknown.diagnostic().0.0);
+            }
+        }
+    }
+    pub(super) fn complete(&mut self, p: &Value) -> Result<Value> {
+        let id = number(p, "operationId")?;
+        let pending = self
+            .pending
+            .as_ref()
+            .filter(|x| x.id == id)
+            .ok_or(Fault::Invalid)?;
+        let state = self.state.as_mut().ok_or(Fault::Startup)?;
+        let readback;
+        let result = if let Some(attempt) = pending.attempt {
+            readback = self.transfers.take("readback").unwrap_or_default();
+            StorageResult::ReadPrimary {
+                key: &pending.key,
+                attempt,
+                primary: primary(text(p, "primary")?, &readback)?,
+            }
+        } else {
+            let outcome = match text(p, "outcome")? {
+                "Committed" => WriteOutcome::Committed,
+                "Indeterminate" => WriteOutcome::Indeterminate,
+                "AccessDenied" => WriteOutcome::Rejected(WriteFault::AccessDenied),
+                "DiskFull" => WriteOutcome::Rejected(WriteFault::DiskFull),
+                "PrimaryChanged" => WriteOutcome::Rejected(WriteFault::PrimaryChanged),
+                "Unavailable" => WriteOutcome::Rejected(WriteFault::Unavailable),
+                "ReadOnly" => WriteOutcome::Rejected(WriteFault::ReadOnly),
+                _ => return Err(Fault::Invalid),
+            };
+            StorageResult::Written {
+                key: &pending.key,
+                outcome,
+            }
+        };
+        let decision = state.finish_commit(result);
+        self.pending = None;
+        if let Some(problem) = decision.problem() {
+            self.problems.insert(problem.diagnostic().0.0);
+        }
+        match decision {
+            CommitDecision::Activated { pipelines, .. } => {
+                self.activate(pipelines)?;
+                for issue in [
+                    ConfigProblem::CommitUnknown,
+                    ConfigProblem::WriteFailed,
+                    ConfigProblem::DiskFull,
+                ] {
+                    self.problems.remove(issue.diagnostic().0.0);
+                }
+            }
+            CommitDecision::ReadBack(command) => self.send_storage(command)?,
+            _ => {}
+        }
+        Ok(json!({"revision":self.document["revision"],"problems":self.problems}))
+    }
+}

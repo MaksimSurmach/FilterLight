@@ -24,6 +24,8 @@ public sealed class WindowsConfigStore : IConfigStore, IDisposable
     {
     }
 
+    public static WindowsConfigStore ForProfile(string profile) => new(profile, new StorageFiles());
+
     internal WindowsConfigStore(string? directory, StorageFiles files)
     {
         this.directory = directory;

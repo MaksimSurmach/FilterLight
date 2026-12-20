@@ -378,16 +378,15 @@ impl PipelineRuntime {
         outputs
     }
 
-    /// Swap only if the new snapshot and any retained continuation snapshots
-    /// fit within the two-revision limit. An error leaves all state untouched.
-    pub fn install(&mut self, new: PipelineSet) -> Result<Vec<RunOutput>, InstallError> {
+    /// Check the revision retention limit before requesting storage.
+    pub fn check_install(&self, new: &PipelineSet) -> Result<(), InstallError> {
         if new.revision <= self.current.revision {
             return Err(InstallError::StaleRevision);
         }
         let retained_revisions: BTreeSet<_> = self
             .slots
             .iter()
-            .filter(|(key, _)| self.keep_slot(key, &new))
+            .filter(|(key, _)| self.keep_slot(key, new))
             .filter_map(|(_, slot)| match &slot.activity {
                 Activity::Trailing(run) => Some(run.snapshot.revision),
                 _ => None,
@@ -396,7 +395,13 @@ impl PipelineRuntime {
         if retained_revisions.len() > 1 {
             return Err(InstallError::Busy);
         }
+        Ok(())
+    }
 
+    /// Swap only if the new snapshot and any retained continuation snapshots
+    /// fit within the two-revision limit. An error leaves all state untouched.
+    pub fn install(&mut self, new: PipelineSet) -> Result<Vec<RunOutput>, InstallError> {
+        self.check_install(&new)?;
         let old_revision = self.current.revision;
         let mut outputs = Vec::new();
         self.deadlines.clear();

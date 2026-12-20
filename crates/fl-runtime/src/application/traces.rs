@@ -1,0 +1,354 @@
+use fl_domain::{
+    action::{ActionResult, Delivery, ExecutionOutcome},
+    ids::{ExecutionId, Generation, IntentId, RunId, TargetId},
+    pipeline::{DropReason, RunCtx, StageDecision},
+    time::MonoTime,
+};
+use fl_engine::{
+    arbiter::ExecutionKey,
+    intents::{CancelReason, ExpiryReason, IntentTerminal, SkipReason, TerminalState},
+    pipeline::{PreparedIntent, RunRecord, RunState},
+    runs::{RunIntents, RunOutcome},
+    state::{MAX_RUNS, MAX_STEPS},
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, VecDeque};
+
+use super::projection::{context, game, scalar, session};
+
+#[derive(Default)]
+pub(super) struct Traces {
+    runs: BTreeMap<RunId, Trace>,
+    order: VecDeque<RunId>,
+    executions: BTreeMap<(ExecutionId, Generation), (RunId, IntentId)>,
+}
+
+struct Trace {
+    summary: Value,
+    context: Value,
+    session: Option<Value>,
+    started: MonoTime,
+    steps: Vec<Value>,
+    pipeline_steps: usize,
+    intents: BTreeMap<IntentId, IntentTrace>,
+    aggregate: Option<RunIntents>,
+}
+
+struct IntentTrace {
+    target: TargetId,
+    view: Value,
+    execution: Option<(ExecutionId, Generation)>,
+}
+
+impl Traces {
+    pub fn record(&mut self, run: &RunRecord, started_at: &str, log_only: bool) {
+        let id = run.context.run_id;
+        if !self.runs.contains_key(&id) {
+            if self.order.len() == MAX_RUNS
+                && let Some(old) = self.order.pop_front()
+                && let Some(trace) = self.runs.remove(&old)
+            {
+                for removed in trace.intents.values().filter_map(|intent| intent.execution) {
+                    self.executions.remove(&removed);
+                }
+            }
+            self.order.push_back(id);
+            self.runs.insert(id, Trace::new(run, started_at, log_only));
+        }
+        let Some(trace) = self.runs.get_mut(&id) else {
+            return;
+        };
+        let (state, reason) = match &run.state {
+            RunState::Scheduled(_) => ("Scheduled", None),
+            RunState::Held(_) => ("Held", None),
+            RunState::Dropped(reason) => ("Dropped", Some(drop_reason(*reason))),
+            RunState::Invalidated => ("Dropped", Some("pipeline.reconfigured")),
+            RunState::Failed(problem) => ("Dropped", Some(problem.diagnostic().0.0)),
+        };
+        trace.summary["state"] = json!(state);
+        trace.summary["count"] = json!(run.context.count);
+        for step in run.steps.iter().skip(trace.pipeline_steps) {
+            let (decision, reason) = match step.decision {
+                Ok(StageDecision::Continue) => ("Continue", None),
+                Ok(StageDecision::Hold(_)) => ("Hold", None),
+                Ok(StageDecision::Drop(reason)) => ("Drop", Some(drop_reason(reason))),
+                Err(_) => ("Drop", Some("pipeline.stage_fault")),
+            };
+            let mut view = json!({
+                "phase": "Stage",
+                "offsetMs": offset(trace.started, step.at),
+                "stageId": step.stage.0,
+                "decision": decision
+            });
+            if let Some(reason) = reason {
+                view["reason"] = json!(reason);
+            }
+            trace.push(view, false);
+        }
+        trace.pipeline_steps = run.steps.len();
+        if let Some(reason) = reason {
+            trace.push(
+                json!({
+                    "phase":"Complete", "offsetMs":offset(trace.started, run.context.now),
+                    "state":state, "reason":reason
+                }),
+                true,
+            );
+        }
+    }
+
+    pub fn schedule(&mut self, id: RunId, prepared: &[PreparedIntent], now: MonoTime) {
+        let Some(trace) = self.runs.get_mut(&id) else {
+            return;
+        };
+        trace.aggregate = RunIntents::new(id, prepared.iter().map(|item| item.intent.id)).ok();
+        for item in prepared {
+            let intent = &item.intent;
+            trace.intents.insert(intent.id, IntentTrace {
+                target: intent.target.id.clone(),
+                view: json!({"intentId":intent.id.0.to_string(), "targetId":intent.target.id.0, "state":"Queued"}),
+                execution: None,
+            });
+            trace.push(json!({
+                "phase":"Arbitrate", "offsetMs":offset(trace.started, now), "intentId":intent.id.0.to_string()
+            }), false);
+        }
+    }
+
+    pub fn dispatched(&mut self, run: RunId, id: IntentId, key: ExecutionKey, now: MonoTime) {
+        let Some(trace) = self.runs.get_mut(&run) else {
+            return;
+        };
+        let Some(intent) = trace.intents.get_mut(&id) else {
+            return;
+        };
+        let execution = (key.id, key.generation);
+        intent.execution = Some(execution);
+        intent.view["state"] = json!("Running");
+        self.executions.insert(execution, (run, id));
+        trace.push(json!({
+            "phase":"Dispatch", "offsetMs":offset(trace.started, now), "intentId":id.0.to_string()
+        }), false);
+    }
+
+    pub fn acknowledged(&mut self, execution: ExecutionId, generation: Generation, now: MonoTime) {
+        if let Some((run, intent)) = self.executions.get(&(execution, generation))
+            && let Some(trace) = self.runs.get_mut(run)
+        {
+            trace.push(json!({
+                "phase":"Acknowledge", "offsetMs":offset(trace.started, now), "intentId":intent.0.to_string()
+            }), false);
+        }
+    }
+
+    pub fn terminal(&mut self, terminal: IntentTerminal, reason: Option<&str>, now: MonoTime) {
+        let Some(trace) = self.runs.get_mut(&terminal.run) else {
+            return;
+        };
+        let Some(intent) = trace.intents.get_mut(&terminal.intent) else {
+            return;
+        };
+        let id = terminal.intent;
+        let view = terminal_view(id, &intent.target, &terminal.state, reason);
+        if !trace
+            .aggregate
+            .as_mut()
+            .is_some_and(|aggregate| aggregate.record(terminal))
+        {
+            return;
+        }
+        if let Some(key) = intent.execution.take() {
+            self.executions.remove(&key);
+        }
+        intent.view = view;
+        trace.push(json!({"phase":"Complete", "offsetMs":offset(trace.started, now), "intentId":id.0.to_string()}), true);
+        if let Some(outcome) = trace.aggregate.as_ref().and_then(RunIntents::outcome) {
+            trace.summary["outcome"] = json!(match outcome {
+                RunOutcome::Ok => "ok",
+                RunOutcome::Partial => "partial",
+                RunOutcome::Failed => "failed",
+            });
+        }
+    }
+
+    pub fn summaries(&self) -> Vec<Value> {
+        self.order
+            .iter()
+            .rev()
+            .filter_map(|id| self.runs.get(id))
+            .map(|trace| trace.summary.clone())
+            .collect()
+    }
+
+    pub fn snapshots(&self) -> Vec<Value> {
+        self.order
+            .iter()
+            .rev()
+            .filter_map(|id| self.runs.get(id))
+            .map(Trace::view)
+            .collect()
+    }
+}
+
+impl Trace {
+    fn new(run: &RunRecord, started_at: &str, log_only: bool) -> Self {
+        let RunCtx {
+            run_id,
+            event_id,
+            game: run_game,
+            session: run_session,
+            pipeline,
+            name,
+            seq,
+            now,
+            count,
+            ..
+        } = &run.context;
+        let mut summary = json!({
+            "runId":run_id.0.to_string(), "eventId":event_id.0.to_string(), "eventSeq":scalar(*seq),
+            "game": game(*run_game), "type":"drop", "configRevision":scalar(run.revision.0),
+            "pipelineId":pipeline.0, "mode":if log_only {"LogOnly"} else {"Live"},
+            "startedAt":started_at, "state":"Scheduled", "count":count
+        });
+        if let Some(name) = name {
+            summary["name"] = json!(name.0);
+        }
+        Self {
+            summary,
+            context: context(&run.context.context),
+            session: run_session.as_ref().map(session),
+            started: *now,
+            steps: vec![
+                json!({"phase":"Verify","offsetMs":0}),
+                json!({"phase":"Enrich","offsetMs":0}),
+            ],
+            pipeline_steps: 0,
+            intents: BTreeMap::new(),
+            aggregate: None,
+        }
+    }
+
+    fn push(&mut self, step: Value, terminal: bool) {
+        if self.steps.len() == MAX_STEPS {
+            if !terminal {
+                return;
+            }
+            // Keep the initial verification and the later outcomes visible.
+            self.steps.remove(2);
+        }
+        self.steps.push(step);
+    }
+
+    fn view(&self) -> Value {
+        let mut view = json!({
+            "summary":self.summary, "context":self.context, "confidence":"High",
+            "steps":self.steps, "intents":self.intents.values().map(|trace| &trace.view).collect::<Vec<_>>(),
+        });
+        if let Some(session) = &self.session {
+            view["sessionId"] = session.clone();
+        }
+        view
+    }
+}
+
+fn offset(start: MonoTime, now: MonoTime) -> u64 {
+    scalar(u64::try_from(now.0.saturating_sub(start.0).as_millis()).unwrap_or(u64::MAX))
+}
+
+fn terminal_view(
+    id: IntentId,
+    target: &TargetId,
+    terminal: &TerminalState,
+    reason_override: Option<&str>,
+) -> Value {
+    let (state, reason, delivery, result) = match terminal {
+        TerminalState::Done(result) => ("Done", None, Some(result.delivery), Some(result)),
+        TerminalState::Failed(result) => ("Failed", None, Some(result.delivery), Some(result)),
+        TerminalState::ExecutionTimedOut(delivery) => {
+            ("Failed", Some("target.timeout"), Some(*delivery), None)
+        }
+        TerminalState::CancellationTimedOut(delivery) => (
+            "Failed",
+            Some("target.cancel_timeout"),
+            Some(*delivery),
+            None,
+        ),
+        TerminalState::IdExhausted => ("Failed", Some("core.invariant_failed"), None, None),
+        TerminalState::Preempted(delivery) => {
+            ("Preempted", Some("target.preempted"), Some(*delivery), None)
+        }
+        TerminalState::Cancelled { reason, delivery } => (
+            "Cancelled",
+            Some(match reason {
+                CancelReason::SessionEnded => "session.ended",
+                CancelReason::ExecutorStopped => "target.executor_stopped",
+            }),
+            Some(*delivery),
+            None,
+        ),
+        TerminalState::Expired(reason) => (
+            "Expired",
+            Some(match reason {
+                ExpiryReason::AdmissionAge => "intent.admission_age",
+                ExpiryReason::StartDeadline => "intent.start_deadline",
+            }),
+            Some(Delivery::NotSent),
+            None,
+        ),
+        TerminalState::Evicted => (
+            "Skipped",
+            Some("intent.evicted"),
+            Some(Delivery::NotSent),
+            None,
+        ),
+        TerminalState::Skipped(reason) => (
+            "Skipped",
+            Some(match reason {
+                SkipReason::TargetUnavailable => "target.unavailable",
+                SkipReason::TargetReplaced => "target.replaced",
+                SkipReason::CapabilityChanged => "target.capability_changed",
+                SkipReason::ResourceQuarantined => "target.resource_quarantined",
+            }),
+            Some(Delivery::NotSent),
+            None,
+        ),
+    };
+    let mut view = json!({"intentId":id.0.to_string(), "targetId":target.0, "state":state});
+    if let Some(reason) = reason_override.or(reason) {
+        view["reason"] = json!(reason);
+    }
+    if let Some(delivery) = delivery {
+        view["delivery"] = json!(format!("{delivery:?}"));
+    }
+    if let Some(result) = result {
+        view["result"] = action_result(result);
+    }
+    view
+}
+
+fn action_result(result: &ActionResult) -> Value {
+    let outcome = match result.outcome {
+        ExecutionOutcome::Success => json!({"kind":"Success"}),
+        ExecutionOutcome::Failed(fault) => json!({
+            "kind":"Failure", "fault":{"kind":format!("{:?}",fault.kind), "code":fault.code.0}
+        }),
+    };
+    json!({
+        "executionId":result.execution_id.0.to_string(), "generation":scalar(result.generation.0),
+        "outcome":outcome,"delivery":format!("{:?}",result.delivery),
+        "latencyMs":u32::try_from(result.latency.as_millis()).unwrap_or(u32::MAX)
+    })
+}
+
+fn drop_reason(reason: DropReason) -> &'static str {
+    match reason {
+        DropReason::GameNotRunning => "session.game_not_running",
+        DropReason::AmbiguousSession => "session.ambiguous",
+        DropReason::SessionEnded => "session.ended",
+        DropReason::ConditionFalse => "pipeline.condition_false",
+        DropReason::UnknownContext => "pipeline.unknown_context",
+        DropReason::Coalesced => "pipeline.coalesced",
+        DropReason::Throttled => "pipeline.throttled",
+        DropReason::TooOld => "event.too_old",
+    }
+}

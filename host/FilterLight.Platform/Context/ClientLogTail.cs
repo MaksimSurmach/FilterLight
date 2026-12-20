@@ -10,10 +10,12 @@ using Microsoft.Win32.SafeHandles;
 namespace FilterLight.Platform.Context;
 
 public readonly record struct FileIdentity(ulong Volume, Guid Id);
+public enum TailResetReason { SessionChanged, Rotation, Truncation }
 
 public sealed class TailBatch
 {
     public bool Reset { get; internal set; }
+    public TailResetReason? ResetReason { get; internal set; }
     public TimeSpan NextPoll { get; internal set; } = TimeSpan.FromMilliseconds(250);
     public IReadOnlyList<string> Lines => Complete;
     public IReadOnlySet<string> Warnings => Codes;
@@ -80,6 +82,7 @@ public sealed partial class ClientLogTail : IClientLogTail
             if (identity == null || currentSession != session)
             {
                 result.Reset = true;
+                result.ResetReason = currentSession == session ? TailResetReason.Rotation : TailResetReason.SessionChanged;
                 Reset();
                 currentSession = session;
                 identity = id;
@@ -94,6 +97,7 @@ public sealed partial class ClientLogTail : IClientLogTail
             if (identity != id || end < offset)
             {
                 result.Reset = true;
+                result.ResetReason = identity != id ? TailResetReason.Rotation : TailResetReason.Truncation;
                 Reset();
                 identity = id;
             }

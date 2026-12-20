@@ -62,7 +62,11 @@ struct Request {
     packet: Value,
     reply: ReplyPermit,
 }
-type Input = Ingress<Value, Request>;
+enum Control {
+    Host(Request),
+    Worker(Box<fl_runtime::plugins::WorkerReport>),
+}
+type Input = Ingress<Value, Control>;
 #[derive(Default)]
 struct Health {
     fault: AtomicBool,
@@ -72,6 +76,7 @@ struct Health {
 
 pub struct Core {
     input: Input,
+    secrets: crate::composition::Secrets,
     output: Outbox,
     epoch: Arc<Epoch>,
     health: Arc<Health>,
@@ -130,9 +135,20 @@ impl Core {
             .validate(schema, &packet)
             .map_err(|_| Status::Invalid)?;
         if rpc {
-            let slot = self.input.reserve_control(now)?;
             let reply = self.output.reserve()?;
-            slot.complete(Request { packet, reply })?;
+            if matches!(
+                packet["method"].as_str(),
+                Some("secrets.complete" | "secrets.chunk")
+            ) {
+                let result = self
+                    .secrets
+                    .receive(&packet["params"], packet["method"] == "secrets.chunk")
+                    .map(|()| json!({}));
+                reply.send(lifecycle::answer(&packet["id"], result)?)?;
+            } else {
+                let slot = self.input.reserve_control(now)?;
+                slot.complete(Control::Host(Request { packet, reply }))?;
+            }
             Ok(Status::Ok)
         } else {
             let id = self
