@@ -28,7 +28,7 @@ internal sealed class WindowsSystemSignals(IPowerSignals power) : ISystemSignals
                 Marshal.ReleaseComObject(manager);
             }
         }
-        catch (COMException)
+        catch (Exception error) when (error is COMException or InvalidCastException or UnauthorizedAccessException)
         {
             return default;
         }

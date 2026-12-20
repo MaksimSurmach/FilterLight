@@ -630,9 +630,8 @@ impl HealthManager {
             .values_mut()
             .filter(|component| !component.is_idle())
         {
-            if matches!(component.key.subject, Subject::Target(_)) {
-                component.open_for_recovery();
-            } else if component.health.state == HealthState::Healthy {
+            // Wake invalidates old evidence but supplies no evidence of failure.
+            if component.health.state == HealthState::Healthy {
                 component.health.state = HealthState::Unknown;
                 component.health.evidence = HealthEvidence::Inferred;
             }
