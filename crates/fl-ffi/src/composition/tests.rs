@@ -110,6 +110,7 @@ impl Host {
             Status::Ok
         );
     }
+    #[track_caller]
     fn until(&mut self, method: &str, condition: impl Fn(&Value) -> bool) -> Value {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
@@ -117,7 +118,11 @@ impl Host {
             if condition(&v) {
                 return v;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {method}");
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {method} with target state {}",
+                v["targets"][0]["health"]["state"]
+            );
             std::thread::yield_now();
         }
     }
@@ -285,7 +290,7 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
         );
     }
     host.until("status.snapshot", |v| {
-        v["targets"][0]["health"]["state"] == "Healthy"
+        v["targets"][0]["health"]["state"] == "Unknown"
     });
     host.push(r"C:\Fixture\Foreign.exe");
     host.until("status.snapshot", |v| v["lastOrigin"] == "foreign_process");
@@ -335,7 +340,8 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
         .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
         .unwrap();
     let snapshot = host.until("status.snapshot", |v| {
-        v["runTraces"].as_array().is_some_and(|r| !r.is_empty())
+        v["targets"][0]["health"]["state"] == "Healthy"
+            && v["runTraces"].as_array().is_some_and(|r| !r.is_empty())
     });
     assert_eq!(snapshot["lastOrigin"], "high");
     host.until("core.stop", |v| v["stopped"] == true);

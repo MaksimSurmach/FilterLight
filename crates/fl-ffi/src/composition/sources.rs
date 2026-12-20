@@ -120,14 +120,36 @@ impl Sources {
             .flat_map(|(g, codes)| codes.iter().map(move |code| (*g, *code)))
     }
 
-    pub fn views(&self) -> Vec<Value> {
-        self.decisions.iter().map(|(game,mode)|{
-            let name=match game{Game::Poe1=>"poe1",Game::Poe2=>"poe2"};
-            let active=self.active.get(game);
-            let detector=active.map_or("none",|a|a.detector.as_str());
-            let state=if active.is_none(){if *mode=="unavailable"{"Unavailable"}else{"Starting"}}else if self.diagnostics.get(game).is_some_and(|codes|!codes.is_empty()){"Degraded"}else{"Healthy"};
-            json!({"game":name,"source":"filter-sound","detector":detector,"health":{"state":state,"evidence":"Inferred","consecutiveFailures":0,"consecutiveSuccesses":0,"problems":[]}})
-        }).collect()
+    pub fn project(&self, view: &mut Value, document: &Value) {
+        if let Some(sources) = view["sources"].as_array_mut() {
+            sources.retain_mut(|source| {
+                let Ok(g) = game(source) else {
+                    return false;
+                };
+                let Some(name) = source["game"].as_str() else {
+                    return false;
+                };
+                if document["games"][name]["enabled"] != true {
+                    return false;
+                }
+                let off = document["sources"][name]["filterSound"]["mode"] == "off";
+                let detector = self.active.get(&g).map_or("none", |a| a.detector.as_str());
+                source["detector"] = json!(detector);
+                if off {
+                    source["health"]["state"] = json!("Disabled");
+                } else if detector == "none" && self.decisions.contains_key(&g) {
+                    source["health"]["state"] = json!("Unavailable");
+                } else if self
+                    .diagnostics
+                    .get(&g)
+                    .is_some_and(|codes| codes.contains("source.fallback_oplock"))
+                    && source["health"]["state"] == "Healthy"
+                {
+                    source["health"]["state"] = json!("Degraded");
+                }
+                true
+            });
+        }
     }
     pub fn context_recovered(&mut self, g: Game) {
         if let Some(issues) = self.diagnostics.get_mut(&g) {

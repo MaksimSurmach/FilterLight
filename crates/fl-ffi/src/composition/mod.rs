@@ -420,7 +420,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             "status.snapshot" | "status.get" if self.state.is_some() => {
                 self.reconcile();
                 let mut view = self.app.snapshot();
-                view["sources"] = json!(self.sources.views());
+                self.sources.project(&mut view, &self.document);
                 view["bootstrapProblems"] = json!(
                     self.problems
                         .iter()

@@ -760,6 +760,8 @@ impl<C: Send + 'static> Application<C> {
             );
             if !target.enabled {
                 health["state"] = json!("Disabled");
+            } else if target.state.phase()==TargetPhase::SettingUp && health["state"]=="Unknown" {
+                health["state"]=json!("Starting");
             } else if matches!(target.state.phase(),TargetPhase::Retiring | TargetPhase::Unavailable)
                 && !matches!(health["state"].as_str(),Some("Blocked" | "Unavailable"))
             {

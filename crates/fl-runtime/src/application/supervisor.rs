@@ -291,14 +291,18 @@ impl<C: Send + 'static> Application<C> {
         let interval = config.and_then(|config| config.target_interval_sec);
         for target in &document.targets {
             let key = ComponentKey::from(&bindings::handle(target, generation));
+            let monitoring = Monitoring::from_target_config(target, interval);
             effects.extend(self.health.manager.register(
                 key,
                 route(target),
-                Monitoring::from_target_config(target, interval),
-                if target.enabled.unwrap_or(true) && !self.log_only {
-                    Readiness::Starting
-                } else {
+                monitoring,
+                if !target.enabled.unwrap_or(true) || self.log_only {
                     Readiness::Disabled
+                } else if monitoring == Monitoring::PassiveWebhook {
+                    // Setup alone cannot prove delivery. Never probe the action URL.
+                    Readiness::Unknown
+                } else {
+                    Readiness::Starting
                 },
                 &*self.clock,
                 &mut self.health.jitter,
