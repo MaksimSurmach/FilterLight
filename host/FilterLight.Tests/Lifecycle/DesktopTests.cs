@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -42,6 +44,26 @@ public sealed class DesktopTests
         clock.Seconds = 11;
         Assert.False(await watchdog.CheckAsync(false, Stop, Offer));
         Assert.Equal(["stop", "offer"], order);
+    }
+
+    [Fact]
+    public async Task WatchdogRestartSurvivesFailedCoreShutdownAndDisposal()
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, workspace.GameConfig) { ShutdownResult = CoreStatus.TimedOut };
+        var process = new TestProcesses(workspace.Executable, workspace.ForeignExecutable);
+        var clock = new Clock();
+        var monitor = new Watchdog(clock);
+        await using (var app = new HostApplication(core.Connect, new TestConfig(order), new TestSecrets(),
+            new TestSources(order), workspace.Root, _ => process))
+        {
+            await app.StartAsync(TestContext.Current.CancellationToken);
+            clock.Seconds = 6;
+            Assert.False(await monitor.CheckAsync(false, app.EmergencyStopAsync, () => order.Enqueue("restart")));
+        }
+        Assert.Equal(["source.dispose", "core.shutdown", "restart"],
+            order.Where(item => item is "source.dispose" or "core.shutdown" or "restart"));
     }
 
     [Fact]

@@ -7,6 +7,19 @@ namespace FilterLight.Tests.Tray;
 
 public sealed class NotifyIconTrayTests
 {
+    [Theory]
+    [InlineData("Starting", 181, 184, 192)]
+    [InlineData("Ready", 54, 215, 143)]
+    [InlineData("Degraded", 255, 211, 83)]
+    [InlineData("Failed", 255, 91, 99)]
+    public void StatusIconsKeepDistinctColors(string state, int red, int green, int blue)
+    {
+        using var icon = NotifyIconTray.Load(state);
+        using var image = icon.ToBitmap();
+        var pixel = image.GetPixel(16, 5);
+        Assert.Equal((red, green, blue), ((int)pixel.R, (int)pixel.G, (int)pixel.B));
+    }
+
     [Fact]
     public void TooltipIncludesModeWorstProblemGameAndLatestEvent()
     {

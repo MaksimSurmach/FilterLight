@@ -24,6 +24,7 @@ internal sealed class Desktop : IDisposable
     private readonly string profile;
     private readonly CancellationTokenSource lifetime;
     private readonly NotifyIconTray tray = new();
+    internal ContextMenuStrip TrayMenu => tray.Menu;
     private readonly NotificationRouter notifications;
     private readonly FocusGuard focus = new(TimeProvider.System);
     private DashboardWindowHost? window;
@@ -75,7 +76,8 @@ internal sealed class Desktop : IDisposable
         }
         catch (Exception ex)
         {
-            var failure = Emergency.Describe(ex);
+            var failure = Emergency.Describe(ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException
+                ? new BootstrapException("host.capability_missing") : ex);
             result = Emergency.Show($"{failure.Code}\n{failure.Text}", "Restart") ? Restart : 1;
         }
         if (result != Restart) return result;

@@ -11,7 +11,20 @@ namespace FilterLight.Host.Tray;
 internal sealed class NotifyIconTray : ITray, IDisposable
 {
     private readonly NotifyIcon icon;
+    private readonly Icon starting = Load("Starting");
+    private readonly Icon ready = Load("Ready");
+    private readonly Icon degraded = Load("Degraded");
+    private readonly Icon failed = Load("Failed");
+
+    internal static Icon Load(string name)
+    {
+        using var resource = typeof(NotifyIconTray).Assembly.GetManifestResourceStream($"FilterLight.Tray.{name}.ico")
+            ?? throw new InvalidOperationException("Missing tray resource.");
+        using var loaded = new Icon(resource);
+        return (Icon)loaded.Clone();
+    }
     private readonly ContextMenuStrip menu;
+    internal ContextMenuStrip Menu => menu;
     private readonly ToolStripMenuItem open;
     private readonly ToolStripMenuItem browser;
     private readonly ToolStripMenuItem toggle;
@@ -43,7 +56,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         test.Enabled = false;
         icon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = starting,
             Text = "FilterLight",
             ContextMenuStrip = menu,
             Visible = true,
@@ -69,9 +82,9 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         UpdateTooltip();
         icon.Icon = view.Severity switch
         {
-            ProblemSeverity.Warning => SystemIcons.Warning,
-            ProblemSeverity.Error or ProblemSeverity.Critical => SystemIcons.Error,
-            _ => SystemIcons.Application,
+            ProblemSeverity.Warning => degraded,
+            ProblemSeverity.Error or ProblemSeverity.Critical => failed,
+            _ => ready,
         };
     }
 
@@ -144,6 +157,10 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         icon.Visible = false;
         icon.MouseDoubleClick -= OpenOnDoubleClick;
         icon.Dispose();
+        starting.Dispose();
+        ready.Dispose();
+        degraded.Dispose();
+        failed.Dispose();
         menu.Dispose();
     }
 }

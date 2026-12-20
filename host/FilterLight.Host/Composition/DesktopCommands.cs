@@ -23,6 +23,7 @@ internal sealed record Drop(string Game, string Name)
 
 internal sealed partial class HostApplication
 {
+    private bool emergencyStopFailed;
     internal Task HeartbeatAsync(CancellationToken ct) => rpc.CallAsync("core.hello", [], ct);
     internal Task SetPausedAsync(bool paused, CancellationToken ct) =>
         rpc.CallAsync(paused ? "app.pause" : "app.resume", [], ct);
@@ -47,6 +48,7 @@ internal sealed partial class HostApplication
         catch (Exception ex) when (ex is OperationCanceledException or BootstrapException or FilterLight.Interop.CoreException or TimeoutException)
         {
             // The core may be stalled. Source delivery is disabled before offering process restart.
+            emergencyStopFailed = true;
         }
     }
 }

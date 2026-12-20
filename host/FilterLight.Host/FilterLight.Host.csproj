@@ -14,6 +14,7 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../FilterLight.Platform/FilterLight.Platform.csproj" />
     <EmbeddedResource Include="../../schemas/catalog/en.json" LogicalName="FilterLight.Messages.en.json" />
+    <EmbeddedResource Include="Tray/*.ico" LogicalName="FilterLight.Tray.%(Filename).ico" />
     <InternalsVisibleTo Include="FilterLight.Tests" />
   </ItemGroup>
   <!-- WebView2's build targets also add WPF, which is not used by this WinForms host. -->

@@ -361,6 +361,7 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
         return JsonSerializer.SerializeToElement(new { data = bytes[..Math.Min(bytes.Length, HostRpc.ChunkBytes)], done = bytes.Length <= HostRpc.ChunkBytes });
     }
 
-    public Task<CoreStatus> ShutdownAsync(uint milliseconds) { order.Enqueue("core.shutdown"); return Task.FromResult(CoreStatus.Ok); }
+    internal CoreStatus ShutdownResult { get; init; } = CoreStatus.Ok;
+    public Task<CoreStatus> ShutdownAsync(uint milliseconds) { order.Enqueue("core.shutdown"); return Task.FromResult(ShutdownResult); }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

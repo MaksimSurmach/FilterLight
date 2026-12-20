@@ -36,6 +36,10 @@ directory as the native core and `ui/` assets.
 
 ## What to check
 
+The fixture controls window also opens the actual tray menu with **Show tray menu**.
+Use this when the notification area is hidden. Exit through the menu to exercise
+normal cleanup. Closing the dashboard alone keeps the tray running.
+
 1. Confirm the notification area shows FilterLight and an embedded dashboard
    opens with the live status from the fixture core. Check the tray tooltip and
    menu. Exercise Pause and Resume and verify the status updates.

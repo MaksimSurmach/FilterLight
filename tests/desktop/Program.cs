@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 using FilterLight.Host.Bootstrap;
 using FilterLight.Host.Lifecycle;
 using FilterLight.Interop;
@@ -39,6 +40,17 @@ internal static class Program
                 callback => new CoreClient(callback), new Config(), new Secrets(), new GameSources(),
                 Path.Combine(profile.FullName, "sounds"), _ => new Processes());
             using var desktop = new Desktop(app, profile.FullName, CancellationToken.None);
+            // Share the actual menu for accessible testing when the Windows shell
+            // hides its notification area. No commands are replayed or simulated.
+            using var controls = new Form
+            {
+                Text = "FilterLight fixture controls", Width = 320, Height = 110,
+                StartPosition = FormStartPosition.Manual, Left = 25, Top = 60,
+            };
+            using var button = new Button { Dock = DockStyle.Fill, Text = "Show tray menu" };
+            button.Click += (_, _) => desktop.TrayMenu.Show(button, 0, button.Height);
+            controls.Controls.Add(button);
+            controls.Show();
             return await desktop.RunAsync(instance).ConfigureAwait(true);
         }
         finally

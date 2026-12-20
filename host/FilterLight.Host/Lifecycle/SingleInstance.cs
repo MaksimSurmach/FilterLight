@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Security.Principal;
 using System.Threading;
 
 namespace FilterLight.Host.Lifecycle;
@@ -15,6 +16,9 @@ internal sealed class SingleInstance(Mutex? presence, EventWaitHandle activation
 
     internal bool IsPrimary => presence is not null;
 
+    internal static string UserName(string applicationId, SecurityIdentifier user) =>
+        string.Concat(applicationId, ".", user.Value);
+
     internal static SingleInstance Acquire(string applicationId)
     {
         ArgumentNullException.ThrowIfNull(applicationId);
@@ -24,6 +28,8 @@ internal sealed class SingleInstance(Mutex? presence, EventWaitHandle activation
 
         // Use the OS access control for the current user, including their other
         // sessions, which share the same local FilterLight configuration.
+        using var identity = WindowsIdentity.GetCurrent();
+        applicationId = UserName(applicationId, identity.User ?? throw new UnauthorizedAccessException());
         NamedWaitHandleOptions scope = new() { CurrentUserOnly = true, CurrentSessionOnly = false };
         var signal = new EventWaitHandle(false, EventResetMode.AutoReset, applicationId + ".Activate", scope);
         try

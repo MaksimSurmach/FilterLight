@@ -9,6 +9,14 @@ namespace FilterLight.Tests.Lifecycle;
 public sealed class SingleInstanceLifecycleTests
 {
     [Fact]
+    public void SameApplicationInDifferentWindowsAccountsGetsSeparateNames()
+    {
+        var first = SingleInstance.UserName("FilterLight", new("S-1-5-21-1-2-3-1000"));
+        var other = SingleInstance.UserName("FilterLight", new("S-1-5-21-1-2-3-1001"));
+        Assert.NotEqual(first, other);
+    }
+
+    [Fact]
     public async Task SecondInstanceActivatesTheFirstEvenBeforeItsWindowIsReady()
     {
         string identifier = "FilterLight.Tests." + Guid.NewGuid().ToString("N");
