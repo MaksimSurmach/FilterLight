@@ -293,40 +293,61 @@ impl PipelineRuntime {
     }
 
     /// Early-timer callbacks and repeated advances are harmless. Due windows are
-    /// resolved in deadline/key order before the next event is admitted.
+    /// closed together per deadline before resuming held runs in event order.
     pub fn advance(&mut self, now: MonoTime, ids: &mut impl IdSource) -> Vec<RunOutput> {
         let mut outputs = Vec::new();
-        while let Some((deadline, key)) = self.deadlines.first()
-            && *deadline <= now
+        while let Some(deadline) = self.next_deadline()
+            && deadline <= now
         {
-            let key = key.clone();
-            let Some(slot) = self.remove_slot(&key) else {
-                break;
-            };
-            let StageState::Window { count, .. } = slot.state else {
-                continue;
-            };
-            match slot.activity {
-                Activity::Leading { run, revision } => {
-                    outputs.push(RunOutput::BatchEnd(BatchEnd {
+            // End every half-open window at this instant before resuming any
+            // continuation. A stage name cannot change boundary membership.
+            let mut due = Vec::new();
+            while let Some((at, key)) = self.deadlines.first()
+                && *at == deadline
+            {
+                let key = key.clone();
+                let Some(slot) = self.remove_slot(&key) else {
+                    self.deadlines.pop_first();
+                    outputs.push(RunOutput::Problem {
                         pipeline: key.pipeline,
-                        run,
-                        revision,
-                        game: key.game,
-                        session: key.session,
-                        name: key.name,
-                        count,
-                        at: slot.deadline,
-                    }))
+                        problem: PipelineProblem::StageFault,
+                    });
+                    continue;
+                };
+                due.push((key, slot));
+            }
+            // At a shared deadline, release older runs first, even when their
+            // downstream stage ID sorts after a newly resumed upstream stage.
+            due.sort_by_key(|(_, slot)| match &slot.activity {
+                Activity::Trailing(run) => Some(run.context.seq),
+                _ => None,
+            });
+            for (key, slot) in due {
+                let StageState::Window { count, .. } = slot.state else {
+                    continue;
+                };
+                match slot.activity {
+                    Activity::Leading { run, revision } => {
+                        outputs.push(RunOutput::BatchEnd(BatchEnd {
+                            pipeline: key.pipeline,
+                            run,
+                            revision,
+                            game: key.game,
+                            session: key.session,
+                            name: key.name,
+                            count,
+                            at: slot.deadline,
+                        }))
+                    }
+                    Activity::Trailing(mut run) => {
+                        let delay = slot.deadline.0.saturating_sub(run.context.now.0);
+                        run.held_time = run.held_time.saturating_add(delay);
+                        run.context.now = slot.deadline;
+                        run.context.count = count;
+                        self.run_stages(*run, ids, &mut outputs);
+                    }
+                    Activity::Throttle => {}
                 }
-                Activity::Trailing(mut run) => {
-                    let delay = slot.deadline.0.saturating_sub(run.context.now.0);
-                    run.held_time = run.held_time.saturating_add(delay);
-                    run.context.now = slot.deadline;
-                    run.context.count = count;
-                    self.run_stages(*run, ids, &mut outputs);
-                }
-                Activity::Throttle => {}
             }
         }
         outputs

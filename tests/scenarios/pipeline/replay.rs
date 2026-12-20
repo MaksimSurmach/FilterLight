@@ -833,3 +833,39 @@ fn known_condition_values_dominate_unknown_for_any_and_all() {
         && matches!(run.state,RunState::Dropped(DropReason::ConditionFalse)))
     ));
 }
+
+#[test]
+fn simultaneous_deadlines_do_not_depend_on_stage_names() {
+    for name in ["aaa", "zzz"] {
+        for (kind, expected) in [
+            ("throttle", [ms(500), ms(1500)]),
+            ("leading", [ms(500), ms(1500)]),
+            ("trailing", [ms(1500), ms(2500)]),
+        ] {
+            let mut next = if kind == "throttle" {
+                json!({"use":"throttle","throttleMs":1000})
+            } else {
+                window(1000, kind, false)
+            };
+            next["stageId"] = json!(name);
+            let mut runtime =
+                PipelineRuntime::new(fixture_set(1, vec![window(500, "trailing", false), next]));
+            let outputs = replay(&mut runtime, &mut Ids::default(), [0, 1000], 3000);
+            assert_eq!(
+                scheduled(&outputs)
+                    .iter()
+                    .map(|run| run.context.now)
+                    .collect::<Vec<_>>(),
+                expected,
+                "{name} / {kind}"
+            );
+            assert!(
+                !outputs
+                    .iter()
+                    .any(|o| matches!(o, RunOutput::Problem { .. }))
+            );
+            assert_eq!(runtime.active_keys(), 0);
+            assert_eq!(runtime.held_runs(), 0);
+        }
+    }
+}
