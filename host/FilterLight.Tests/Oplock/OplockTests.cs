@@ -12,6 +12,11 @@ public sealed class OplockTests
     private sealed class Clock : TimeProvider
     {
         internal long Now;
+
+        // Unit tests drive watchdog ticks explicitly. Native tests exercise the real timer.
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
         public override long TimestampFrequency => 1000;
         public override long GetTimestamp() => Volatile.Read(ref Now);
     }
@@ -23,6 +28,13 @@ public sealed class OplockTests
         internal readonly ManualResetEventSlim Finish = new();
         internal int Disposals;
         internal int Cancels;
+        internal int RescueAttempts;
+        internal Action? OnRescue;
+        public void TryAcknowledgeBreak()
+        {
+            Interlocked.Increment(ref RescueAttempts);
+            OnRescue?.Invoke();
+        }
         internal int Requests;
         internal int Error;
         internal int CancelResult;
@@ -87,6 +99,7 @@ public sealed class OplockTests
             watch.CheckWatchdog();
             Assert.Contains(OplockIssue.CancelPending, issues);
             Assert.Contains(OplockIssue.WorkerStalled, issues);
+            Assert.Equal(0, op.RescueAttempts);
             Assert.Equal(0, op.Disposals);
         }
         finally { op.Finish.Set(); }
@@ -164,11 +177,63 @@ public sealed class OplockTests
             watch.CheckWatchdog();
             Interlocked.Add(ref time.Now, 1001);
             watch.CheckWatchdog();
+            Assert.Equal(1, op.RescueAttempts);
+            watch.CheckWatchdog();
+            Assert.Equal(2, op.RescueAttempts);
             Assert.Equal(OplockIssue.WorkerStalled, Assert.Single(issues));
             Assert.Equal(0, op.Disposals);
         }
         finally { op.Finish.Set(); }
         await watch.Completion.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1, op.Disposals);
+    }
+    [Fact]
+    public async Task StopDeadlineDoesNotWaitForBlockedWatchdogRescue()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var guard = TimeSpan.FromSeconds(5);
+        var time = new Clock();
+        var issues = new ConcurrentQueue<OplockIssue>();
+        using var releaseRescue = new ManualResetEventSlim();
+        var rescueEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var op = new Fake
+        {
+            Break = true,
+            OnRescue = () =>
+            {
+                rescueEntered.TrySetResult();
+                if (!releaseRescue.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            },
+        };
+        await using var watch = new OplockWatch(_ => op, "owned", 1, _ => Assert.Fail(), issues.Enqueue, time);
+        Task? rescuing = null;
+        Task<bool>? stopping = null;
+        try
+        {
+            await op.Observing.Task.WaitAsync(guard, token);
+            watch.CheckWatchdog();
+            Interlocked.Add(ref time.Now, 1001);
+            rescuing = Task.Factory.StartNew(watch.CheckWatchdog, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            await rescueEntered.Task.WaitAsync(guard, token);
+
+            // Run StopAsync on a separate thread so the outer guard also
+            // catches blocking before StopAsync can return its task.
+            stopping = Task.Run(() => watch.StopAsync(TimeSpan.Zero), token);
+            Assert.False(await stopping.WaitAsync(guard, token));
+            Assert.Contains(OplockIssue.CancelPending, issues);
+            Assert.False(rescuing.IsCompleted);
+            Assert.False(watch.Completion.IsCompleted);
+            Assert.Equal(0, Volatile.Read(ref op.Disposals));
+        }
+        finally
+        {
+            releaseRescue.Set();
+            op.Finish.Set();
+            if (rescuing is not null) await rescuing.WaitAsync(guard, CancellationToken.None);
+            if (stopping is not null) await stopping.WaitAsync(guard, CancellationToken.None);
+        }
+
+        await watch.Completion.WaitAsync(guard, token);
         Assert.Equal(1, op.Disposals);
     }
 }

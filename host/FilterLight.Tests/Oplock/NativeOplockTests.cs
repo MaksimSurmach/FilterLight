@@ -31,11 +31,7 @@ public sealed class NativeOplockTests(ITestOutputHelper log)
         var token = TestContext.Current.CancellationToken;
         var folder = Directory.CreateTempSubdirectory("FilterLight-oplock-");
         var path = Path.Combine(folder.FullName, "probe.wav");
-        var start = new ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
-        start.ArgumentList.Add("-e");
-        start.ArgumentList.Add(Helper);
-        start.ArgumentList.Add(path);
-        using var helper = new Process { StartInfo = start };
+        using var helper = CreateHelper(path);
         await File.WriteAllBytesAsync(path, new byte[4096], token);
         try
         {
@@ -83,6 +79,142 @@ public sealed class NativeOplockTests(ITestOutputHelper log)
             File.Delete(path);
             folder.Delete();
         }
+    }
+
+    [Fact]
+    public async Task WatchdogReleasesIndependentOpenerWhileCompletionWorkerIsStalled()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory("FilterLight-oplock-watchdog-");
+        var path = Path.Combine(folder.FullName, "probe.wav");
+        using var releaseWorker = new ManualResetEventSlim();
+        using var helper = CreateHelper(path);
+        bool helperStarted = false;
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[4096], token);
+            helperStarted = helper.Start();
+            Assert.True(helperStarted);
+            Assert.Equal("ready", await ReadAsync(helper, token));
+
+            var issues = new ConcurrentQueue<OplockIssue>();
+            var watchdogReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            StalledCompletion? operation = null;
+            int sinkCalls = 0;
+            var watch = new OplockWatch(
+                ct => operation = new StalledCompletion(new WindowsOplock(folder.FullName, "probe.wav", ct), releaseWorker),
+                "probe",
+                1,
+                _ => Interlocked.Increment(ref sinkCalls),
+                issue =>
+                {
+                    issues.Enqueue(issue);
+                    watchdogReported.TrySetResult();
+                },
+                TimeProvider.System);
+
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watch.Armed || watch.Completion.IsCompleted, TimeSpan.FromSeconds(4)));
+                Assert.True(watch.Armed);
+                var stalled = Assert.IsType<StalledCompletion>(operation);
+
+                await helper.StandardInput.WriteLineAsync("open");
+                await stalled.Observing.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+                Assert.True(stalled.Signalled);
+                var opened = ReadAsync(helper, token);
+                await watchdogReported.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+                var elapsed = long.Parse(await opened ?? throw new EndOfStreamException(), CultureInfo.InvariantCulture);
+
+                watch.CheckWatchdog();
+                watch.CheckWatchdog();
+                Assert.Equal(OplockIssue.WorkerStalled, Assert.Single(issues));
+                Assert.False(releaseWorker.IsSet);
+                Assert.False(watch.Completion.IsCompleted);
+                Assert.True(stalled.Signalled);
+                Assert.Equal(0, stalled.Disposals);
+                Assert.Equal(0, Volatile.Read(ref sinkCalls));
+                log.WriteLine($"Independent opener completed in {elapsed / 1000000.0:F3} ms with the worker held.");
+            }
+            finally
+            {
+                releaseWorker.Set();
+                await watch.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4), CancellationToken.None);
+            }
+
+            Assert.True(watch.Completion.IsCompletedSuccessfully);
+            Assert.Equal(1, Assert.IsType<StalledCompletion>(operation).Disposals);
+            Assert.Equal(0, Volatile.Read(ref sinkCalls));
+            Assert.Equal(OplockIssue.WorkerStalled, Assert.Single(issues));
+        }
+        finally
+        {
+            try
+            {
+                if (helperStarted)
+                {
+                    try { helper.StandardInput.Close(); }
+                    finally
+                    {
+                        if (!helper.WaitForExit(3000))
+                        {
+                            helper.Kill();
+                            Assert.True(helper.WaitForExit(3000), "Independent opener did not stop.");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                File.Delete(path);
+                folder.Delete();
+            }
+        }
+    }
+
+    private sealed class StalledCompletion(WindowsOplock inner, ManualResetEventSlim release) : IPendingOplock
+    {
+        private int disposals;
+
+        internal TaskCompletionSource Observing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Disposals => Volatile.Read(ref disposals);
+        public bool Signalled => inner.Signalled;
+
+        public int Request() => inner.Request();
+        public void Wait(CancellationToken cancellation) => inner.Wait(cancellation);
+        public int Cancel() => inner.Cancel();
+        public void TryAcknowledgeBreak() => inner.TryAcknowledgeBreak();
+
+        public Completion Observe()
+        {
+            // Real overlapped completion is signalled before the worker waits here.
+            // Keeping the stall outside WindowsOplock lets the watchdog use its acknowledgement path.
+            Observing.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(12)))
+                throw new TimeoutException("Oplock fixture did not release its worker.");
+            return inner.Observe();
+        }
+
+        public void Dispose()
+        {
+            inner.Dispose();
+            Interlocked.Increment(ref disposals);
+        }
+    }
+
+    private static Process CreateHelper(string path)
+    {
+        var start = new ProcessStartInfo("node")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("-e");
+        start.ArgumentList.Add(Helper);
+        start.ArgumentList.Add(path);
+        return new Process { StartInfo = start };
     }
 
     private static Task<string?> ReadAsync(Process process, CancellationToken token) =>

@@ -25,6 +25,8 @@ public sealed class OplockWatch : IAsyncDisposable
     private readonly Task worker;
     private readonly ITimer watchdog;
     private readonly object gate = new();
+    // StopAsync must reach its deadline even if a filesystem stalls during close.
+    private readonly object stopGate = new();
     private IPendingOplock? active;
     private long? busySince;
     private int stalled;
@@ -149,21 +151,28 @@ public sealed class OplockWatch : IAsyncDisposable
 
     internal void CheckWatchdog()
     {
-        lock (gate)
+        // Skip overlapping ticks if a prior close is still in the filesystem.
+        if (!Monitor.TryEnter(gate)) return;
+        try
         {
             if (worker.IsCompleted || backingOff || Volatile.Read(ref disposed) != 0) return;
             if (active is not null && !active.Signalled && !stop.IsCancellationRequested) return;
             busySince ??= time.GetTimestamp();
             if (time.GetElapsedTime(busySince.Value) < TimeSpan.FromSeconds(1)) return;
-            if (Interlocked.Exchange(ref stalled, 1) != 0) return;
             stop.Cancel();
+            // A stalled worker can leave the opener waiting even after Windows
+            // completed the request. This gate keeps the worker from disposing
+            // the active operation during the nonblocking acknowledgement.
+            if (active is { Signalled: true }) active.TryAcknowledgeBreak();
+            if (Interlocked.Exchange(ref stalled, 1) != 0) return;
         }
+        finally { Monitor.Exit(gate); }
         Report(OplockIssue.WorkerStalled);
     }
 
     public async Task<bool> StopAsync(TimeSpan timeout)
     {
-        lock (gate)
+        lock (stopGate)
         {
             if (disposed != 0) return true;
             stop.Cancel();
@@ -174,7 +183,7 @@ public sealed class OplockWatch : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        lock (gate)
+        lock (stopGate)
         {
             if (disposed != 0) return;
             stop.Cancel();
@@ -185,7 +194,7 @@ public sealed class OplockWatch : IAsyncDisposable
             if (Interlocked.Exchange(ref disposed, 1) == 0)
             {
                 await watchdog.DisposeAsync().ConfigureAwait(false);
-                stop.Dispose();
+                lock (stopGate) stop.Dispose();
             }
         }
     }

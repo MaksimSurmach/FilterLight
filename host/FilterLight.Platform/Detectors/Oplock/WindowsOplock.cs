@@ -38,6 +38,7 @@ internal interface IPendingOplock : IDisposable
     int Request();
     void Wait(CancellationToken cancellation);
     int Cancel();
+    void TryAcknowledgeBreak();
     Completion Observe();
 }
 
@@ -49,6 +50,8 @@ internal sealed class WindowsOplock : IPendingOplock
     private readonly ManualResetEvent signal;
     private readonly WaitHandle[] handles;
     private readonly nint memory;
+    private readonly Lock completionGate = new();
+    private Completion? completed;
     private bool pending;
     private bool disposed;
 
@@ -114,20 +117,45 @@ internal sealed class WindowsOplock : IPendingOplock
     }
     public unsafe int Cancel()
     {
-        var buffer = (Storage*)memory;
-        return NativeMethods.CancelIoEx(file, &buffer->Overlapped) == 0 ? Marshal.GetLastPInvokeError() : 0;
+        lock (completionGate)
+        {
+            if (completed.HasValue) return 1168; // ERROR_NOT_FOUND, already acknowledged.
+            var buffer = (Storage*)memory;
+            return NativeMethods.CancelIoEx(file, &buffer->Overlapped) == 0 ? Marshal.GetLastPInvokeError() : 0;
+        }
     }
-    public unsafe Completion Observe()
+
+    public void TryAcknowledgeBreak()
     {
+        // The supervisor retries busy or incomplete operations on the next tick.
+        // The worker still owns the event and native storage until it returns.
+        if (!completionGate.TryEnter()) return;
+        try { _ = ReadCompletion(); }
+        finally { completionGate.Exit(); }
+    }
+
+    public Completion Observe()
+    {
+        // No file reference or completion lock is held across a blocking wait.
+        signal.WaitOne();
+        lock (completionGate) return ReadCompletion();
+    }
+
+    // Both paths serialize the terminal read and close. A late worker must
+    // never call a native API with a handle that Windows may have recycled.
+    private unsafe Completion ReadCompletion()
+    {
+        if (completed is { } result) return result;
         var buffer = (Storage*)memory;
-        var ok = NativeMethods.GetOverlappedResult(file, &buffer->Overlapped, out _, 1);
+        var ok = NativeMethods.GetOverlappedResult(file, &buffer->Overlapped, out _, 0);
         var error = ok == 0 ? Marshal.GetLastPInvokeError() : 0;
         if (error == 996) return new(error);
         pending = false;
         // Closing the handle acknowledges the break before any downstream activity.
         file.Dispose();
         var output = buffer->Output;
-        return error == 0 && (output.Flags & 2) != 0 ? new Completion(0, output.Access, output.Share) : new Completion(error);
+        completed = error == 0 && (output.Flags & 2) != 0 ? new Completion(0, output.Access, output.Share) : new Completion(error);
+        return completed.Value;
     }
     public unsafe void Dispose()
     {
