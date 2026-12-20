@@ -1,11 +1,10 @@
 using System;
-using FilterLight.Host.Lifecycle;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FilterLight.Host.Bootstrap;
-using FilterLight.Host.Messages;
+using FilterLight.Host.Lifecycle;
 using FilterLight.Host.SystemEvents;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
@@ -21,8 +20,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is [SyncRootQuery.Argument]) return await SyncRootQuery.RunHelperAsync().ConfigureAwait(false);
-        if (args is [CloudProviderProcess.Argument]) return await CloudProviderProcess.RunHelperAsync().ConfigureAwait(false);
+        if (args is [SyncRootQuery.Argument]) return SyncRootQuery.RunHelperAsync().GetAwaiter().GetResult();
+        if (args is [CloudProviderProcess.Argument]) return CloudProviderProcess.RunHelperAsync().GetAwaiter().GetResult();
         if (args is ["--probe", var path]) return Probe.Reader.Open(path);
         if (args is not ([] or ["--headless"] or ["--headless", "--profile", _])) return 2;
 
