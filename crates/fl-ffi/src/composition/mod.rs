@@ -78,17 +78,14 @@ pub(crate) struct Bootstrap<C> {
     notifications: fl_engine::notifications::NotificationPolicy,
 }
 
-fn encode(plugin: &str, event: &Value, params: &str) -> Option<String> {
+fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
     match plugin {
-        "home-assistant" => Some(params.to_owned()),
+        "home-assistant" => Some(Arc::clone(params)),
         "mqtt" => {
             fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), params)
                 .ok()
-                .map(|s| s.to_string())
         }
-        "webhook" => encode_invocation(&serde_json::from_value(event.clone()).ok()?, params)
-            .ok()
-            .map(|s| s.to_string()),
+        "webhook" => encode_invocation(&serde_json::from_value(event.clone()).ok()?, params).ok(),
         _ => None,
     }
 }

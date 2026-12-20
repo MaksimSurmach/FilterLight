@@ -8,7 +8,8 @@ pub use compile::{
 };
 pub use stage::EventKind;
 
-use fl_domain::action::{ExecutionKind, Intent};
+pub use crate::intents::ScheduledIntent as PreparedIntent;
+use fl_domain::action::Intent;
 use fl_domain::diagnostics::{CORE_INVARIANT_FAILED, ProblemCode, Severity};
 use fl_domain::ids::{
     EventId, EventName, Game, IdSource, IntentId, PipelineId, Revision, RunId, SessionId, StageId,
@@ -49,20 +50,6 @@ pub enum SessionSnapshot {
     Ambiguous,
     /// Selected by the actor after an explicit TestEvent command.
     TestEvent,
-}
-
-/// Data needed to construct the arbiter's scheduled intent at the actor boundary.
-pub struct PreparedIntent {
-    pub intent: Intent,
-    pub received_at: MonoTime,
-    pub accept_max_age: Duration,
-    pub pipeline: PipelineId,
-    pub pipeline_priority: u8,
-    pub action_index: usize,
-    pub execution: ExecutionKind,
-    pub supports_cancel: bool,
-    pub restore_after: bool,
-    pub timeout: Duration,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

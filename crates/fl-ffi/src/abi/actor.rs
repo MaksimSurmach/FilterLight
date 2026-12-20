@@ -198,9 +198,9 @@ impl Actor {
                 .send(answer(&packet["id"], result)?)
                 .map_err(Status::from);
         }
-        let response = self
-            .rpc
-            .dispatch(Caller::Host, &packet, self.app.as_mut(), &self.clock)?;
+        let mut response =
+            self.rpc
+                .dispatch(Caller::Host, &packet, self.app.as_mut(), &self.clock)?;
         if method == "config.get"
             && let Some(app) = &mut self.app
         {
@@ -212,8 +212,8 @@ impl Actor {
                     .send(answer(&packet["id"], result)?)
                     .map_err(Status::from);
             }
-            if let Some(result) = response.get("result") {
-                let result = app.fit_native(result.clone());
+            if let Some(result) = response.get_mut("result") {
+                let result = app.fit_native(result.take());
                 return reply
                     .send(answer(&packet["id"], result)?)
                     .map_err(Status::from);

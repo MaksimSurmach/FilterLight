@@ -33,7 +33,7 @@ use fl_domain::{
 };
 use fl_engine::{
     arbiter::{ArbiterState, ExecutionEffect, ResourceLimits, SchedulingContext, TargetStatus},
-    intents::{IntentTerminal, ScheduledIntent, SkipReason, TerminalState},
+    intents::{IntentTerminal, SkipReason, TerminalState},
     pipeline::{
         Event, EventKind, PipelineRuntime, PipelineSet, PreparedIntent, RunOutput, RunState,
         SessionSnapshot,
@@ -52,7 +52,7 @@ use std::{
 use supervisor::HealthSupervisor;
 use traces::Traces;
 
-type Encoder = fn(&str, &Value, &str) -> Option<String>;
+type Encoder = fn(&str, &Value, &Arc<str>) -> Option<Arc<str>>;
 const TARGET_UNAVAILABLE: (ProblemCode, Severity) =
     (ProblemCode("target.unavailable"), Severity::Error);
 
@@ -574,7 +574,7 @@ impl<C: Send + 'static> Application<C> {
                 && target.handle == work.intent.target
             {
                 if let Some(encoded) = (self.encode)(target.plugin, event, &work.intent.params) {
-                    work.intent.params = Arc::from(encoded);
+                    work.intent.params = encoded;
                     None
                 } else {
                     Some("intent.invalid_invocation")
@@ -595,18 +595,7 @@ impl<C: Send + 'static> Application<C> {
             return;
         }
         let effects = self.arbiter.submit(
-            ScheduledIntent {
-                intent: work.intent,
-                received_at: work.received_at,
-                accept_max_age: work.accept_max_age,
-                pipeline: work.pipeline,
-                pipeline_priority: work.pipeline_priority,
-                action_index: work.action_index,
-                execution: work.execution,
-                supports_cancel: work.supports_cancel,
-                restore_after: work.restore_after,
-                timeout: work.timeout,
-            },
+            work,
             now,
             &mut self.health.manager.scheduling(&mut self.scheduling, now),
         );

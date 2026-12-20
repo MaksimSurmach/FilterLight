@@ -1,7 +1,6 @@
 use super::{Execution, ExecutionMode};
 use crate::{
     arbiter::{ExecutionEffect, SchedulingContext},
-    intents::ScheduledIntent,
     pipeline::{BatchEnd, PipelineProblem, PreparedIntent, RunOutput, TraceStep},
 };
 use fl_domain::{
@@ -100,11 +99,7 @@ impl ModeEffects {
         }
         let mut dispatch = Vec::new();
         self.route(mode, outputs, |intent| {
-            dispatch.extend(
-                execution
-                    .arbiter
-                    .submit(intent.into(), now, execution.context),
-            );
+            dispatch.extend(execution.arbiter.submit(intent, now, execution.context));
         });
         self.execution.extend(dispatch);
     }
@@ -156,23 +151,6 @@ impl ModeEffects {
                 },
             };
             self.traces.push(trace);
-        }
-    }
-}
-
-impl From<PreparedIntent> for ScheduledIntent {
-    fn from(value: PreparedIntent) -> Self {
-        Self {
-            intent: value.intent,
-            received_at: value.received_at,
-            accept_max_age: value.accept_max_age,
-            pipeline: value.pipeline,
-            pipeline_priority: value.pipeline_priority,
-            action_index: value.action_index,
-            execution: value.execution,
-            supports_cancel: value.supports_cancel,
-            restore_after: value.restore_after,
-            timeout: value.timeout,
         }
     }
 }

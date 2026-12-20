@@ -206,9 +206,13 @@ impl Harness {
     }
 }
 
-fn encode(plugin: &str, event: &Value, raw: &str) -> Option<String> {
+fn encode(plugin: &str, event: &Value, raw: &Arc<str>) -> Option<Arc<str>> {
     (plugin == "webhook").then_some(())?;
-    Some(json!({"event":event,"params":serde_json::from_str::<Value>(raw).ok()?}).to_string())
+    Some(
+        json!({"event":event,"params":serde_json::from_str::<Value>(raw).ok()?})
+            .to_string()
+            .into(),
+    )
 }
 
 fn fixture_session() -> VerifiedSession {
@@ -533,13 +537,12 @@ impl fl_plugin_mqtt::MqttTransport for MqttFixture {
     }
 }
 
-fn vendor_encode(plugin: &str, event: &Value, raw: &str) -> Option<String> {
+fn vendor_encode(plugin: &str, event: &Value, raw: &Arc<str>) -> Option<Arc<str>> {
     match plugin {
-        "home-assistant" => Some(raw.to_owned()),
+        "home-assistant" => Some(Arc::clone(raw)),
         "mqtt" => {
             fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), raw)
                 .ok()
-                .map(|encoded| encoded.to_string())
         }
         _ => encode(plugin, event, raw),
     }
