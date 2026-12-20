@@ -56,6 +56,36 @@
       "template": "FilterLight could not load the saved configuration and restored the last known good copy. Review your settings before saving changes.",
       "parameters": {}
     },
+    "filter.invalid": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not prepare the filter because {reason}. Check the local filter and sound settings, then try again.",
+      "parameters": {
+        "reason": {
+          "values": {
+            "filter_structure": "the file is empty or has unsupported filter syntax",
+            "alert_syntax": "an alert directive has invalid syntax",
+            "multiple_alerts": "the selected block contains several alert directives",
+            "randomized_alert": "the selected alert chooses among multiple sound files",
+            "unsupported_alert": "the selected alert uses an unsupported directive",
+            "filter_name": "the source or output filename is invalid",
+            "output_collision": "the selected output would overwrite the source",
+            "event_name": "an event name is unsafe or conflicts with another sound filename",
+            "sound_path": "a sound path or uploaded asset identifier is invalid",
+            "no_original_sound": "the selected block has no original sound file"
+          }
+        }
+      }
+    },
+    "filter.binding_ambiguous": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not identify a unique block or sound for a binding. Review the selected blocks and their event names before generating a copy.",
+      "parameters": {}
+    },
+    "filter.source_changed": {
+      "defaultSeverity": "Warning",
+      "template": "The source filter changed after it was inspected. Review the bindings against the current filter and generate a new copy.",
+      "parameters": {}
+    },
     "core.abi_mismatch": {
       "defaultSeverity": "Critical",
       "template": "FilterLight could not start because the core library uses interface version {actualAbiVersion}. This application requires version {expectedAbiVersion}. Reinstall FilterLight to restore matching components.",

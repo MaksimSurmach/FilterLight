@@ -332,5 +332,145 @@
       "severity": "Error",
       "text": "Unknown error (unknown.error)."
     }
+  },
+  "filter.invalid": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "filter_structure"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the file is empty or has unsupported filter syntax. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-alert-syntax": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "alert_syntax"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because an alert directive has invalid syntax. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-multiple-alerts": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "multiple_alerts"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the selected block contains several alert directives. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-randomized-alert": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "randomized_alert"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the selected alert chooses among multiple sound files. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-unsupported-alert": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "unsupported_alert"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the selected alert uses an unsupported directive. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-filename": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "filter_name"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the source or output filename is invalid. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-output-collision": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "output_collision"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the selected output would overwrite the source. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-event-name": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "event_name"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because an event name is unsafe or conflicts with another sound filename. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-sound-path": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "sound_path"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because a sound path or uploaded asset identifier is invalid. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter-invalid-no-original": {
+    "code": "filter.invalid",
+    "severity": "Error",
+    "parameters": {
+      "reason": "no_original_sound"
+    },
+    "expected": {
+      "code": "filter.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not prepare the filter because the selected block has no original sound file. Check the local filter and sound settings, then try again."
+    }
+  },
+  "filter.binding_ambiguous": {
+    "code": "filter.binding_ambiguous",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "filter.binding_ambiguous",
+      "severity": "Error",
+      "text": "FilterLight could not identify a unique block or sound for a binding. Review the selected blocks and their event names before generating a copy."
+    }
+  },
+  "filter.source_changed": {
+    "code": "filter.source_changed",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "filter.source_changed",
+      "severity": "Warning",
+      "text": "The source filter changed after it was inspected. Review the bindings against the current filter and generate a new copy."
+    }
   }
 }

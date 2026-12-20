@@ -1,0 +1,16 @@
+# Synthetic PoE1 filter for preservation tests.
+Show  # currency
+    Class == "Currency"
+    BaseType "Divine Orb"
+    SetTextColor 254 234 125
+	PlayAlertSound	6  075 # source volume
+    DisableDropSoundIfAlertSound
+
+Hide
+    Rarity Normal
+    PlayAlertSoundPositional 2 17 # leave this block alone
+
+Show
+    Rarity Unique
+    CustomAlertSound "sounds/unique # one.wav" 0 # preserve zero
+    MinimapIcon 2 Brown Star
