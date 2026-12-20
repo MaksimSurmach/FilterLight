@@ -23,7 +23,7 @@
     },
     "sound.invalid_audio": {
       "defaultSeverity": "Error",
-      "template": "This sound could not be imported. Choose a valid PCM WAV or MP3 up to 5 MiB and 50 ms to 10 seconds long.",
+      "template": "This sound could not be imported. Check file access and codec support. Choose a PCM WAV or MP3 up to 5 MiB and 50 ms to 10 seconds long.",
       "parameters": {}
     },
     "sound.too_long_for_reliable_detection": {
@@ -38,7 +38,7 @@
     },
     "filter.publish_failed": {
       "defaultSeverity": "Error",
-      "template": "The generated filter could not be published. Check the destination and file permissions, then try again.",
+      "template": "The generated filter could not be published. Choose an unused output name and check folder permissions before trying again.",
       "parameters": {}
     },
     "source.cloudfiles.root_missing": {

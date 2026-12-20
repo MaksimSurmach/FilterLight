@@ -49,6 +49,35 @@ public sealed class AudioTests : IDisposable
     }
 
     [Fact]
+    public async Task FloatingPointWaveIsRejected()
+    {
+        using (var file = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(44100, 1)))
+            file.Write(new byte[44100], 0, 44100);
+        await Assert.ThrowsAsync<InvalidAudioException>(Import);
+    }
+
+    [Theory]
+    [InlineData(7999, 1, false)]
+    [InlineData(8000, 2, true)]
+    [InlineData(44100, 1, true)]
+    [InlineData(48000, 2, true)]
+    [InlineData(48001, 1, false)]
+    [InlineData(44100, 3, false)]
+    public async Task ChannelsAndRate(int rate, int channels, bool valid)
+    {
+        using (var file = new WaveFileWriter(path, new WaveFormat(rate, 16, channels)))
+            file.Write(new byte[rate * channels * 2], 0, rate * channels * 2);
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<InvalidAudioException>(Import);
+            return;
+        }
+        using var normalized = new WaveFileReader(new MemoryStream((await Import()).Wave));
+        Assert.Equal(rate == 44100 ? rate : 48000, normalized.WaveFormat.SampleRate);
+        Assert.Equal(channels, normalized.WaveFormat.Channels);
+    }
+
+    [Fact]
     public async Task SizeAndTruncation()
     {
         var bytes = (await importer.ImportAsync(new(), TestContext.Current.CancellationToken)).Wave;

@@ -60,6 +60,15 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task UnchangedPlainFileDoesNotRequireADataOpen()
+    {
+        var plan = await Publish();
+        using var locked = File.Open(plan.Sounds[0].OwnedWavPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var report = await Publisher.CheckAsync(GameId.Poe1, Token);
+        Assert.All(report.Sounds, check => Assert.Equal(Integrity.Healthy, check.State));
+    }
+
+    [Fact]
     public async Task BusySoundIsNotOverwritten()
     {
         var a = (await Publish()).Sounds[0].OwnedWavPath;

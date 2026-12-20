@@ -31,7 +31,18 @@ public interface IFilterPublisher
 // One binding per confirmed game/filter destination. Never take paths from a recovery journal.
 public sealed class FilterPublisher : IFilterPublisher
 {
-    private sealed record Manifest(Guid Generation, string? SourceHash, Dictionary<string, string> Assets);
+    private sealed record Stamp(long Size, long Written, long Created, FileAttributes Attributes)
+    {
+        public static Stamp? Read(string path)
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? new(file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks, file.Attributes) : null;
+        }
+    }
+    private sealed record Asset(string Hash, Stamp Stamp);
+    private sealed record Manifest(Guid Generation, string? SourceHash, Dictionary<string, Asset> Assets);
+    private readonly Dictionary<string, Stamp> checkedStamps = new(StringComparer.Ordinal);
+    private Guid checkedGeneration;
     private readonly GameId game;
     private readonly string? original;
     private readonly string destination;
@@ -127,7 +138,7 @@ public sealed class FilterPublisher : IFilterPublisher
             Directory.CreateDirectory(root);
             Directory.CreateDirectory(backup);
             WriteNew(Path.Combine(backup, ".reserved"), []);
-            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var hashes = new Dictionary<string, Asset>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in plan.Sounds)
             {
                 ct.ThrowIfCancellationRequested();
@@ -139,12 +150,12 @@ public sealed class FilterPublisher : IFilterPublisher
                 var audio = await importer.ImportAsync(item.Input, ct).ConfigureAwait(false);
                 if (audio.Warning != null) warnings.Add(item.EventName);
                 var hash = Digest(audio.Wave);
-                hashes.Add(item.EventName, hash);
                 var spare = Path.Combine(backup, file);
                 WriteNew(spare, audio.Wave);
                 WriteNew(path, audio.Wave);
                 verifyPlaceholder?.Invoke(path, item.EventName);
                 if (DigestFile(spare) != hash || DigestFile(path) != hash) throw new InvalidDataException();
+                hashes.Add(item.EventName, new(hash, Stamp.Read(path) ?? throw new InvalidDataException()));
             }
 
             // The filter's own hash selects the manifest on restart, even across a crash at rename.
@@ -177,15 +188,29 @@ public sealed class FilterPublisher : IFilterPublisher
         catch (Exception ex) when (Recoverable(ex)) { current = false; }
 
         List<EventCheck> checks = [];
-        foreach (var (name, hash) in manifest.Assets)
+        if (checkedGeneration != manifest.Generation)
+        {
+            checkedStamps.Clear();
+            checkedGeneration = manifest.Generation;
+        }
+        foreach (var (name, asset) in manifest.Assets)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 var path = Path.Combine(SoundDirectory(manifest.Generation), name + ".wav");
+                if (asset?.Stamp == null || string.IsNullOrEmpty(asset.Hash)) throw new InvalidDataException();
+                var hash = asset.Hash;
                 var state = Integrity.Healthy;
+                // Opening an unchanged plain WAV would itself break the detector's oplock.
+                var stamp = Stamp.Read(path);
+                if (verifyPlaceholder == null && stamp == checkedStamps.GetValueOrDefault(name, asset.Stamp))
+                {
+                    checks.Add(new(name, state));
+                    continue;
+                }
                 LocalFiles.Validate(path);
-                if (!File.Exists(path) || DigestFile(path) != hash)
+                if (stamp == null || (stamp != checkedStamps.GetValueOrDefault(name, asset.Stamp) && DigestFile(path) != hash))
                 {
                     using var backup = LocalFiles.Read(Path.Combine(BackupDirectory(manifest.Generation), name + ".wav"));
                     if (backup.Length > AudioImporter.Limit) throw new InvalidDataException();
@@ -196,6 +221,9 @@ public sealed class FilterPublisher : IFilterPublisher
                     state = Integrity.Restored;
                 }
                 verifyPlaceholder?.Invoke(path, name);
+                checkedStamps[name] = state == Integrity.Restored
+                    ? Stamp.Read(path) ?? throw new InvalidDataException()
+                    : stamp ?? throw new InvalidDataException();
                 checks.Add(new(name, state));
             }
             catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33) { checks.Add(new(name, Integrity.Busy)); }
