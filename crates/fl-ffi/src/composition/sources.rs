@@ -99,6 +99,22 @@ fn probe(v: &Value) -> Result<Probe> {
 }
 
 impl Sources {
+    /// Stop accepting old opens on the commit boundary, before the Windows
+    /// worker has a chance to retire its old detector and issue a new report.
+    pub fn invalidate_changes(&mut self, old: &Value, next: &Value) {
+        for (game, key) in [(Game::Poe1, "poe1"), (Game::Poe2, "poe2")] {
+            if ["games", "sources", "filters", "sounds"]
+                .iter()
+                .any(|section| old[*section][key] != next[*section][key])
+            {
+                self.active.remove(&game);
+                self.decisions.remove(&game);
+                self.fallback.remove(&game);
+                self.diagnostics.remove(&game);
+            }
+        }
+    }
+
     pub fn deadline(&self) -> Option<MonoTime> {
         self.active
             .values()

@@ -32,10 +32,12 @@ impl<C: Send + 'static> Bootstrap<C> {
         let state = self.state.as_ref().ok_or(Fault::Startup)?;
         let snapshot = state.snapshot();
         // Keep dependency information for health only when all authored rules validated.
-        self.document = snapshot
+        let next = snapshot
             .document()
             .cloned()
             .unwrap_or_else(|| snapshot.runtime_settings());
+        self.sources.invalidate_changes(&self.document, &next);
+        self.document = next;
         if !state.external_execution_allowed() {
             self.document["app"]["executionMode"] = json!("logOnly");
         }

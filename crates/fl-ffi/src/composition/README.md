@@ -18,6 +18,32 @@ The production registry includes webhook, Home Assistant and MQTT. Integration
 tests use loopback or controlled fakes. A confirmed game sound, a saved INI
 selection and successful action delivery are separate observations.
 
+## Dashboard commands
+
+The loopback server and native host share one actor. The public controller
+checks authorization, schema and execution mode before dispatch. Host-only
+callbacks carry committed settings by transfer ID. The projection contains
+only the revision, games, sources, filters and sounds. It excludes targets,
+credentials and pipeline bodies. Plugin validation runs on the worker
+executor with a five-second timeout.
+
+An accepted editor patch receives a receipt. It becomes visible only after a
+confirmed write or a matching read-back. The actor invalidates any affected
+detector immediately on commit, so opens from its old generation cannot race
+the Windows worker. Changing an unrelated setting preserves the active source
+and the user's current pause or log-only mode. Restarting a detector preserves
+other verified game sessions. Removing an executable ends its session.
+
+Dashboard subscriptions include the latest 50 summaries. Fetch a detailed
+trace with `runs.get`. A status revision advances only when visible data
+changes. UI credentials, request parameters and file contents are excluded
+from the diagnostic export.
+
+Sound uploads are scoped to one caller and expire after 60 seconds of
+inactivity. At most four can be staged at once. The server requires contiguous
+offsets, the declared byte count and a matching SHA-256 checksum. The host
+still verifies and normalizes audio before accepting it as an owned asset.
+
 ## Storage recovery
 
 The core initiates reconciliation when a storage reply misses its ten-second

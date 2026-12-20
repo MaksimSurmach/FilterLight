@@ -230,6 +230,35 @@ fn updating_detector_paths_keeps_unaffected_sessions_and_ends_removed_ones() {
 }
 
 #[test]
+fn committed_filter_change_closes_old_source_before_platform_callback() {
+    use super::sources::Sources;
+    use fl_domain::{ids::EventId, time::MonoTime};
+    let mut sources = Sources::default();
+    let env = json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"});
+    let base = config();
+    sources.environment(&env, &base).unwrap();
+    sources.status(&json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[r"C:\Fixture\Controlled.exe"]}),&base).unwrap();
+    let open = json!({"kind":"fileOpen","game":"poe1","sourceGeneration":1,"detector":"cloudfiles","fileId":"currency","origin":{"pid":37}});
+    let mut updated = base.clone();
+    updated["revision"] = json!(2);
+    sources.invalidate_changes(&base, &updated);
+    let candidate = sources
+        .observe(1, EventId(1), MonoTime::default(), &open)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(sources.current(&candidate));
+    updated["filters"]["poe1"]["bindings"] = json!([]);
+    sources.invalidate_changes(&base, &updated);
+    assert!(!sources.current(&candidate));
+    assert!(
+        sources
+            .observe(2, EventId(2), MonoTime::default(), &open)
+            .is_err()
+    );
+}
+
+#[test]
 fn stopped_source_rejects_late_process_completion() {
     use super::sources::Sources;
     use fl_domain::{ids::EventId, time::MonoTime};
