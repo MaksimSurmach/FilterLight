@@ -31,6 +31,21 @@
       "template": "FilterLight could not start Cloud Files or oplock for this game. Item drop actions for this game are unavailable. Recheck detection in FilterLight settings.",
       "parameters": {}
     },
+    "filter.not_selected": {
+      "defaultSeverity": "Error",
+      "template": "The saved game settings name a different item filter. Select the generated FilterLight filter in the game and apply it.",
+      "parameters": {}
+    },
+    "filter.load_failed": {
+      "defaultSeverity": "Error",
+      "template": "The saved settings show a different last successfully loaded filter. Reload the selected FilterLight filter in the game and check for filter errors.",
+      "parameters": {}
+    },
+    "source.context_unknown": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight lost the game context source. Zone and death conditions may be unavailable. Recheck the Client.txt path in FilterLight settings.",
+      "parameters": {}
+    },
     "target.unavailable": {
       "defaultSeverity": "Error",
       "template": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check.",
