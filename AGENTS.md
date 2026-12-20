@@ -25,13 +25,13 @@ If documents conflict or a change is needed, identify the affected sections,
 propose a documentation change and obtain approval before implementing it.
 Open questions, proposed solutions and TODOs are not approved requirements.
 
-## 2. Current stage — SPECIFICATION ONLY
+## 2. Current stage — MVP IMPLEMENTATION (approved 2026-12-20)
 
-- Work on specifications, architecture, research and reviews only.
-- Do not create implementation code, scaffolding, manifests, tests or build pipelines
-  until the owner explicitly approves implementation.
-- Do not restore the historical prototype into the working tree.
-- The engineering rules below apply once implementation is authorized.
+- Implementation is authorized only for tasks in the MVP roadmap
+  ([docs/plan/mvp-roadmap.md](docs/plan/mvp-roadmap.md), mirrored in the Linear project "FilterLight MVP").
+- Take one task at a time. Respect its "Blocked by" list; do not start a blocked task.
+- Stay inside the task's scope and files. Anything else is a proposal for the owner, not a change.
+- Do not restore the historical prototype into the working tree; port ideas from history only when a task says so.
 
 ## 3. Safety boundaries — mandatory
 
