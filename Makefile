@@ -20,8 +20,8 @@ rust: FORCE
 
 build: FORCE
 	cargo build --workspace --locked
-	dotnet build FilterLight.slnx -warnaserror
 	npm.cmd --prefix ui ci --ignore-scripts
 	npm.cmd --prefix ui run build
+	dotnet build FilterLight.slnx -warnaserror
 
 FORCE:
