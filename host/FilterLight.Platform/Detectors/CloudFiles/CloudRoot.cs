@@ -44,6 +44,14 @@ public sealed class CloudRoot
         return new CloudRoot(root, game, new Guid(File.ReadAllBytes(marker)));
     }
 
+    /// <summary>Registers the owned root if needed and verifies one hydrated placeholder.</summary>
+    public void PrepareOwnedSound(CloudSound sound)
+    {
+        var api = new WindowsCloudApi();
+        if (api.Inspect(this) == RootState.Missing) api.Register(this);
+        _ = api.Prepare(this, sound);
+    }
+
     internal static void EnsureLocal(string path)
     {
         for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)

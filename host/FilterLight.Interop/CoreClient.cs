@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ public interface ICoreClient : IAsyncDisposable
 {
     CoreStatus TryPush(ReadOnlySpan<byte> message);
     Task<RpcResponse> CallAsync(RpcRequest request, CancellationToken cancellationToken);
+    Task<CoreStatus> ShutdownAsync(uint milliseconds);
 }
 
 public sealed class CoreException(CoreStatus status, string code = "core.faulted") : Exception(code)
@@ -116,7 +118,9 @@ public sealed class CoreClient : ICoreClient
         if (!state.Pending.TryAdd(id, pending)) throw new CoreException(CoreStatus.Faulted);
         try
         {
-            var result = Native.Call(handle, packet, (nuint)packet.Length);
+            CoreStatus result;
+            try { result = Native.Call(handle, packet, (nuint)packet.Length); }
+            finally { CryptographicOperations.ZeroMemory(packet); }
             if (result != CoreStatus.Ok) throw new CoreException(result, result switch
             {
                 CoreStatus.Invalid or CoreStatus.TooLarge => "rpc.invalid_params",

@@ -22,6 +22,8 @@ public sealed class WindowsSecretStore : ISecretStore, IDisposable
     {
     }
 
+    public static WindowsSecretStore ForProfile(string profile) => new(Path.Combine(profile, "secrets"));
+
     internal WindowsSecretStore(string? directory) => this.directory = directory;
 
     public Task<SecretRef> SetAsync(SecretId id, ReadOnlyMemory<byte> value, CancellationToken ct)

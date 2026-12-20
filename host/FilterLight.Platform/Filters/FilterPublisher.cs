@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -22,6 +23,7 @@ public sealed record EventCheck(string EventName, Integrity State)
     public string? Error => State == Integrity.Failed ? "sound.restore_failed" : null;
 }
 public sealed record IntegrityReport(bool FilterCurrent, IReadOnlyList<EventCheck> Sounds);
+public sealed record ActiveFilterGeneration(Guid Id, IReadOnlyList<string> EventNames, bool UsesCloudFiles);
 public interface IFilterPublisher
 {
     Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct);
@@ -190,6 +192,20 @@ public sealed partial class FilterPublisher : IFilterPublisher
 
     public Task<IntegrityReport> CheckAsync(GameId game, CancellationToken ct) =>
         Task.Run(() => Check(game, ct), ct);
+
+    /// <summary>Verifies the published journal and its owned sounds before arming a source.</summary>
+    public Task<ActiveFilterGeneration?> ReadActiveGenerationAsync(CancellationToken ct) => Task.Run(() =>
+    {
+        using var lease = Acquire();
+        if (!File.Exists(destination)) return null;
+        var manifest = ReadCandidate(Journal(DigestFile(destination)));
+        if (manifest.Cloud != (verifyPlaceholder != null)) throw new InvalidDataException("The active detector mode changed.");
+        foreach (var name in manifest.Assets.Keys) ValidateName(name);
+        var integrity = CheckCurrent(manifest, ct);
+        if (integrity.Sounds.Any(check => check.State is Integrity.Failed or Integrity.Busy))
+            throw new InvalidDataException("The active sound generation could not be verified.");
+        return new ActiveFilterGeneration(manifest.Generation, [.. manifest.Assets.Keys], manifest.Cloud);
+    }, ct);
 
     private IntegrityReport Check(GameId requested, CancellationToken ct)
     {

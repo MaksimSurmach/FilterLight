@@ -140,7 +140,11 @@
         }
       },
       "FilterLight": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "FilterLight.Interop": "[1.0.0, )",
+          "FilterLight.Platform": "[1.0.0, )"
+        }
       },
       "filterlight.contracts": {
         "type": "Project",
