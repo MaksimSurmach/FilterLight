@@ -48,8 +48,15 @@ public sealed class NativeBootstrapTests
             revision = 0,
             commitId = "fixture-native-bootstrap",
             games = new { poe1 = new { enabled = true, installPath = profile.Install, myGamesPath = profile.MyGames } },
-            filters = new { poe1 = new { source = new { kind = "template" }, generatedName = "fixture.filter",
-                bindings = new[] { new { blockId = "first", eventName = "currency" } } } },
+            filters = new
+            {
+                poe1 = new
+                {
+                    source = new { kind = "template" },
+                    generatedName = "fixture.filter",
+                    bindings = new[] { new { blockId = "first", eventName = "currency" } }
+                }
+            },
             targets = Array.Empty<object>(),
             pipelines = Array.Empty<object>(),
         });

@@ -599,3 +599,42 @@ fn operation_reserves_its_full_deadline_after_a_long_idle() {
     assert_eq!(expired[0]["params"]["operationId"], operation);
     assert_eq!(expired[0]["params"]["error"]["data"]["code"], "rpc.timeout");
 }
+
+#[test]
+fn raw_delta_preserves_section_specific_payloads() {
+    let mut controller = Controller::new().unwrap();
+    let mut app = App::default();
+    let caller = ui(1);
+    let initial = call(
+        &mut controller,
+        &mut app,
+        caller,
+        "status.subscribe",
+        json!({}),
+    );
+    assert_eq!(initial["result"]["revision"], 0);
+    let problem: Value = serde_json::from_str(include_str!(
+        "../fixtures/domain/problem/valid/active-degraded-detector.json"
+    ))
+    .unwrap();
+    let params = json!({
+        "fromRevision":0,
+        "toRevision":1,
+        "changes":[
+            {"section":"Metrics","value":{"droppedSourceObservations":17}},
+            {"section":"Problems","value":[problem]},
+        ],
+    });
+    let mut invalid = params.clone();
+    invalid["changes"][0]["value"] = json!({"droppedSourceObservations":-1});
+    assert_eq!(
+        controller.publish_delta_value(invalid),
+        Err(RpcFault::Internal)
+    );
+    assert!(controller.drain_notifications(caller, 1).is_empty());
+    controller.publish_delta_value(params.clone()).unwrap();
+    let packets = controller.drain_notifications(caller, 1);
+    assert_eq!(packets.len(), 1);
+    assert_eq!(packets[0]["method"], "status.delta");
+    assert_eq!(packets[0]["params"], params);
+}
