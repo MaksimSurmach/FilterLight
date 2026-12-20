@@ -49,16 +49,35 @@ pub enum Trace {
 
 #[derive(Default)]
 pub struct ModeEffects {
+    pub deferred: Option<Vec<(ExecutionMode, Vec<RunOutput>)>>,
     pub traces: Vec<Trace>,
     pub execution: Vec<ExecutionEffect>,
 }
 
 impl ModeEffects {
     pub(super) fn record(&mut self, mode: ExecutionMode, outputs: Vec<RunOutput>) {
+        if let Some(batches) = &mut self.deferred {
+            if !outputs.is_empty() {
+                batches.push((mode, outputs));
+            }
+            return;
+        }
         self.route(mode, outputs, |_| {});
     }
 
     pub(super) fn record_preview(&mut self, event_id: EventId, outputs: Vec<RunOutput>) {
+        if self.deferred.is_some() {
+            self.record(
+                ExecutionMode::DryRun,
+                outputs
+                    .into_iter()
+                    .filter(
+                        |output| matches!(output,RunOutput::Run(r) if r.context.event_id==event_id),
+                    )
+                    .collect(),
+            );
+            return;
+        }
         self.route(
             ExecutionMode::DryRun,
             outputs.into_iter().filter(
@@ -75,6 +94,10 @@ impl ModeEffects {
         now: MonoTime,
         execution: &mut Execution<'_, impl SchedulingContext>,
     ) {
+        if self.deferred.is_some() {
+            self.record(mode, outputs);
+            return;
+        }
         let mut dispatch = Vec::new();
         self.route(mode, outputs, |intent| {
             dispatch.extend(

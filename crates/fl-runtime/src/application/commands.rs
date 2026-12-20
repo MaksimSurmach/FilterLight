@@ -1,0 +1,152 @@
+use super::*;
+use fl_domain::ids::{IntentId, ProblemId};
+use fl_engine::modes::{ConfirmedTest, ModeEffects, ModeFault, SyntheticEvent};
+
+impl<C: Send + 'static> Application<C> {
+    pub fn mode(&self) -> Mode {
+        self.modes.current()
+    }
+
+    pub fn change_mode(&mut self, desired: Option<Mode>) -> Result<(), ModeFault> {
+        let pipeline = self
+            .pipeline
+            .as_mut()
+            .ok_or(ModeFault::ExecutionSuppressed)?;
+        if self.stopping || self.log_only && desired == Some(Mode::Live) {
+            return Err(ModeFault::ExecutionSuppressed);
+        }
+        let effects = match desired {
+            Some(mode) => self.modes.set_mode(mode, pipeline, &mut self.arbiter)?,
+            None => self.modes.resume(pipeline, &mut self.arbiter),
+        };
+        self.apply_modes(effects);
+        self.bump();
+        Ok(())
+    }
+
+    pub(super) fn apply_modes(&mut self, effects: ModeEffects) {
+        self.handle(effects.execution.into_iter().map(Work::Effect));
+        for (mode, outputs) in effects.deferred.into_iter().flatten() {
+            self.mode_runs(mode, outputs);
+        }
+    }
+
+    pub fn preview(&self, event: SyntheticEvent) -> Result<Vec<Value>, ModeFault> {
+        let live = self
+            .pipeline
+            .as_ref()
+            .ok_or(ModeFault::ExecutionSuppressed)?;
+        let game = event.game;
+        let mut ids = self.sessions.get(&game).into_iter().flatten();
+        let session = match (ids.next(), ids.next()) {
+            (Some(id), None) => SessionSnapshot::Verified {
+                id: *id,
+                game,
+                context: self.observed.current(game, *id).game_context,
+            },
+            (None, _) => SessionSnapshot::NoSession,
+            _ => SessionSnapshot::Ambiguous,
+        };
+        let simulated = matches!(session, SessionSnapshot::NoSession);
+        let now = self.clock.now();
+        let mut preview = Traces::default();
+        for (_, outputs) in self
+            .modes
+            .dry_run(event, session, now, live)
+            .deferred
+            .into_iter()
+            .flatten()
+        {
+            for output in outputs {
+                if let RunOutput::Run(record) = output {
+                    preview.record(&record, &stamp(self.clock.utc_now()), Mode::DryRun);
+                    if let RunState::Scheduled(intents) = record.state {
+                        preview.schedule(record.context.run_id, &intents, now);
+                        for work in intents {
+                            preview.terminal(
+                                IntentTerminal {
+                                    intent: work.intent.id,
+                                    run: work.intent.run,
+                                    state: TerminalState::Skipped(SkipReason::TargetUnavailable),
+                                },
+                                Some("runtime.dry_run"),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let mut results = preview.snapshots();
+        for view in &mut results {
+            view["simulatedSession"] = json!(simulated);
+        }
+        Ok(results)
+    }
+
+    pub fn test_event(&mut self, event: ConfirmedTest) -> Result<Vec<Value>, ModeFault> {
+        if self.stopping || self.health.suspended || self.log_only {
+            return Err(ModeFault::ExecutionSuppressed);
+        }
+        let live = self
+            .pipeline
+            .as_mut()
+            .ok_or(ModeFault::ExecutionSuppressed)?;
+        let effects = self.modes.test_event(
+            event,
+            self.clock.now(),
+            &mut Execution {
+                live,
+                arbiter: &mut self.arbiter,
+                context: &mut self.scheduling,
+            },
+        )?;
+        let ids = effects
+            .deferred
+            .iter()
+            .flatten()
+            .filter(|(mode, _)| *mode == Mode::TestEvent)
+            .flat_map(|(_, runs)| runs)
+            .filter_map(|run| match run {
+                RunOutput::Run(r) if !matches!(r.state, RunState::Invalidated) => {
+                    Some(r.context.run_id)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        self.apply_modes(effects);
+        self.bump();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| self.traces.get(id))
+            .collect())
+    }
+
+    pub fn run(&self, id: RunId) -> Option<Value> {
+        self.traces.get(id)
+    }
+
+    pub fn acknowledge(&mut self, id: ProblemId) -> bool {
+        let accepted = !matches!(
+            self.problems.acknowledge(id, self.clock.utc_now()),
+            fl_engine::problems::AckResult::NotActive
+        );
+        if accepted {
+            self.bump();
+        }
+        accepted
+    }
+
+    pub fn feedback(&mut self, id: RunId, intent: IntentId, observed: bool) -> bool {
+        if self.traces.feedback(id, intent, observed) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn problems(&self) -> impl Iterator<Item = &fl_domain::diagnostics::Problem> {
+        self.problems.active()
+    }
+}

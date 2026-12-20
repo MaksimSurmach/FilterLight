@@ -41,7 +41,23 @@ struct IntentTrace {
 }
 
 impl Traces {
-    pub fn record(&mut self, run: &RunRecord, started_at: &str, log_only: bool) {
+    pub fn get(&self, id: RunId) -> Option<Value> {
+        self.runs.get(&id).map(Trace::view)
+    }
+    pub fn feedback(&mut self, id: RunId, intent: IntentId, observed: bool) -> bool {
+        let Some(trace) = self.runs.get_mut(&id) else {
+            return false;
+        };
+        if trace.summary["mode"] != "TestEvent" {
+            return false;
+        }
+        let Some(item) = trace.intents.get_mut(&intent) else {
+            return false;
+        };
+        item.view["observed"] = json!(observed);
+        true
+    }
+    pub fn record(&mut self, run: &RunRecord, started_at: &str, mode: super::Mode) {
         let id = run.context.run_id;
         if !self.runs.contains_key(&id) {
             if self.order.len() == MAX_RUNS
@@ -53,7 +69,7 @@ impl Traces {
                 }
             }
             self.order.push_back(id);
-            self.runs.insert(id, Trace::new(run, started_at, log_only));
+            self.runs.insert(id, Trace::new(run, started_at, mode));
         }
         let Some(trace) = self.runs.get_mut(&id) else {
             return;
@@ -160,7 +176,11 @@ impl Traces {
         if let Some(key) = intent.execution.take() {
             self.executions.remove(&key);
         }
+        let observed = intent.view.get("observed").cloned();
         intent.view = view;
+        if let Some(observed) = observed {
+            intent.view["observed"] = observed;
+        }
         trace.push(json!({"phase":"Complete", "offsetMs":offset(trace.started, now), "intentId":id.0.to_string()}), true);
         if let Some(outcome) = trace.aggregate.as_ref().and_then(RunIntents::outcome) {
             trace.summary["outcome"] = json!(match outcome {
@@ -191,7 +211,7 @@ impl Traces {
 }
 
 impl Trace {
-    fn new(run: &RunRecord, started_at: &str, log_only: bool) -> Self {
+    fn new(run: &RunRecord, started_at: &str, mode: super::Mode) -> Self {
         let RunCtx {
             run_id,
             event_id,
@@ -207,7 +227,7 @@ impl Trace {
         let mut summary = json!({
             "runId":run_id.0.to_string(), "eventId":event_id.0.to_string(), "eventSeq":scalar(*seq),
             "game": game(*run_game), "type":"drop", "configRevision":scalar(run.revision.0),
-            "pipelineId":pipeline.0, "mode":if log_only {"LogOnly"} else {"Live"},
+            "pipelineId":pipeline.0, "mode":format!("{mode:?}"),
             "startedAt":started_at, "state":"Scheduled", "count":count
         });
         if let Some(name) = name {
