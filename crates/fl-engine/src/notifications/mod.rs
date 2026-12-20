@@ -58,8 +58,21 @@ impl NotificationPolicy {
         settings: NotificationSettings,
         now: MonoTime,
     ) -> Vec<NotificationEffect> {
+        self.evaluate_with_modal(registry, game_fullscreen, settings, true, now)
+    }
+
+    /// Keep critical episodes eligible while the host already has a modal open.
+    /// Foreground deferral and independent Event Log routing continue as usual.
+    pub fn evaluate_with_modal(
+        &mut self,
+        registry: &ProblemRegistry,
+        game_fullscreen: bool,
+        settings: NotificationSettings,
+        allow_modal: bool,
+        now: MonoTime,
+    ) -> Vec<NotificationEffect> {
         self.update_fullscreen(game_fullscreen, settings.defer_while_fullscreen, now);
-        let modal_deferred = self.fullscreen || self.resume_at.is_some();
+        let modal_deferred = !allow_modal || self.fullscreen || self.resume_at.is_some();
         let mut active = BTreeSet::new();
         let mut effects = Vec::new();
         let mut pending = Vec::new();

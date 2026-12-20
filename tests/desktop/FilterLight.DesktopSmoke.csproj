@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>FilterLight.Tests</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="FilterLight" HintPath="$(FilterLightDesktopHostDir)/FilterLight.dll" Private="false" />
+    <Reference Include="FilterLight.Interop" HintPath="$(FilterLightDesktopHostDir)/FilterLight.Interop.dll" Private="false" />
+    <Reference Include="FilterLight.Platform" HintPath="$(FilterLightDesktopHostDir)/FilterLight.Platform.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="VerifyDesktopSmokeDeployment" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(FilterLightDesktopHostDir)' == ''" Text="Set FilterLightDesktopHostDir to the staged host directory. See tests/desktop/README.md." />
+    <Error Condition="!Exists('$(FilterLightDesktopHostDir)/FilterLight.dll') Or !Exists('$(FilterLightDesktopHostDir)/FilterLight.deps.json') Or !Exists('$(FilterLightDesktopHostDir)/FilterLight.runtimeconfig.json')"
+           Text="The staged host directory must contain the built host and its runtime manifests." />
+    <Error Condition="!Exists('$(FilterLightDesktopHostDir)/filterlight_core.dll') Or !Exists('$(FilterLightDesktopHostDir)/ui/index.html')"
+           Text="The staged host directory must contain the native core and built dashboard." />
+  </Target>
+</Project>

@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using FilterLight.Host.Lifecycle;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -19,13 +19,19 @@ namespace FilterLight.Host;
 internal static class Program
 {
     [STAThread]
-    private static async Task<int> Main(string[] args)
+    private static int Main(string[] args)
     {
         if (args is [SyncRootQuery.Argument]) return await SyncRootQuery.RunHelperAsync().ConfigureAwait(false);
         if (args is [CloudProviderProcess.Argument]) return await CloudProviderProcess.RunHelperAsync().ConfigureAwait(false);
         if (args is ["--probe", var path]) return Probe.Reader.Open(path);
         if (args is not ([] or ["--headless"] or ["--headless", "--profile", _])) return 2;
 
+        if (args.Length != 0) return RunAsync(args, null).GetAwaiter().GetResult();
+        return Desktop.Run(instance => RunAsync(args, instance));
+    }
+
+    private static async Task<int> RunAsync(string[] args, SingleInstance? instance)
+    {
         using var stop = new CancellationTokenSource();
         ConsoleCancelEventHandler handler = (_, signal) =>
         {
@@ -35,7 +41,6 @@ internal static class Program
         Console.CancelKeyPress += handler;
         try
         {
-            bool headless = args.Length > 0;
             string? isolated = args is ["--headless", "--profile", var profile] ? GameSettings.LocalPath(profile) : null;
             var local = isolated ?? DefaultLocalProfile();
             if (isolated is not null) GameSettings.CreateDirectory(isolated);
@@ -47,16 +52,15 @@ internal static class Program
             await using var application = new HostApplication(callback => new CoreClient(callback), config, secrets,
                 sources, assets, paths => new WindowsProcessFacts(paths), WindowsSystemEventThread.RunAsync);
 
-            await application.StartAsync(stop.Token).ConfigureAwait(false);
-            if (!headless && await application.StartDashboardAsync(stop.Token).ConfigureAwait(false) is { } problem)
+            if (instance is not null)
             {
-                var severity = application.NeedsSetup ? Severity.Critical : Severity.Error;
-                var message = new MessageCatalog().Render(problem, severity, new Dictionary<string, JsonElement>());
-                Console.Error.WriteLine(message.Text);
+                using var desktop = new Desktop(application, local, stop.Token);
+                return await desktop.RunAsync(instance).ConfigureAwait(true);
             }
-            if (headless) Console.WriteLine("FilterLight ready.");
+            await application.StartAsync(stop.Token).ConfigureAwait(false);
+            Console.WriteLine("FilterLight ready.");
             var completion = application.WaitForCompletionAsync(stop.Token);
-            if (headless && Console.IsInputRedirected)
+            if (Console.IsInputRedirected)
             {
                 var input = WaitForInputCloseAsync(stop.Token);
                 await Task.WhenAny(completion, input).ConfigureAwait(false);
@@ -69,14 +73,8 @@ internal static class Program
         catch (Exception ex) when (ex is BootstrapException or CoreException or IOException or InvalidDataException or UnauthorizedAccessException or
             ArgumentException or BadImageFormatException or DllNotFoundException or EntryPointNotFoundException or TimeoutException or JsonException)
         {
-            var code = ex switch
-            {
-                BootstrapException bootstrap => bootstrap.Code,
-                CoreException native => native.Code,
-                _ => "core.startup_failed",
-            };
-            var message = new MessageCatalog().Render(code, Severity.Critical, new Dictionary<string, JsonElement>());
-            Console.Error.WriteLine(message.Text);
+            if (instance is not null) throw;
+            Console.Error.WriteLine(Emergency.Describe(ex).Text);
             return 1;
         }
         finally

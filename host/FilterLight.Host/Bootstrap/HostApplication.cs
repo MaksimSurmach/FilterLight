@@ -317,6 +317,10 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
 
     public async ValueTask DisposeAsync()
     {
+        // A terminal watchdog stop already spent its timeout. Re-entering shutdown
+        // could replace the user's restart choice with a second emergency dialog.
+        // The process will exit. Never release native state with callbacks in flight.
+        if (emergencyStopFailed) return;
         try { await StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
         finally
         {

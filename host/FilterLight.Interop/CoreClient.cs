@@ -19,6 +19,7 @@ public interface ICoreClient : IAsyncDisposable
 
 public sealed class CoreException(CoreStatus status, string code = "core.faulted") : Exception(code)
 {
+    public uint? ActualAbiVersion { get; init; }
     public CoreStatus Status { get; } = status;
     public string Code { get; } = code;
 }
@@ -76,7 +77,7 @@ internal sealed class CallbackState
 
 public sealed class CoreClient : ICoreClient
 {
-    private const uint Abi = 1;
+    public const uint Abi = 1;
     private readonly CoreHandle handle;
     private readonly CallbackState state;
     private long nextId;
@@ -86,7 +87,7 @@ public sealed class CoreClient : ICoreClient
     public CoreClient(Action<JsonElement>? notification = null) : this(Native.Version(), notification) { }
     internal CoreClient(uint actualVersion, Action<JsonElement>? notification)
     {
-        if (actualVersion != Abi) throw new CoreException(CoreStatus.Invalid, "core.abi_mismatch");
+        if (actualVersion != Abi) throw new CoreException(CoreStatus.Invalid, "core.abi_mismatch") { ActualAbiVersion = actualVersion };
         state = new CallbackState(notification);
         handle = new CoreHandle(state);
     }

@@ -537,3 +537,42 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
         std::io::ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn native_notification_routes_accept_only_typed_host_reports() {
+    let mut host = Host::new();
+    host.init();
+    host.load(config());
+    host.call("targets.start", json!({}));
+    let refused = host.rpc(
+        "notifications.report",
+        json!({
+            "kind":"untrusted.host.text","active":true
+        }),
+    );
+    assert_eq!(refused["error"]["data"]["code"], "rpc.invalid_params");
+    host.call(
+        "notifications.report",
+        json!({"kind":"webviewUnavailable","active":true}),
+    );
+    host.call(
+        "notifications.report",
+        json!({"kind":"webviewUnavailable","active":true}),
+    );
+    let warning = host.call("notifications.poll", json!({"allowModal":true}));
+    assert_eq!(warning["tray"]["count"], 1);
+    assert_eq!(warning["tray"]["severity"], "Warning");
+    assert_eq!(warning["critical"], json!([]));
+    assert_eq!(warning["eventLog"], json!([]));
+    let snapshot = host.call("status.snapshot", json!({}));
+    assert_eq!(snapshot["problems"][0]["code"], "host.webview_unavailable");
+    assert_eq!(snapshot["problems"][0]["occurrences"], 1);
+    host.call(
+        "notifications.report",
+        json!({"kind":"webviewUnavailable","active":false}),
+    );
+    assert_eq!(
+        host.call("notifications.poll", json!({"allowModal":true}))["tray"]["count"],
+        0
+    );
+}

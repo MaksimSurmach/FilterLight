@@ -1,0 +1,166 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+using FilterLight.Contracts.Generated;
+
+namespace FilterLight.Host.Tray;
+
+/// <summary>Owns the notification-area icon and menu on the WinForms thread.</summary>
+internal sealed class NotifyIconTray : ITray, IDisposable
+{
+    private readonly NotifyIcon icon;
+    private readonly Icon starting = Load("Starting");
+    private readonly Icon ready = Load("Ready");
+    private readonly Icon degraded = Load("Degraded");
+    private readonly Icon failed = Load("Failed");
+
+    internal static Icon Load(string name)
+    {
+        using var resource = typeof(NotifyIconTray).Assembly.GetManifestResourceStream($"FilterLight.Tray.{name}.ico")
+            ?? throw new InvalidOperationException("Missing tray resource.");
+        using var loaded = new Icon(resource);
+        return (Icon)loaded.Clone();
+    }
+    private readonly ContextMenuStrip menu;
+    internal ContextMenuStrip Menu => menu;
+    private readonly ToolStripMenuItem open;
+    private readonly ToolStripMenuItem browser;
+    private readonly ToolStripMenuItem toggle;
+    private readonly ToolStripMenuItem test;
+    private string status = "FilterLight";
+    private string games = string.Empty;
+    private string latestEvent = string.Empty;
+    private bool disposed;
+
+    internal event Action? OpenRequested;
+    internal event Action? BrowserRequested;
+    internal event Action? TogglePauseRequested;
+    internal event Action? TestDropRequested;
+    internal event Action? DiagnosticsRequested;
+    internal event Action? ExitRequested;
+
+    internal NotifyIconTray()
+    {
+        open = Item("Open", () => OpenRequested?.Invoke());
+        browser = Item("Open in browser", () => BrowserRequested?.Invoke());
+        toggle = Item("Pause", () => TogglePauseRequested?.Invoke());
+        test = Item("Test Drop", () => TestDropRequested?.Invoke());
+        var diagnostics = Item("Copy diagnostics", () => DiagnosticsRequested?.Invoke());
+        var exit = Item("Exit", () => ExitRequested?.Invoke());
+        var separator = new ToolStripSeparator();
+        menu = new ContextMenuStrip();
+        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, exit]);
+        toggle.Enabled = false;
+        test.Enabled = false;
+        icon = new NotifyIcon
+        {
+            Icon = starting,
+            Text = "FilterLight",
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        icon.MouseDoubleClick += OpenOnDoubleClick;
+    }
+
+    /// <summary>Keep the tray and Exit accessible even if the loopback dashboard is unavailable.</summary>
+    internal void SetDashboardAvailable(bool available)
+    {
+        open.Enabled = available;
+        browser.Enabled = available;
+    }
+
+    public void Apply(TrayView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        bool paused = view.Mode == ModeEnum.Paused;
+        toggle.Text = paused ? "Resume" : "Pause";
+        toggle.Enabled = Allowed(view, paused ? "app.resume" : "app.pause");
+        test.Enabled = view.Mode == ModeEnum.Live && Allowed(view, "pipeline.testEvent");
+        status = StatusText(view);
+        UpdateTooltip();
+        icon.Icon = view.Severity switch
+        {
+            ProblemSeverity.Warning => degraded,
+            ProblemSeverity.Error or ProblemSeverity.Critical => failed,
+            _ => ready,
+        };
+    }
+
+    internal void ShowBalloon(string title, string text, ToolTipIcon kind) =>
+        icon.ShowBalloonTip(5000, title, text, kind);
+
+    internal void SetContext(string games, string latestEvent)
+    {
+        this.games = games;
+        this.latestEvent = latestEvent;
+        UpdateTooltip();
+    }
+
+    private void UpdateTooltip() => icon.Text = Tooltip(status, games, latestEvent);
+
+    internal static string Tooltip(string status, string games, string latestEvent)
+    {
+        const int maxTooltipLength = 127;
+        string text = string.Join(" · ", new[] { status, games, latestEvent }
+            .Select(part => string.Concat(part.Where(character => !char.IsControl(character))).Trim())
+            .Where(part => part.Length != 0));
+        if (text.Length <= maxTooltipLength) return text;
+
+        int end = maxTooltipLength - 1;
+        if (char.IsHighSurrogate(text[end - 1])) end--;
+        return string.Concat(text.AsSpan(0, end), "…");
+    }
+
+    internal static string StatusText(TrayView view)
+    {
+        string mode = view.Mode switch
+        {
+            ModeEnum.Live => "Live",
+            ModeEnum.Paused => "Paused",
+            ModeEnum.LogOnly => "Log only",
+            ModeEnum.DryRun => "Dry run",
+            ModeEnum.TestEvent => "Test event",
+            _ => "Unknown",
+        };
+        string value = "FilterLight — " + mode;
+        if (view.ActiveProblems > 0)
+        {
+            string count = view.ActiveProblems.ToString(CultureInfo.InvariantCulture);
+            string label = view.ActiveProblems == 1 ? "problem" : "problems";
+            value += view.Severity is { } level
+                ? $" · {count} {label} · {level}"
+                : $" · {count} {label}";
+        }
+        return value;
+    }
+
+    private static bool Allowed(TrayView view, string method) => view.AvailableCommands.Contains(method, StringComparer.Ordinal);
+
+    private static ToolStripMenuItem Item(string title, Action run)
+    {
+        var item = new ToolStripMenuItem(title);
+        item.Click += (_, _) => run();
+        return item;
+    }
+
+    private void OpenOnDoubleClick(object? sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && open.Enabled) OpenRequested?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        icon.Visible = false;
+        icon.MouseDoubleClick -= OpenOnDoubleClick;
+        icon.Dispose();
+        starting.Dispose();
+        ready.Dispose();
+        degraded.Dispose();
+        failed.Dispose();
+        menu.Dispose();
+    }
+}
