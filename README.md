@@ -18,7 +18,16 @@ A **pipeline** connects an event to one or more actions. A **target** holds the 
 | [MQTT](plugins/mqtt/README.md) | Publish text or JSON to a topic, or blink a compatible Zigbee2MQTT light. |
 | [Webhook](plugins/webhook/README.md) | Send an HTTP POST to a configured endpoint. |
 
-For a **MiBoxer Wi-Fi strip** paired with Smart Life, use a dedicated [Home Assistant scene](docs/testing/miboxer.md). The entire scene runs and may use the Tuya cloud. Direct Tuya LAN control is experimental and excluded from the desktop app.
+For a **MiBoxer Wi-Fi strip** paired with Smart Life, use the [LED editor](docs/testing/miboxer.md#visual-led-editor) if Home Assistant exposes an individual color light. A dedicated Smart Life scene is another option. Both routes can use the Tuya cloud. Direct Tuya LAN control is experimental and excluded from the desktop app.
+
+## Design a light alert
+
+The LED editor is available in this branch's build. The linked 0.1.0 preview predates it.
+
+1. Add a Home Assistant target, open **Pipelines** and select **Add LED flash**.
+2. Select your connection and enter a single light entity, such as `light.desk_strip`. Choose a color, brightness, duration and repeat count. **Restore previous state** starts enabled.
+3. Use **Preview** to check the timing on screen. **Preview on light** requires Live mode and an explicit confirmation. It can change the physical light.
+4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Targets → Home Assistant → LED flash**.
 
 ## Your first alert
 

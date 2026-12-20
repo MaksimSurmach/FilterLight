@@ -25,6 +25,7 @@ import {
   patchConfig,
   validateConfig,
 } from "./configuration";
+import { LedEditor, ledAction } from "./LedEditor";
 import { Trace } from "./Trace";
 
 const pluginKeys = ["webhook", "home-assistant", "mqtt"] as const;
@@ -91,117 +92,127 @@ function TargetTest({
           >
             {choices.map(({ id }) => (
               <option key={`form-${id}`} value={id}>
-                {miBoxerAction(target.plugin, id)?.name ?? id}
+                {id === ledAction
+                  ? "LED flash"
+                  : (miBoxerAction(target.plugin, id)?.name ?? id)}
               </option>
             ))}
           </select>
         </Field>
-        {strip ? (
-          <>
-            <Field label={strip.label}>
-              <input
-                value={params}
-                placeholder={strip.example}
-                spellCheck={false}
-                disabled={task.busy}
-                onChange={(event) => edit(event.currentTarget.value)}
-              />
-            </Field>
-            <p className="muted">{strip.hint}</p>
-            {params && (
-              <details>
-                <summary>Pipeline action JSON</summary>
-                <pre>
-                  {textValue({
-                    target: target.id,
-                    action,
-                    params: stripParams,
-                  })}
-                </pre>
-              </details>
-            )}
-          </>
+        {action === ledAction && target.plugin === "home-assistant" ? (
+          <LedEditor targets={[target]} mode={mode} actions={actions} />
         ) : (
-          <Field label="Action parameters (JSON)">
-            <textarea
-              className="small-code"
-              value={params}
-              disabled={task.busy}
-              spellCheck={false}
-              onChange={(event) => edit(event.currentTarget.value)}
-            />
-          </Field>
-        )}
-        <div className="toolbar">
-          <button
-            type="button"
-            disabled={!available}
-            onClick={() => setConfirm(true)}
-          >
-            Test Action
-          </button>
-        </div>
-        {confirm &&
-          (mode !== "Live" ? (
-            <Notice code="app.execution_suppressed" />
-          ) : (
-            <div className="confirm">
-              <p>
-                {strip
-                  ? `Run ${strip.name} for ${params} through ${target.name}?`
-                  : `Send this action to ${target.name}?`}
-              </p>
-              <div className="toolbar">
-                <button type="button" onClick={() => setConfirm(false)}>
-                  Cancel
-                </button>
+          <>
+            {strip ? (
+              <>
+                <Field label={strip.label}>
+                  <input
+                    value={params}
+                    placeholder={strip.example}
+                    spellCheck={false}
+                    disabled={task.busy}
+                    onChange={(event) => edit(event.currentTarget.value)}
+                  />
+                </Field>
+                <p className="muted">{strip.hint}</p>
+                {params && (
+                  <details>
+                    <summary>Pipeline action JSON</summary>
+                    <pre>
+                      {textValue({
+                        target: target.id,
+                        action,
+                        params: stripParams,
+                      })}
+                    </pre>
+                  </details>
+                )}
+              </>
+            ) : (
+              <Field label="Action parameters (JSON)">
+                <textarea
+                  className="small-code"
+                  value={params}
+                  disabled={task.busy}
+                  spellCheck={false}
+                  onChange={(event) => edit(event.currentTarget.value)}
+                />
+              </Field>
+            )}
+            <div className="toolbar">
+              <button
+                type="button"
+                disabled={!available}
+                onClick={() => setConfirm(true)}
+              >
+                Test Action
+              </button>
+            </div>
+            {confirm &&
+              (mode !== "Live" ? (
+                <Notice code="app.execution_suppressed" />
+              ) : (
+                <div className="confirm">
+                  <p>
+                    {strip
+                      ? `Run ${strip.name} for ${params} through ${target.name}?`
+                      : `Send this action to ${target.name}?`}
+                  </p>
+                  <div className="toolbar">
+                    <button type="button" onClick={() => setConfirm(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={!available}
+                      onClick={() =>
+                        void task.run(async () => {
+                          const value = stripParams ?? parseJson(params);
+                          if (!isRecord(value))
+                            throw new RpcError("rpc.invalid_params", [
+                              "/params",
+                            ]);
+                          setConfirm(false);
+                          setTrace(
+                            await actions.client.call("plugins.testAction", {
+                              targetId: target.id,
+                              action,
+                              params: value,
+                              confirmed: true,
+                            }),
+                          );
+                          return undefined;
+                        })
+                      }
+                    >
+                      Confirm Test Action
+                    </button>
+                  </div>
+                </div>
+              ))}
+            <ErrorNotice error={task.error} />
+            {trace && (
+              <>
                 <button
                   type="button"
-                  className="primary"
-                  disabled={!available}
+                  disabled={task.busy || !actions.can("runs.get")}
                   onClick={() =>
                     void task.run(async () => {
-                      const value = stripParams ?? parseJson(params);
-                      if (!isRecord(value))
-                        throw new RpcError("rpc.invalid_params", ["/params"]);
-                      setConfirm(false);
                       setTrace(
-                        await actions.client.call("plugins.testAction", {
-                          targetId: target.id,
-                          action,
-                          params: value,
-                          confirmed: true,
+                        await actions.client.call("runs.get", {
+                          runId: trace.summary.runId,
                         }),
                       );
                       return undefined;
                     })
                   }
                 >
-                  Confirm Test Action
+                  Refresh test trace
                 </button>
-              </div>
-            </div>
-          ))}
-        <ErrorNotice error={task.error} />
-        {trace && (
-          <>
-            <button
-              type="button"
-              disabled={task.busy || !actions.can("runs.get")}
-              onClick={() =>
-                void task.run(async () => {
-                  setTrace(
-                    await actions.client.call("runs.get", {
-                      runId: trace.summary.runId,
-                    }),
-                  );
-                  return undefined;
-                })
-              }
-            >
-              Refresh test trace
-            </button>
-            <Trace trace={trace} test actions={actions} />
+                <Trace trace={trace} test actions={actions} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -674,7 +685,7 @@ export function Targets({
         />
         {selected && selected.enabled !== false && (
           <TargetTest
-            key={`test-${selected.id}`}
+            key={`test-${selected.id}-${config.revision}`}
             target={selected}
             mode={mode}
             actions={actions}

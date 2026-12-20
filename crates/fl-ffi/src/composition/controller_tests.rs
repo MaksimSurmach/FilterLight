@@ -1,5 +1,9 @@
 use super::{Bootstrap, Secrets, tests::config};
-use fl_domain::time::{Clock, MonoTime};
+use fl_domain::{
+    ids::ActionId,
+    time::{Clock, MonoTime},
+};
+use fl_engine::pipeline::ManifestRegistry;
 use fl_rpc::{Caller, Controller, UiSessionId, bootstrap::encode};
 use fl_runtime::{host_dispatch::Outbox, ingress::channel, plugins::WorkerReport};
 use serde_json::{Value, json};
@@ -78,6 +82,30 @@ impl Fixture {
         }
         self.rpc.drain_notifications(OWNER, 8)
     }
+}
+
+#[test]
+fn installed_home_assistant_binding_uses_the_led_effect_budget() {
+    Fixture::run(|f| {
+        let target = serde_json::from_value(json!({
+            "id":"ha", "name":"Fixture", "plugin":"home-assistant",
+            "config":{"url":"http://127.0.0.1:8123"}
+        }))
+        .unwrap();
+        let bindings = f.actor.bindings();
+        let mut params = json!({
+            "entityId":"light.desk_strip", "rgb":[255,120,0], "brightness":70,
+            "flashMs":500, "repeatCount":2, "restore":true
+        });
+        let action = ActionId("led_flash".into());
+        let binding = bindings.bind(&target, &action, &params).unwrap();
+        assert_eq!(binding.default_duration, Duration::from_millis(1500));
+
+        params["flashMs"] = json!(3000);
+        params["repeatCount"] = json!(5);
+        let binding = bindings.bind(&target, &action, &params).unwrap();
+        assert_eq!(binding.default_duration, Duration::from_secs(27));
+    });
 }
 
 #[test]

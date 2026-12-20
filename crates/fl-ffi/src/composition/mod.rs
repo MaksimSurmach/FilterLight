@@ -90,6 +90,13 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
     }
 }
 
+fn effect_duration(plugin: &str, action: &str, params: &Value) -> Duration {
+    match plugin {
+        "home-assistant" => fl_plugin_home_assistant::effect_duration(action, params),
+        _ => Duration::ZERO,
+    }
+}
+
 impl<C: Send + 'static> Bootstrap<C> {
     pub(crate) fn new(
         clock: Arc<dyn Clock>,

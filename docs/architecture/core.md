@@ -171,6 +171,14 @@ when configured. Wait for restoration to complete before handing off the resourc
 framework capabilities. A registered action supports only the cancellation and restoration it
 explicitly declares.
 
+The Home Assistant `led_flash` effect owns one entity for one sequence. Its per-action
+`restore` option controls the final light command inside the worker. Generic chain capture
+has no light entity ID, so this action advertises cancellation and leaves `supportsRestore`
+false. Composition supplies the same duration calculation for previews and saved actions.
+A sequence of N flashes takes `(2 × N − 1) × flashMs` before transport overhead. The worker
+reserves time for a final command and stops scheduling pulses on cancellation. See the
+[LED editor](../testing/miboxer.md#visual-led-editor) for restoration limits.
+
 Plugins supply a manifest with typed connection settings and action descriptors. Their lifecycle
 includes validation, setup, execution and teardown, with optional read-only probes, capability
 queries and state capture. The manifest is an upper bound on support. Capability evidence can

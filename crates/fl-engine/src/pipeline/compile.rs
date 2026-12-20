@@ -27,6 +27,7 @@ pub struct ActionBinding {
     /// The effective resource after validating any explicit alias.
     pub resource: ResourceKey,
     pub descriptor: ActionDescriptor,
+    /// Time required by the configured sequence. An explicit budget may extend it.
     pub default_duration: Duration,
 }
 
@@ -369,7 +370,8 @@ fn compile_action(
             .ok_or((CompileError::InvalidDuration, "durationMs"))?,
         None => binding.default_duration,
     };
-    if duration > Duration::from_secs(30)
+    if duration < binding.default_duration
+        || duration > Duration::from_secs(30)
         || (binding.descriptor.execution == ExecutionKind::Instant && !duration.is_zero())
     {
         return Err((CompileError::InvalidDuration, "durationMs"));

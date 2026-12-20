@@ -250,6 +250,121 @@ test.each([
   },
 );
 
+test("LED editor keeps local preview offline and confirms the current effect only", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Targets");
+  click(/Fixture Home Assistant/);
+  await screen.findByRole("option", { name: "LED flash" });
+  enter("Action", "led_flash");
+  const sent = () =>
+    core.calls.filter((c) => c.method === "plugins.testAction");
+  click("Preview");
+  expect(sent()).toHaveLength(0);
+  expect(
+    screen.getByRole("button", { name: "Preview on light" }),
+  ).toHaveProperty("disabled", true);
+  enter("Light entity", "light.all");
+  expect(
+    screen.getByRole("button", { name: "Preview on light" }),
+  ).toHaveProperty("disabled", true);
+  enter("Light entity", "light.desk_strip");
+  enter("Color", "#ff7800");
+  enter("Brightness", "70");
+  enter("Flash duration (ms)", "600");
+  enter("Repeat count", "2");
+  click("Preview on light");
+  fireEvent.click(screen.getByLabelText("Restore previous state"));
+  expect(screen.queryByRole("button", { name: "Confirm preview" })).toBeNull();
+  expect(sent()).toHaveLength(0);
+  click("Preview on light");
+  click("Confirm preview");
+  await waitFor(() =>
+    expect(sent()).toEqual([
+      {
+        method: "plugins.testAction",
+        params: {
+          targetId: "ha-fixture",
+          action: "led_flash",
+          confirmed: true,
+          params: {
+            entityId: "light.desk_strip",
+            rgb: [255, 120, 0],
+            brightness: 70,
+            flashMs: 600,
+            repeatCount: 2,
+            restore: false,
+          },
+        },
+      },
+    ]),
+  );
+});
+
+test("a new LED pipeline replaces the example action and supports the longest sequence", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Pipelines");
+  click("Add pipeline");
+  fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
+  enter("Light entity", "light.desk_strip");
+  click("Violet");
+  enter("Flash duration (ms)", "3000");
+  enter("Repeat count", "5");
+  expect(screen.getByText(/27000 ms total/)).toBeDefined();
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.actions).toEqual([
+    {
+      target: "ha-fixture",
+      action: "led_flash",
+      params: {
+        entityId: "light.desk_strip",
+        rgb: [170, 103, 255],
+        brightness: 70,
+        flashMs: 3000,
+        repeatCount: 5,
+        restore: true,
+      },
+    },
+  ]);
+});
+
+test("LED pipeline edits round-trip with other actions intact in Log only", async () => {
+  const core = new MemoryCore(true, "LogOnly");
+  await setup(core);
+  const before = core.config.pipelines[0].actions;
+  click("Pipelines");
+  fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
+  enter("Light entity", "light.desk_strip");
+  expect(
+    screen.getByRole("button", { name: "Preview on light" }),
+  ).toHaveProperty("disabled", true);
+  enter("Color", "#00ff41");
+  enter("Repeat count", "5");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  const updated = core.config.pipelines[0].actions;
+  expect(updated.slice(0, -1)).toEqual(before);
+  expect(updated.at(-1)).toMatchObject({
+    action: "led_flash",
+    target: "ha-fixture",
+    params: { rgb: [0, 255, 65], restore: true, repeatCount: 5 },
+  });
+  click(/Edit LED flash/);
+  expect(screen.getByLabelText("Color")).toHaveProperty("value", "#00ff41");
+  enter("Repeat count", "1");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await waitFor(() =>
+    expect(core.config.pipelines[0].actions.at(-1)?.params.repeatCount).toBe(1),
+  );
+  expect(core.config.pipelines[0].actions).toHaveLength(before.length + 1);
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
+
 test("paused_mode_cannot_silently_send_test", async () => {
   const core = new MemoryCore(true, "Paused");
   await setup(core);

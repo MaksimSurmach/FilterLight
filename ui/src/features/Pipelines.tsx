@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import { parseJson, ErrorNotice, Field, Panel, textValue } from "../shared/ui";
-import { useTask } from "../shared/useTask";
 import { RpcError, schema, strictValidator } from "../api/contracts";
 import type {
   ConfigDocument,
   ModeEnum,
   PipelineConfig,
 } from "../generated/contracts";
+import { ErrorNotice, Field, Panel, parseJson, textValue } from "../shared/ui";
+import { useTask } from "../shared/useTask";
 import { defaultAction } from "./action-defaults";
 import {
   type ConfigActions,
@@ -14,6 +14,7 @@ import {
   validateConfig,
 } from "./configuration";
 import { EventControls } from "./EventControls";
+import { LedEditor, ledAction } from "./LedEditor";
 
 function starter(config: ConfigDocument): PipelineConfig {
   const game = config.games.poe2 && !config.games.poe1 ? "poe2" : "poe1";
@@ -49,6 +50,7 @@ function starter(config: ConfigDocument): PipelineConfig {
 }
 
 function PipelineEditor({
+  ledAvailable,
   config,
   pipeline,
   actions,
@@ -60,6 +62,7 @@ function PipelineEditor({
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   onSave(pipeline: PipelineConfig): void;
+  ledAvailable: boolean;
 }) {
   const [base, setBase] = useState(config);
   const gutter = useRef<HTMLDivElement>(null);
@@ -67,12 +70,29 @@ function PipelineEditor({
     textValue(pipeline ?? starter(config)),
   );
   const [dry, setDry] = useState(false);
+  const [editing, setEditing] = useState<number>();
+  const lights = ledAvailable
+    ? base.targets.filter(
+        (t) => t.enabled !== false && t.plugin === "home-assistant",
+      )
+    : [];
+  function parsedDraft() {
+    if (!lights.length) return;
+    try {
+      const value = parseJson(draft);
+      if (strictValidator().isValid(schema.pipeline, value)) return value;
+    } catch (error) {
+      if (!(error instanceof RpcError)) throw error;
+    }
+  }
+  const plan = parsedDraft();
   const task = useTask();
   const conflict =
     task.error?.code === "config.revision_conflict" ||
     base.revision !== config.revision;
   const busy = task.busy || !actions.enabled;
-  const valid = actions.can("config.validate") && !busy;
+  const valid =
+    actions.can("config.validate") && !busy && editing === undefined;
   const event = pipeline?.trigger ?? starter(config).trigger;
 
   function candidate() {
@@ -111,6 +131,7 @@ function PipelineEditor({
             onClick={() =>
               void task.run(async () => {
                 const latest = await actions.refresh();
+                setEditing(undefined);
                 setBase(latest);
                 return `Revision ${latest.revision} loaded. Your draft is still open.`;
               })
@@ -130,6 +151,50 @@ function PipelineEditor({
         title={pipeline ? pipeline.name : "New pipeline"}
         tools={<span className="muted">Revision {base.revision}</span>}
       >
+        {plan &&
+          !conflict &&
+          (editing === undefined ? (
+            <div className="panel-toolbar">
+              <button
+                type="button"
+                className="outline"
+                disabled={busy}
+                onClick={() => setEditing(plan.actions.length)}
+              >
+                Add LED flash
+              </button>
+              {Array.from(
+                plan.actions.entries(),
+                ([index, a]) =>
+                  a.action === ledAction && (
+                    <button
+                      type="button"
+                      key={`${a.target}-${index}`}
+                      disabled={busy}
+                      onClick={() => setEditing(index)}
+                    >
+                      Edit LED flash · {index + 1}
+                    </button>
+                  ),
+              )}
+            </div>
+          ) : (
+            <LedEditor
+              targets={lights}
+              initial={plan.actions[editing]}
+              mode={mode}
+              actions={actions}
+              onCancel={() => setEditing(undefined)}
+              onApply={(value) => {
+                const next = [...plan.actions];
+                if (!pipeline && draft === textValue(starter(base)))
+                  next[0] = value;
+                else next[editing] = value;
+                setDraft(textValue({ ...plan, actions: next }));
+                setEditing(undefined);
+              }}
+            />
+          ))}
         <div className="panel-toolbar">
           <button
             type="button"
@@ -145,7 +210,7 @@ function PipelineEditor({
           </button>
           <button
             type="button"
-            disabled={!actions.can("pipeline.dryRun")}
+            disabled={editing !== undefined || !actions.can("pipeline.dryRun")}
             aria-expanded={dry}
             onClick={() => setDry(!dry)}
           >
@@ -192,7 +257,7 @@ function PipelineEditor({
               if (gutter.current)
                 gutter.current.scrollTop = event.currentTarget.scrollTop;
             }}
-            disabled={task.busy}
+            disabled={task.busy || editing !== undefined}
             spellCheck={false}
             value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)}
@@ -218,11 +283,13 @@ function PipelineEditor({
 }
 
 export function Pipelines({
+  ledAvailable,
   config,
   actions,
   mode,
 }: {
   config: ConfigDocument;
+  ledAvailable: boolean;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
 }) {
@@ -278,6 +345,7 @@ export function Pipelines({
         </p>
       )}
       <PipelineEditor
+        ledAvailable={ledAvailable}
         key={id}
         config={config}
         pipeline={original}

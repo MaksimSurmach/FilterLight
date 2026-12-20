@@ -2,6 +2,33 @@
 
 Use the route that matches your strip's controller and its configured Home Assistant or MQTT integration.
 
+## Visual LED editor
+
+Use the editor when Home Assistant exposes a single color-capable `light.*` entity. It works through ordinary color and power commands even if the light lacks native flash. Check that the selected entity controls just your strip. Some bridges expose a zone as a single light.
+
+Open **Targets**, select a saved Home Assistant target and choose **LED flash** under **Test action**. To save an effect, open **Pipelines** and choose **Add LED flash** or **Edit LED flash**. Apply the effect to the draft, then save the pipeline. An untouched new pipeline replaces its example action. Existing pipelines retain their other actions.
+
+| Control | Behavior |
+| --- | --- |
+| Color and brightness | Choose a preset or a custom RGB color and 1–100% brightness. The strip on screen approximates the result. |
+| Flash duration | Each flash holds for 250–3,000 ms. Between flashes the light turns off for the same interval. |
+| Repeat count | 1–5 flashes. Two 500 ms flashes take 1,500 ms plus network delays. |
+| Restore previous state | When enabled, reapply the initial reported color mode and brightness, or turn the light back off if it started off. When disabled, finish off. |
+| Preview | Show the sequence on screen without sending anything. Reduced motion keeps the sample steady. |
+| Preview on light | In Live mode, confirm one real sequence on the selected entity. Use **Refresh preview trace** to check the outcome. |
+
+FilterLight reads the state once before sending a command. It rejects unavailable lights, exposed groups, active effects and unsupported colors. If restoration is enabled and an on-state cannot be captured, the flash is skipped. When the light starts off, Home Assistant may hide its last color. Only the off state can be restored in that case.
+
+Network delays can lengthen the sequence. A manual change during the sequence can be overwritten by the final command. Avoid other automations on the same light while testing. A timeout, power loss or disconnection can prevent restoration. Check the physical light and reset it manually if necessary. A successful response means Home Assistant accepted the command.
+
+The sequence occupies the Home Assistant target for up to 27 seconds plus network time. Other actions on that target can expire while waiting. Higher-priority work can interrupt the sequence. A shutdown may also interrupt restoration. Use one target per physical strip or configure a shared resource key across aliases. Leave the optional pipeline action `durationMs` unset so FilterLight computes the required budget. Shorter explicit budgets fail validation.
+
+The following action produces two orange flashes and restores the reported state.
+
+```json
+{"target":"ha","action":"led_flash","params":{"entityId":"light.desk_strip","rgb":[255,120,0],"brightness":70,"flashMs":500,"repeatCount":2,"restore":true}}
+```
+
 ## Wi-Fi with Smart Life or Tuya
 
 1. In Smart Life create a Tap-to-Run scene for **only the strip**. Choose a brief effect supported by the controller and specify the desired final state. Check every action in the scene. FilterLight runs the whole scene and cannot restore the previous state.

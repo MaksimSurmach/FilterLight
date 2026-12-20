@@ -12,7 +12,8 @@ use std::{collections::BTreeMap, num::NonZeroU8, sync::Arc, time::Duration};
 /// configuration. Compilation and worker setup share the same target binding.
 pub struct Bindings {
     generation: Generation,
-    descriptors: BTreeMap<String, Vec<ActionDescriptor>>,
+    descriptors: Arc<BTreeMap<String, Vec<ActionDescriptor>>>,
+    effect_duration: fn(&str, &str, &Value) -> Duration,
 }
 
 impl Bindings {
@@ -22,7 +23,22 @@ impl Bindings {
     ) -> Self {
         Self {
             generation,
-            descriptors,
+            descriptors: Arc::new(descriptors),
+            effect_duration: |_, _, _| Duration::ZERO,
+        }
+    }
+
+    /// Supply pure plugin timing for actions that omit an explicit duration.
+    pub fn with_effect_duration(mut self, resolve: fn(&str, &str, &Value) -> Duration) -> Self {
+        self.effect_duration = resolve;
+        self
+    }
+
+    pub(super) fn for_generation(&self, generation: Generation) -> Self {
+        Self {
+            generation,
+            descriptors: self.descriptors.clone(),
+            effect_duration: self.effect_duration,
         }
     }
 }
@@ -32,11 +48,12 @@ impl ManifestRegistry for Bindings {
         &self,
         target: &TargetConfig,
         action: &ActionId,
-        _parameters: &Value,
+        parameters: &Value,
     ) -> Result<ActionBinding, BindingError> {
+        let plugin = plugin_name(&target.plugin);
         let actions = self
             .descriptors
-            .get(plugin_name(&target.plugin))
+            .get(plugin)
             .ok_or(BindingError::MissingPlugin)?;
         let descriptor = actions
             .iter()
@@ -46,7 +63,7 @@ impl ManifestRegistry for Bindings {
             target: handle(target, self.generation),
             resource: resource(target)?,
             descriptor: descriptor.clone(),
-            default_duration: Duration::ZERO,
+            default_duration: (self.effect_duration)(plugin, &action.0, parameters),
         })
     }
 }

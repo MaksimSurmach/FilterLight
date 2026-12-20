@@ -7,12 +7,12 @@ import {
 } from "react";
 import type { CoreClient } from "./api/client";
 import { RpcError, type RpcMethod } from "./api/contracts";
+import type { ConfigActions } from "./features/configuration";
 import { Pipelines } from "./features/Pipelines";
 import { Runs } from "./features/Runs";
 import { Setup } from "./features/Setup";
 import { Status } from "./features/Status";
 import { Targets } from "./features/Targets";
-import type { ConfigActions } from "./features/configuration";
 import type {
   ConfigDocument,
   Game,
@@ -252,6 +252,11 @@ export function App({ client }: { client: CoreClient }) {
               ))}
             {section === "Pipelines" && config && (
               <Pipelines
+                ledAvailable={manifests.some(
+                  (m) =>
+                    m.id === "home-assistant" &&
+                    m.actions?.some((a) => a.id === "led_flash"),
+                )}
                 config={config}
                 actions={actions}
                 mode={view.summary.mode}

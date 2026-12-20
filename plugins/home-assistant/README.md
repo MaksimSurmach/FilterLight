@@ -8,6 +8,7 @@ The common `validate` port checks configuration locally. After the user confirms
 | --- | --- | --- |
 | `fire_event` | `POST /api/events/<event>` | `event` and optional JSON object `data` |
 | `call_service` | `POST /api/services/<domain>/<service>` | `domain`, `service`, optional `entityId` and JSON object `data` |
+| `led_flash` | Read one light, alternate `light.turn_on` and `light.turn_off`, then send the final state | [LED parameters](../../schemas/plugins/home-assistant/led-flash.json) and [editor guide](../../docs/testing/miboxer.md#visual-led-editor) |
 | `miboxer_scene` | `POST /api/services/scene/turn_on` | One `scene.*` entity in `entityId`. Runs the entire scene. |
 | `miboxer_flash` | `GET /api/states/<entityId>` then `POST /api/services/light/turn_on` | One available `light.*` entity advertising native flash. Requests a short flash. |
 

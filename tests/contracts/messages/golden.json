@@ -79,6 +79,26 @@
       "text": "Home Assistant cannot determine the current light state. No flash was sent. Check the light connection and try again when it is available."
     }
   },
+  "ha.led_unsupported": {
+    "code": "ha.led_unsupported",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.led_unsupported",
+      "severity": "Error",
+      "text": "FilterLight could not verify a single color light or capture its current settings. No flash was sent. Choose an available RGB light and stop any active effect."
+    }
+  },
+  "ha.led_restore_failed": {
+    "code": "ha.led_restore_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ha.led_restore_failed",
+      "severity": "Error",
+      "text": "FilterLight could not confirm the final light command after a flash. Check the light in Home Assistant and set its state manually."
+    }
+  },
   "mqtt.invalid_config": {
     "code": "mqtt.invalid_config",
     "severity": "Error",

@@ -1,10 +1,11 @@
+import ledSchema from "../../../schemas/plugins/home-assistant/led-flash.json";
 import flashSchema from "../../../schemas/plugins/home-assistant/miboxer-flash.json";
 import sceneSchema from "../../../schemas/plugins/home-assistant/miboxer-scene.json";
-import blinkSchema from "../../../schemas/plugins/mqtt/miboxer-blink.json";
 import mqttSchema from "../../../schemas/plugins/mqtt/config.json";
+import blinkSchema from "../../../schemas/plugins/mqtt/miboxer-blink.json";
 import publishSchema from "../../../schemas/plugins/mqtt/publish-params.json";
-import firstRun from "../../../tests/contracts/fixtures/config/config-document/valid/first-run.json";
 import complete from "../../../tests/contracts/fixtures/config/config-document/valid/complete-v1.json";
+import firstRun from "../../../tests/contracts/fixtures/config/config-document/valid/first-run.json";
 import appSnapshot from "../../../tests/contracts/fixtures/domain/app-view/valid/application-snapshot.json";
 import runTrace from "../../../tests/contracts/fixtures/domain/run-trace/valid/mixed-delivery-results.json";
 import haManifest from "../../../tests/contracts/fixtures/plugins/plugin-manifest/valid/home-assistant.json";
@@ -13,11 +14,11 @@ import {
   decodeResult,
   decoders,
   isRecord,
-  readOutput,
   RpcError,
-  schema,
   type RpcMethod,
   type RpcParams,
+  readOutput,
+  schema,
 } from "../api/contracts";
 import type {
   AppView,
@@ -197,6 +198,11 @@ export class MemoryCore implements CoreClient {
             ...haManifest,
             actions: [
               ...haManifest.actions,
+              {
+                ...instant("led_flash", ledSchema),
+                execution: "effect",
+                supportsCancel: true,
+              },
               instant("miboxer_scene", sceneSchema),
               instant("miboxer_flash", flashSchema),
             ],

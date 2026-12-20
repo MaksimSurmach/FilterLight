@@ -1,6 +1,6 @@
 use crate::{HA_INVALID_CONFIG, HaMethod, HaRequest};
 use fl_domain::{
-    action::{FieldViolation, ValidateContext},
+    action::{FieldViolation, PluginFault, ValidateContext},
     ids::{SecretLease, SecretRef},
 };
 use reqwest::Url;
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use std::time::Duration;
 
 const MAX_CONFIG_BYTES: usize = 4096;
-const MAX_ACTION_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_ACTION_BYTES: usize = 64 * 1024;
 pub(crate) const FIRE_EVENT: &str = "fire_event";
 pub(crate) const CALL_SERVICE: &str = "call_service";
 pub(crate) const MIBOXER_FLASH: &str = "miboxer_flash";
@@ -98,8 +98,7 @@ struct SingleEntity {
 impl SingleEntity {
     fn parse(params: &str, domain: &str) -> Option<String> {
         let Self { entity_id } = serde_json::from_str(params).ok()?;
-        let (actual_domain, object) = entity_id.split_once('.')?;
-        (actual_domain == domain && identifier(object) && object != "all").then_some(entity_id)
+        single_entity(&entity_id, domain).then_some(entity_id)
     }
 }
 
@@ -113,6 +112,7 @@ pub(crate) enum Operation {
     States,
     State {
         entity: String,
+        not_found: PluginFault,
     },
     MiBoxerFlash {
         entity: String,
@@ -171,7 +171,7 @@ impl Operation {
             }
             MIBOXER_SCENE => {
                 let entity = SingleEntity::parse(params, "scene")?;
-                Self::turn_on_entity("scene", entity, Map::new())
+                Self::entity_service("scene", "turn_on", &entity, Map::new())
             }
             _ => None,
         }
@@ -179,14 +179,19 @@ impl Operation {
 
     pub fn short_light_flash(entity: String) -> Option<Self> {
         let data = Map::from_iter([("flash".into(), Value::String("short".into()))]);
-        Self::turn_on_entity("light", entity, data)
+        Self::entity_service("light", "turn_on", &entity, data)
     }
 
-    fn turn_on_entity(domain: &str, entity: String, mut data: Map<String, Value>) -> Option<Self> {
-        data.insert("entity_id".into(), Value::String(entity));
+    pub fn entity_service(
+        domain: &str,
+        service: &str,
+        entity: &str,
+        mut data: Map<String, Value>,
+    ) -> Option<Self> {
+        data.insert("entity_id".into(), Value::String(entity.into()));
         Some(Self::CallService {
             domain: domain.into(),
-            service: "turn_on".into(),
+            service: service.into(),
             data: encode(data)?,
         })
     }
@@ -208,7 +213,7 @@ impl Operation {
                 segments.push("states");
                 (None, 1024 * 1024)
             }
-            Self::State { entity } => {
+            Self::State { entity, .. } => {
                 segments.extend(["states", &entity]);
                 (None, 16 * 1024)
             }
@@ -265,6 +270,12 @@ fn event_name(text: &str) -> bool {
 pub(crate) fn entity_id(text: &str) -> bool {
     text.split_once('.')
         .is_some_and(|(domain, object)| identifier(domain) && identifier(object))
+}
+
+pub(crate) fn single_entity(text: &str, domain: &str) -> bool {
+    text.split_once('.').is_some_and(|(actual_domain, object)| {
+        actual_domain == domain && identifier(object) && object != "all"
+    })
 }
 
 fn encode(data: Map<String, Value>) -> Option<Vec<u8>> {

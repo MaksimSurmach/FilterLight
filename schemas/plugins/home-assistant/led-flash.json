@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Flash one Home Assistant color light",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entityId", "rgb", "brightness", "flashMs", "repeatCount", "restore"],
+  "properties": {
+    "entityId": {
+      "type": "string",
+      "pattern": "^light\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+      "not": { "const": "light.all" }
+    },
+    "rgb": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+    },
+    "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "flashMs": { "type": "integer", "minimum": 250, "maximum": 3000 },
+    "repeatCount": { "type": "integer", "minimum": 1, "maximum": 5 },
+    "restore": { "type": "boolean" }
+  }
+}

@@ -185,19 +185,21 @@ impl<C: Send + 'static> Bootstrap<C> {
                 target_id,
                 action,
                 params,
-            } => self
-                .app
-                .test_action(&target_id, &action, params, &self.descriptors)
-                .map_err(|fault| {
-                    use fl_runtime::application::TestActionFault::*;
-                    match fault {
-                        Mode(e) => e.into(),
-                        InvalidTarget => RpcFault::invalid("/targetId"),
-                        InvalidAction => RpcFault::invalid("/action"),
-                        InvalidParams => RpcFault::invalid("/params"),
-                        Internal => RpcFault::Internal,
-                    }
-                })?,
+            } => {
+                let bindings = self.bindings();
+                self.app
+                    .test_action(&target_id, &action, params, &bindings)
+                    .map_err(|fault| {
+                        use fl_runtime::application::TestActionFault::*;
+                        match fault {
+                            Mode(e) => e.into(),
+                            InvalidTarget => RpcFault::invalid("/targetId"),
+                            InvalidAction => RpcFault::invalid("/action"),
+                            InvalidParams => RpcFault::invalid("/params"),
+                            Internal => RpcFault::Internal,
+                        }
+                    })?
+            }
             Command::SetSecret { id, value } => {
                 let value =
                     std::str::from_utf8(value.expose()).map_err(|_| RpcFault::invalid("/value"))?;

@@ -1,0 +1,392 @@
+use super::*;
+use crate::led::ACTION;
+use tokio::time::{Instant, sleep};
+
+struct TokioClock(Instant);
+
+impl Clock for TokioClock {
+    fn now(&self) -> MonoTime {
+        MonoTime(self.0.elapsed())
+    }
+
+    fn utc_now(&self) -> SystemTime {
+        UNIX_EPOCH + self.0.elapsed()
+    }
+}
+
+fn parameters() -> Value {
+    json!({
+        "entityId":"light.fixture",
+        "rgb":[255, 120, 0],
+        "brightness":70,
+        "flashMs":500,
+        "repeatCount":2,
+        "restore":true
+    })
+}
+
+fn rgb_light() -> Value {
+    json!({
+        "entity_id":"light.fixture",
+        "state":"on",
+        "attributes": {
+            "supported_color_modes": ["rgb", "color_temp"],
+            "color_mode": "rgb",
+            "brightness": 90,
+            "rgb_color": [10, 20, 30]
+        }
+    })
+}
+
+fn led_execution(target: &TargetHandle, params: Value) -> Execution {
+    let duration = effect_duration(ACTION, &params);
+    let mut execution = execution(target, ACTION, params);
+    execution.intent.duration = duration;
+    execution.deadline = DEADLINE.after(duration);
+    execution
+}
+
+struct Request {
+    method: HaMethod,
+    path: String,
+    body: Option<Value>,
+    at: Duration,
+}
+
+type Reply = Result<HaResponse, HaTransportFault>;
+
+struct LedTransport {
+    start: Instant,
+    requests: Arc<Mutex<Vec<Request>>>,
+    replies: Mutex<VecDeque<Reply>>,
+    interruption: Option<Arc<FakeCancellation>>,
+    first_post_delay: Duration,
+}
+
+impl LedTransport {
+    fn new(state: Value, writes: impl IntoIterator<Item = Reply>) -> Self {
+        Self {
+            start: Instant::now(),
+            requests: Arc::default(),
+            replies: Mutex::new(
+                [
+                    status_response(200),
+                    evidence_response(state.to_string().as_bytes()),
+                ]
+                .into_iter()
+                .chain(writes)
+                .collect(),
+            ),
+            interruption: None,
+            first_post_delay: Duration::ZERO,
+        }
+    }
+}
+
+impl HaTransport for LedTransport {
+    fn send(&self, request: HaRequest) -> PluginFuture<Reply> {
+        assert_eq!(request.token(), FIXTURE_TOKEN);
+        let first_post = {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(Request {
+                method: request.method,
+                path: request.url.path().to_owned(),
+                body: request
+                    .body()
+                    .map(|bytes| serde_json::from_slice(bytes).unwrap()),
+                at: self.start.elapsed(),
+            });
+            requests.len() == 3
+        };
+        let reply = self
+            .replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("unexpected request");
+        let interrupt = self.interruption.clone().filter(|_| first_post);
+        let delay = if first_post {
+            self.first_post_delay
+        } else {
+            Duration::ZERO
+        };
+        Box::pin(async move {
+            if let Some(interruption) = interrupt {
+                interruption.cancel();
+            }
+            if !delay.is_zero() {
+                sleep(delay).await;
+            }
+            reply
+        })
+    }
+}
+
+fn plugin(
+    transport: LedTransport,
+) -> (HomeAssistantPlugin<LedTransport>, Arc<Mutex<Vec<Request>>>) {
+    let requests = transport.requests.clone();
+    let clock = Arc::new(TokioClock(transport.start));
+    (
+        HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), clock),
+        requests,
+    )
+}
+
+#[test]
+fn duration_selector_and_schema_match_strict_parameters() {
+    let params = parameters();
+    let schema: Value = serde_json::from_str(LED_FLASH_SCHEMA).unwrap();
+    let schema = jsonschema::draft7::options().build(&schema).unwrap();
+    assert!(schema.is_valid(&params));
+    assert_eq!(
+        effect_duration(ACTION, &params),
+        Duration::from_millis(1500)
+    );
+    assert_eq!(effect_duration(FIRE_EVENT, &params), Duration::ZERO);
+    for (field, invalid) in [
+        ("entityId", json!("light.all")),
+        ("entityId", json!("light.*")),
+        ("entityId", json!("light.fixture,light.other")),
+        ("entityId", json!("scene.fixture")),
+        ("rgb", json!([0, 256, 2])),
+        ("rgb", json!([0, 2])),
+        ("brightness", json!(0)),
+        ("brightness", json!(101)),
+        ("flashMs", json!(249)),
+        ("flashMs", json!(3001)),
+        ("repeatCount", json!(0)),
+        ("repeatCount", json!(6)),
+        ("restore", json!("true")),
+        ("data", json!({"entity_id":"all"})),
+    ] {
+        let mut params = parameters();
+        params[field] = invalid;
+        assert!(!schema.is_valid(&params), "{field}");
+        assert_eq!(effect_duration(ACTION, &params), Duration::ZERO);
+    }
+    let mut max = params;
+    max["repeatCount"] = json!(5);
+    max["flashMs"] = json!(3000);
+    assert_eq!(effect_duration(ACTION, &max), Duration::from_secs(27));
+}
+
+#[tokio::test(start_paused = true)]
+async fn sends_timed_pulses_and_restores_native_color() {
+    let mut state = rgb_light();
+    state["attributes"]["color_mode"] = json!("color_temp");
+    state["attributes"]["color_temp_kelvin"] = json!(3225);
+    let (plugin, requests) = plugin(LedTransport::new(
+        state,
+        [200, 200, 200, 200].map(status_response),
+    ));
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Success);
+    assert_eq!(result.delivery, Delivery::Accepted);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 6);
+    assert_eq!(requests[1].method, HaMethod::Get);
+    assert_eq!(requests[1].path, "/api/states/light.fixture");
+    let on = json!({"entity_id":"light.fixture","rgb_color":[255,120,0],"brightness_pct":70});
+    let expected = [
+        ("turn_on", on.clone()),
+        ("turn_off", json!({"entity_id":"light.fixture"})),
+        ("turn_on", on),
+        (
+            "turn_on",
+            json!({"entity_id":"light.fixture","brightness":90,"color_temp_kelvin":3225}),
+        ),
+    ];
+    for (step, (request, (service, body))) in requests[2..].iter().zip(expected).enumerate() {
+        assert_eq!(request.method, HaMethod::Post);
+        assert_eq!(request.path, format!("/api/services/light/{service}"));
+        assert_eq!(request.body.as_ref(), Some(&body));
+        assert_eq!(request.at, Duration::from_millis(step as u64 * 500));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn returns_to_off_with_or_without_restoration() {
+    for restore in [true, false] {
+        let mut state = rgb_light();
+        state["state"] = json!(if restore { "off" } else { "on" });
+        let (plugin, requests) = plugin(LedTransport::new(state, [200, 200].map(status_response)));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let mut params = parameters();
+        params["restore"] = json!(restore);
+        params["repeatCount"] = json!(1);
+        let result = finished(plugin.execute(led_execution(&target, params)).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Success);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[3].path, "/api/services/light/turn_off");
+        assert_eq!(requests[3].body, Some(json!({"entity_id":"light.fixture"})));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn rejects_unsafe_state_before_any_post() {
+    for (pointer, value, code) in [
+        ("/entity_id", json!("light.other"), HA_LED_UNSUPPORTED.0),
+        ("/state", json!("unavailable"), HA_LIGHT_UNAVAILABLE.0),
+        (
+            "/attributes/entity_id",
+            json!(["light.other"]),
+            HA_LED_UNSUPPORTED.0,
+        ),
+        (
+            "/attributes/effect",
+            json!("colorloop"),
+            HA_LED_UNSUPPORTED.0,
+        ),
+        (
+            "/attributes/supported_color_modes",
+            json!(["color_temp"]),
+            HA_LED_UNSUPPORTED.0,
+        ),
+        ("/attributes/color_mode", json!("xy"), HA_LED_UNSUPPORTED.0),
+        ("/attributes/brightness", Value::Null, HA_LED_UNSUPPORTED.0),
+        ("/attributes/rgb_color", Value::Null, HA_LED_UNSUPPORTED.0),
+    ] {
+        let mut state = rgb_light();
+        if let Some(field) = state.pointer_mut(pointer) {
+            *field = value;
+        } else {
+            let (path, property) = pointer.rsplit_once('/').unwrap();
+            state.pointer_mut(path).unwrap()[property] = value;
+        }
+        let (plugin, requests) = plugin(LedTransport::new(state, []));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+        assert!(matches!(result.outcome, ExecutionOutcome::Failed(fault) if fault.code == code));
+        assert_eq!(result.delivery, Delivery::NotSent);
+        assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_entity_is_an_unsupported_destination_without_writes() {
+    let transport = LedTransport::new(rgb_light(), []);
+    transport.replies.lock().unwrap()[1] = status_response(404);
+    let (plugin, requests) = plugin(transport);
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+    assert!(
+        matches!(result.outcome, ExecutionOutcome::Failed(fault) if fault.code == HA_LED_UNSUPPORTED.0)
+    );
+    assert_eq!(result.delivery, Delivery::NotSent);
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rejects_short_duration_and_missing_io_budget_without_dispatch() {
+    let (plugin, requests) = plugin(LedTransport::new(rgb_light(), []));
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let mut short = led_execution(&target, parameters());
+    short.intent.duration -= Duration::from_millis(1);
+    let mut exhausted = led_execution(&target, parameters());
+    exhausted.deadline = MonoTime(exhausted.intent.duration);
+    for (operation, fault) in [(short, INVALID_CONFIGURATION), (exhausted, TIMED_OUT)] {
+        let result = finished(plugin.execute(operation).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Failed(fault));
+        assert_eq!(result.delivery, Delivery::NotSent);
+    }
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_during_a_post_waits_for_it_then_cleans_up() {
+    let cancellation = Arc::new(FakeCancellation::default());
+    let mut transport = LedTransport::new(rgb_light(), [200, 200].map(status_response));
+    transport.interruption = Some(cancellation.clone());
+    transport.first_post_delay = Duration::from_millis(120);
+    let (plugin, requests) = plugin(transport);
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let mut execution = led_execution(&target, parameters());
+    execution.cancellation = cancellation;
+    assert!(matches!(
+        plugin.execute(execution).await,
+        ExecutionCompletion::Cancelled {
+            delivery: Delivery::Accepted,
+            ..
+        }
+    ));
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[3].at, Duration::from_millis(120));
+    assert_eq!(
+        requests[3].body,
+        Some(json!({
+            "entity_id":"light.fixture", "brightness":90, "rgb_color":[10,20,30]
+        }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn uncertain_dispatch_always_gets_one_cleanup_attempt() {
+    for cleanup in [200, 503] {
+        let (plugin, requests) = plugin(LedTransport::new(
+            rgb_light(),
+            [Err(HaTransportFault::Timeout), status_response(cleanup)],
+        ));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+        let code = if cleanup == 200 {
+            TIMED_OUT.code
+        } else {
+            HA_LED_RESTORE_FAILED.0
+        };
+        assert!(matches!(result.outcome, ExecutionOutcome::Failed(fault) if fault.code == code));
+        assert_eq!(result.delivery, Delivery::Unknown);
+        assert_eq!(requests.lock().unwrap().len(), 4);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn reserves_cleanup_time_when_a_pulse_consumes_its_io_budget() {
+    let mut transport = LedTransport::new(rgb_light(), [200, 200].map(status_response));
+    transport.first_post_delay = Duration::from_millis(400);
+    let (plugin, requests) = plugin(transport);
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let mut execution = led_execution(&target, parameters());
+    execution.deadline = MonoTime(execution.intent.duration + Duration::from_millis(600));
+    let result = finished(plugin.execute(execution).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Failed(TIMED_OUT));
+    assert_eq!(result.delivery, Delivery::Unknown);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[3].at, Duration::from_millis(300));
+    assert_eq!(requests[3].body.as_ref().unwrap()["brightness"], 90);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_gap_restores_and_stops_before_the_next_pulse() {
+    let (plugin, requests) = plugin(LedTransport::new(
+        rgb_light(),
+        [200, 503, 200].map(status_response),
+    ));
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Failed(UNAVAILABLE));
+    assert_eq!(result.delivery, Delivery::Unknown);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[3].path, "/api/services/light/turn_off");
+    assert_eq!(requests[4].path, "/api/services/light/turn_on");
+    assert_eq!(requests[4].body.as_ref().unwrap()["brightness"], 90);
+}
+
+#[tokio::test(start_paused = true)]
+async fn first_auth_or_rate_rejection_never_writes_cleanup() {
+    for (status, fault) in [(401, AUTH_FAILED), (403, AUTH_FAILED), (429, RATE_LIMITED)] {
+        let (plugin, requests) = plugin(LedTransport::new(rgb_light(), [status_response(status)]));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let result = finished(plugin.execute(led_execution(&target, parameters())).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Failed(fault));
+        assert_eq!(result.delivery, Delivery::NotSent);
+        let result = finished(plugin.execute(fire(&target)).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Failed(fault));
+        assert_eq!(requests.lock().unwrap().len(), 3);
+    }
+}

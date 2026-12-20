@@ -11,6 +11,8 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+mod led;
+
 const FIXTURE_TOKEN: &[u8] = b"synthetic-ha-fixture-token";
 const TOKEN_REF: &str = "secret://targets/ha-fixture/token/v1";
 const FIXTURE_URL: &str = "https://ha.example.invalid";
@@ -901,11 +903,21 @@ fn registration_and_plugin_schema_match_contract() {
         .actions
         .iter()
         .map(|action| {
-            assert_eq!(action.execution, ExecutionKind::Instant);
-            assert!(!action.supports_cancel && !action.supports_restore);
+            let effect = action.id.0 == crate::led::ACTION;
+            assert_eq!(
+                action.execution,
+                if effect {
+                    ExecutionKind::Effect
+                } else {
+                    ExecutionKind::Instant
+                }
+            );
+            assert_eq!(action.supports_cancel, effect);
+            assert!(!action.supports_restore);
             let params: Value = serde_json::from_str(&action.params_schema.0).unwrap();
             json!({"id":action.id.0, "version":action.version, "paramsSchema":params,
-               "execution":"instant", "supportsCancel":false, "supportsRestore":false})
+               "execution":if effect { "effect" } else { "instant" },
+               "supportsCancel":effect, "supportsRestore":false})
         })
         .collect();
     let wire = json!({"id":manifest.id.0,"name":manifest.name,"version":manifest.version,

@@ -1,8 +1,5 @@
-use super::{Application, Bindings, Mode, bindings, stamp};
-use fl_domain::{
-    action::ActionDescriptor,
-    ids::{EventId, EventName, Game, IdSource, TargetId},
-};
+use super::{Application, Bindings, Mode, stamp};
+use fl_domain::ids::{EventId, EventName, Game, IdSource, TargetId};
 use fl_engine::{
     modes::ModeFault,
     pipeline::{
@@ -11,7 +8,7 @@ use fl_engine::{
     },
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TestActionFault {
@@ -30,7 +27,7 @@ impl<C: Send + 'static> Application<C> {
         target_id: &str,
         action: &str,
         params: Value,
-        descriptors: &BTreeMap<String, Vec<ActionDescriptor>>,
+        bindings: &Bindings,
     ) -> Result<Value, TestActionFault> {
         if self.stopping || self.health.suspended || self.log_only || self.mode() != Mode::Live {
             return Err(TestActionFault::Mode(ModeFault::ExecutionSuppressed));
@@ -46,11 +43,6 @@ impl<C: Send + 'static> Application<C> {
             .targets
             .get(&TargetId(target_id.into()))
             .ok_or(TestActionFault::InvalidTarget)?;
-        let plugin = bindings::plugin_name(&target.config.plugin);
-        let actions = descriptors
-            .get(plugin)
-            .ok_or(TestActionFault::InvalidAction)?;
-
         // This one-shot pipeline reuses ordinary action schema validation and
         // target limits. There are no stage windows or live config changes.
         let config = serde_json::from_value(json!({
@@ -66,10 +58,7 @@ impl<C: Send + 'static> Application<C> {
             }]
         }))
         .map_err(|_| TestActionFault::InvalidParams)?;
-        let manifests = Bindings::new(
-            target.handle.generation,
-            [(plugin.into(), actions.clone())].into(),
-        );
+        let manifests = bindings.for_generation(target.handle.generation);
         let plan =
             compile(&config, &manifests, CompileMode::LivePatch).map_err(classify_compile)?;
         let id = self

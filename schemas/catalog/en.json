@@ -46,6 +46,16 @@
       "template": "Home Assistant cannot determine the current light state. No flash was sent. Check the light connection and try again when it is available.",
       "parameters": {}
     },
+    "ha.led_unsupported": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not verify a single color light or capture its current settings. No flash was sent. Choose an available RGB light and stop any active effect.",
+      "parameters": {}
+    },
+    "ha.led_restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not confirm the final light command after a flash. Check the light in Home Assistant and set its state manually.",
+      "parameters": {}
+    },
     "mqtt.invalid_config": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not use this MQTT target or publication. Check the broker, TLS settings, topic, and publication parameters.",

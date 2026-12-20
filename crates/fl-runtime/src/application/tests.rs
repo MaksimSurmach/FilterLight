@@ -31,6 +31,7 @@ use tokio::{
 struct Calls {
     setup: Vec<Generation>,
     payloads: Vec<Value>,
+    effect_timing: Vec<(Generation, Duration, MonoTime)>,
     teardown: Vec<Generation>,
     probes: Vec<TargetId>,
 }
@@ -48,16 +49,28 @@ impl ActionPlugin for InspectPlugin {
             version: "1.0.0".into(),
             connection: Connection::LocalPush,
             config_schema: SchemaDocument(r#"{"type":"object"}"#.into()),
-            actions: vec![ActionDescriptor {
-                id: ActionId("post".into()),
-                version: NonZeroU32::MIN,
-                params_schema: SchemaDocument(
-                    r#"{"type":"object","additionalProperties":false}"#.into(),
-                ),
-                execution: ExecutionKind::Instant,
-                supports_cancel: false,
-                supports_restore: false,
-            }],
+            actions: vec![
+                ActionDescriptor {
+                    id: ActionId("post".into()),
+                    version: NonZeroU32::MIN,
+                    params_schema: SchemaDocument(
+                        r#"{"type":"object","additionalProperties":false}"#.into(),
+                    ),
+                    execution: ExecutionKind::Instant,
+                    supports_cancel: false,
+                    supports_restore: false,
+                },
+                ActionDescriptor {
+                    id: ActionId("fixture_effect".into()),
+                    version: NonZeroU32::MIN,
+                    params_schema: SchemaDocument(
+                        r#"{"type":"object","required":["budget"],"additionalProperties":false,"properties":{"budget":{"type":"integer","minimum":1}}}"#.into(),
+                    ),
+                    execution: ExecutionKind::Effect,
+                    supports_cancel: false,
+                    supports_restore: false,
+                },
+            ],
         }
     }
 
@@ -84,9 +97,15 @@ impl ActionPlugin for InspectPlugin {
     fn execute(&self, request: Execution) -> PluginFuture<ExecutionCompletion> {
         let calls = self.calls.clone();
         Box::pin(async move {
+            let mut calls = calls.lock().unwrap();
+            if request.intent.action.0 == "fixture_effect" {
+                calls.effect_timing.push((
+                    request.intent.target.generation,
+                    request.intent.duration,
+                    request.deadline,
+                ));
+            }
             calls
-                .lock()
-                .unwrap()
                 .payloads
                 .push(serde_json::from_str(&request.intent.params).unwrap());
             ExecutionCompletion::Finished(ActionResult {
@@ -167,14 +186,17 @@ impl Harness {
         }
     }
 
-    fn compile(&self, document: &Value, generation: Generation) -> PipelineSet {
-        let bindings = Bindings::new(
+    fn bindings(&self, generation: Generation) -> Bindings {
+        Bindings::new(
             generation,
             [("webhook".into(), self.actions.clone())].into(),
-        );
+        )
+    }
+
+    fn compile(&self, document: &Value, generation: Generation) -> PipelineSet {
         compile(
             &serde_json::from_value(document.clone()).unwrap(),
-            &bindings,
+            &self.bindings(generation),
             CompileMode::LivePatch,
         )
         .unwrap()
@@ -800,23 +822,23 @@ fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
         let mut harness = Harness::new(false);
         harness.configure(&document(2, false, false), 1);
         harness.drain().await;
-        let descriptors = [("webhook".into(), harness.actions.clone())].into();
+        let bindings = harness.bindings(Generation(1));
         assert_eq!(
             harness
                 .app
-                .test_action("missing", "post", json!({}), &descriptors),
+                .test_action("missing", "post", json!({}), &bindings),
             Err(TestActionFault::InvalidTarget)
         );
         assert_eq!(
             harness
                 .app
-                .test_action("fixture", "missing", json!({}), &descriptors),
+                .test_action("fixture", "missing", json!({}), &bindings),
             Err(TestActionFault::InvalidAction)
         );
         assert_eq!(
             harness
                 .app
-                .test_action("fixture", "post", json!({"unexpected":true}), &descriptors),
+                .test_action("fixture", "post", json!({"unexpected":true}), &bindings),
             Err(TestActionFault::InvalidParams)
         );
         assert!(
@@ -829,7 +851,7 @@ fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
 
         let pending = harness
             .app
-            .test_action("fixture", "post", json!({}), &descriptors)
+            .test_action("fixture", "post", json!({}), &bindings)
             .unwrap();
         assert_eq!(pending["summary"]["type"], "test_action");
         assert_eq!(pending["summary"]["mode"], "TestEvent");
@@ -867,6 +889,72 @@ fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
 }
 
 #[test]
+fn pipeline_and_test_action_share_effect_duration_and_keep_active_generation() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        let generation = Generation(7);
+        let bindings =
+            harness
+                .bindings(generation)
+                .with_effect_duration(|plugin, action, params| {
+                    if plugin == "webhook" && action == "fixture_effect" {
+                        Duration::from_millis(params["budget"].as_u64().unwrap_or_default())
+                    } else {
+                        Duration::ZERO
+                    }
+                });
+        let mut document = document(2, false, false);
+        let params = json!({"budget":27_000});
+        document["pipelines"][0]["actions"] = json!([
+            {"target":"fixture","action":"fixture_effect","params":params},
+            {"target":"fixture","action":"fixture_effect","params":params,"durationMs":10_000}
+        ]);
+        assert!(
+            compile(
+                &serde_json::from_value(document.clone()).unwrap(),
+                &bindings,
+                CompileMode::LivePatch,
+            )
+            .is_err()
+        );
+        document["pipelines"][0]["actions"][1]["durationMs"] = json!(29_000);
+        let pipelines = compile(
+            &serde_json::from_value(document.clone()).unwrap(),
+            &bindings,
+            CompileMode::LivePatch,
+        )
+        .unwrap();
+        harness.app.configure(&document, pipelines, generation);
+        harness.drain().await;
+
+        let now = harness.clock.now();
+        harness.verified(200);
+        harness.drain().await;
+        // The FFI's compilation bindings normally target the next config generation.
+        // A standalone test must use the live target instead.
+        let next = bindings.for_generation(Generation(8));
+        let trace = harness
+            .app
+            .test_action("fixture", "fixture_effect", params, &next)
+            .unwrap();
+        assert_eq!(trace["summary"]["type"], "test_action");
+        harness.drain().await;
+
+        let long = Duration::from_secs(27);
+        let explicit = Duration::from_secs(29);
+        let io = Duration::from_secs(3);
+        assert_eq!(
+            harness.calls.lock().unwrap().effect_timing,
+            [
+                (generation, long, now.after(long + io)),
+                (generation, explicit, now.after(explicit + io)),
+                (generation, long, now.after(long + io)),
+            ]
+        );
+    });
+}
+
+#[test]
 fn saving_edits_cannot_silently_resume_live_execution() {
     pause(async {
         let mut h = Harness::new(false);
@@ -891,7 +979,7 @@ fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
         let mut harness = Harness::new(false);
         harness.configure(&document(2, false, false), 1);
         harness.drain().await;
-        let descriptors = [("webhook".into(), harness.actions.clone())].into();
+        let bindings = harness.bindings(Generation(1));
         let event = SyntheticEvent {
             game: Game::Poe1,
             kind: EventKind::Drop,
@@ -912,7 +1000,7 @@ fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
         assert_eq!(
             harness
                 .app
-                .test_action("fixture", "post", json!({}), &descriptors),
+                .test_action("fixture", "post", json!({}), &bindings),
             Err(TestActionFault::Mode(ModeFault::ExecutionSuppressed))
         );
         assert_eq!(

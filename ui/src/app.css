@@ -530,6 +530,111 @@ textarea.small-code {
   margin-top: 4px;
 }
 
+.led-editor {
+  padding: 14px;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.event-controls .led-editor {
+  padding: 0;
+  border: none;
+}
+.led-editor fieldset {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+.led-editor legend {
+  font-weight: 650;
+  padding: 0 0 10px;
+}
+.led-destination {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.led-sample {
+  background: #101311;
+  border-radius: 6px;
+  padding: 26px 8%;
+  overflow: hidden;
+}
+.led-sample span {
+  display: block;
+  height: 6px;
+  background: currentColor;
+  border-radius: 8px;
+  box-shadow:
+    0 0 9px currentColor,
+    0 0 30px currentColor;
+}
+.led-sample .pulsing {
+  visibility: hidden;
+  animation-delay: 200ms;
+  animation-name: led-pulse;
+  animation-timing-function: step-end;
+  animation-fill-mode: forwards;
+}
+@keyframes led-pulse {
+  0%,
+  100% {
+    visibility: visible;
+  }
+  50% {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .led-sample .pulsing {
+    animation: none;
+    visibility: visible;
+  }
+}
+.led-colors .field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.led-colors input[type="color"] {
+  width: 52px;
+  height: 34px;
+  padding: 0 3px;
+  cursor: pointer;
+}
+.led-colors button {
+  width: 25px;
+  min-height: 25px;
+  padding: 0;
+  border-radius: 50%;
+}
+.led-colors button[aria-pressed="true"] {
+  outline: 1px solid white;
+  outline-offset: 2px;
+}
+.led-colors code {
+  margin-right: auto;
+}
+.led-slider {
+  display: grid;
+  grid-template-columns: 1fr 72px;
+  gap: 10px;
+  align-items: end;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.led-slider .field {
+  text-align: left;
+}
+.led-slider input[type="range"] {
+  margin: 0;
+  padding: 0;
+  height: 22px;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
 .editor {
   position: relative;
   display: grid;

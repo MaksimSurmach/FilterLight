@@ -1,4 +1,4 @@
-use super::{Bindings, Bootstrap, notify};
+use super::{Bindings, Bootstrap, effect_duration, notify};
 use fl_domain::{
     ids::{Generation, Revision},
     time::MonoTime,
@@ -27,6 +27,7 @@ fn primary<'a>(status: &str, data: &'a [u8]) -> Result<Primary<'a>> {
 impl<C: Send + 'static> Bootstrap<C> {
     pub(super) fn bindings(&self) -> Bindings {
         Bindings::new(Generation(self.generation.0 + 1), self.descriptors.clone())
+            .with_effect_duration(effect_duration)
     }
     fn activate(&mut self, pipelines: PipelineSet) -> Result<()> {
         let state = self.state.as_ref().ok_or(Fault::Startup)?;

@@ -2,9 +2,11 @@
 
 mod capability;
 mod input;
+mod led;
 mod registration;
 mod transport;
 
+pub use led::effect_duration;
 pub use registration::registration;
 pub use transport::{
     ClientInitError, HaMethod, HaRequest, HaResponse, HaTransport, HaTransportFault,
@@ -46,6 +48,10 @@ pub const HA_FLASH_UNSUPPORTED: (ProblemCode, Severity) =
     (ProblemCode("ha.flash_unsupported"), Severity::Error);
 pub const HA_LIGHT_UNAVAILABLE: (ProblemCode, Severity) =
     (ProblemCode("ha.light_unavailable"), Severity::Error);
+pub const HA_LED_UNSUPPORTED: (ProblemCode, Severity) =
+    (ProblemCode("ha.led_unsupported"), Severity::Error);
+pub const HA_LED_RESTORE_FAILED: (ProblemCode, Severity) =
+    (ProblemCode("ha.led_restore_failed"), Severity::Error);
 
 const CONFIG_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -66,6 +72,10 @@ const MIBOXER_FLASH_SCHEMA: &str = include_str!(concat!(
 const MIBOXER_SCENE_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../schemas/plugins/home-assistant/miboxer-scene.json"
+));
+const LED_FLASH_SCHEMA: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../schemas/plugins/home-assistant/led-flash.json"
 ));
 
 const INVALID_CONFIGURATION: PluginFault = PluginFault {
@@ -201,12 +211,12 @@ impl<T: HaTransport + 'static> HomeAssistantPlugin<T> {
 
 impl<T: HaTransport + 'static> ActionPlugin for HomeAssistantPlugin<T> {
     fn manifest(&self) -> PluginManifest {
-        let action = |name: &str, schema: &str| ActionDescriptor {
+        let action = |name: &str, schema: &str, execution| ActionDescriptor {
             id: ActionId(name.into()),
             version: NonZeroU32::MIN,
             params_schema: SchemaDocument(schema.into()),
-            execution: ExecutionKind::Instant,
-            supports_cancel: false,
+            execution,
+            supports_cancel: execution == ExecutionKind::Effect,
             supports_restore: false,
         };
         PluginManifest {
@@ -216,10 +226,11 @@ impl<T: HaTransport + 'static> ActionPlugin for HomeAssistantPlugin<T> {
             connection: Connection::LocalPush,
             config_schema: SchemaDocument(CONFIG_SCHEMA.into()),
             actions: vec![
-                action(FIRE_EVENT, EVENT_SCHEMA),
-                action(CALL_SERVICE, SERVICE_SCHEMA),
-                action(MIBOXER_FLASH, MIBOXER_FLASH_SCHEMA),
-                action(MIBOXER_SCENE, MIBOXER_SCENE_SCHEMA),
+                action(FIRE_EVENT, EVENT_SCHEMA, ExecutionKind::Instant),
+                action(CALL_SERVICE, SERVICE_SCHEMA, ExecutionKind::Instant),
+                action(MIBOXER_FLASH, MIBOXER_FLASH_SCHEMA, ExecutionKind::Instant),
+                action(MIBOXER_SCENE, MIBOXER_SCENE_SCHEMA, ExecutionKind::Instant),
+                action(led::ACTION, LED_FLASH_SCHEMA, ExecutionKind::Effect),
             ],
         }
     }
@@ -405,15 +416,20 @@ impl<T: HaTransport> Worker<T> {
         operation: Operation,
         deadline: MonoTime,
     ) -> Result<HaResponse, PluginFault> {
-        let reads_entity = matches!(operation, Operation::State { .. });
+        let not_found = match &operation {
+            Operation::State { not_found, .. } => Some(*not_found),
+            _ => None,
+        };
         let request = self.prepare(target, operation, deadline).await?;
         let response = self
             .send(request)
             .await
             .map_err(|error| transport_fault(error).0)?;
         target.observe(&*self.clock, &response)?;
-        if reads_entity && response.status == 404 {
-            return Err(FLASH_UNSUPPORTED);
+        if response.status == 404
+            && let Some(fault) = not_found
+        {
+            return Err(fault);
         }
         status(response.status)?;
         Ok(response)
@@ -432,6 +448,7 @@ impl<T: HaTransport> Worker<T> {
                         target,
                         Operation::State {
                             entity: entity.clone(),
+                            not_found: FLASH_UNSUPPORTED,
                         },
                         deadline,
                     )
@@ -495,6 +512,16 @@ impl<T: HaTransport> Worker<T> {
             return cancelled(Delivery::NotSent);
         }
         let action = &execution.intent.action.0;
+        if action == led::ACTION {
+            let (outcome, delivery) = led::execute(self, &execution).await;
+            return match outcome {
+                Ok(()) => finish(ExecutionOutcome::Success, delivery),
+                Err(led::Stopped::Cancelled) => cancelled(delivery),
+                Err(led::Stopped::Failed(error)) => {
+                    finish(ExecutionOutcome::Failed(error), delivery)
+                }
+            };
+        }
         if !matches!(
             action.as_str(),
             FIRE_EVENT | CALL_SERVICE | MIBOXER_FLASH | MIBOXER_SCENE
