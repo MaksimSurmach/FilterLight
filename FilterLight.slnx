@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="host/FilterLight.Contracts/FilterLight.Contracts.csproj" />
+  <Project Path="host/FilterLight.Interop/FilterLight.Interop.csproj" />
+  <Project Path="host/FilterLight.Platform/FilterLight.Platform.csproj" />
+  <Project Path="host/FilterLight.Tests/FilterLight.Tests.csproj" />
+  <Project Path="host/FilterLight.Host/FilterLight.Host.csproj" />
+</Solution>

@@ -1,0 +1,10 @@
+[package]
+name = "fl-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "filterlight_core"
+crate-type = ["cdylib", "rlib"]

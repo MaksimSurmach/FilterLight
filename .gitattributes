@@ -1,0 +1,11 @@
+# Keep formatter inputs stable across Windows and Linux checkouts.
+*.rs text eol=lf
+*.toml text eol=lf
+*.ps1 text eol=lf
+*.cs text eol=lf
+ui/** text=auto eol=lf
+*.yml text eol=lf
+*.props text eol=lf
+*.csproj text eol=lf
+*.slnx text eol=lf
+*.json text eol=lf
