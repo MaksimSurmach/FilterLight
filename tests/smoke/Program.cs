@@ -10,7 +10,8 @@ namespace FilterLight.Smoke;
 
 internal static class Program
 {
-    private const int CycleCount = 6;
+    private const int WarmupCycles = 8;
+    private const int MeasuredCycles = 6;
     private const int HandleAllowance = 3;
 
     private static Task<int> Main(string[] args) =>
@@ -120,9 +121,10 @@ internal static class Program
             int finalHandles = 0;
             string? activeSound = null;
             var expected = (await new AudioImporter().ImportAsync(new ApprovedAudioInput(), ct)).Wave;
-            for (int cycle = 0; cycle < CycleCount; cycle++)
+            for (int cycle = 0; cycle < WarmupCycles + MeasuredCycles; cycle++)
             {
-                Console.WriteLine($"Starting {mode} cycle {cycle + 1}");
+                var phase = cycle < WarmupCycles ? "warm-up" : "measured";
+                Console.WriteLine($"Starting {mode} {phase} cycle {cycle + 1}");
                 var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
                 CoreClient? core = null;
                 await using (var host = new HostApplication(callback => core = new CoreClient(callback), store, secrets, sources, root, _ => facts))
@@ -159,11 +161,11 @@ internal static class Program
                 GC.Collect();
                 current.Refresh();
                 finalHandles = current.HandleCount;
-                if (cycle == 1) baselineHandles = finalHandles;
+                if (cycle == WarmupCycles - 1) baselineHandles = finalHandles;
                 Console.WriteLine($"Stopped cleanly, handles {finalHandles}, threads {current.Threads.Count}, managed pool {ThreadPool.ThreadCount}");
             }
             Require(recorder.Requests == 4 && !recorder.Pending, "unexpected webhook request");
-            Console.WriteLine($"Verified {mode} cycles={CycleCount} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
+            Console.WriteLine($"Verified {mode} warmupCycles={WarmupCycles} measuredCycles={MeasuredCycles} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
             Require(finalHandles <= baselineHandles + HandleAllowance, $"retained handles (baseline {baselineHandles}, final {finalHandles}, allowance {HandleAllowance})");
             Console.WriteLine($"PASS {mode}");
             return 0;

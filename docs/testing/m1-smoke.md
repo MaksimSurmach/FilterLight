@@ -65,6 +65,35 @@ managed finalization. Each normal Cloud Files host cycle connects a probe and
 an active root. The query mitigation and the connection lifetime address
 different Windows resource paths.
 
+## After isolating provider connections
+
+Each Cloud Files connection now lives in a supervised apphost. Focused native
+tests verified that closing the parent channel disconnects the root and allows
+another connection. They also terminated a provider and verified that the host
+received its failure. The smoke scenario still completed attribution,
+coalescing, endpoint failure and file-integrity checks in both modes. No smoke
+profiles or provider processes remained after the runs.
+
+A fixed eight-cycle warm-up precedes six measured restarts. Every cycle reports
+its handle count. The eighth sample is the fixed baseline and the fourteenth
+must be within three handles of it. An extended Oplock diagnostic showed that
+runtime handle counts can rise in steps before plateauing, including a +3 change
+when a new managed pool thread appeared. The allowed growth remains +3 over the
+six measured restarts.
+
+| Detector | Single request latency (includes 750 ms coalescing) | Warm-up handles | Measured handles | C03 |
+| --- | ---: | --- | --- | --- |
+| Oplock | 809 ms | 359, 361, 362, 362, 363, 365, 365, 365 | 365, 365, 365, 365, 365, 366 | Pass (+1) |
+| Cloud Files, first run | 795 ms | 371, 371, 376, 376, 376, 376, 376, 376 | 376, 378, 378, 380, 380, 380 | Fail (+4) |
+| Cloud Files, serial recheck | 806 ms | 366, 368, 370, 371, 371, 373, 373, 373 | 373, 373, 373, 375, 375, 375 | Pass (+2) |
+
+Each run verified six accepted opens, four loopback requests, two `Done` and two
+`Failed` terminal runs. The first Cloud Files handle assertion failed after the
+business checks and all fourteen shutdowns. Two additional OS threads appeared
+with the last +2 increase in each Cloud Files run. The first run overlapped a
+.NET verification build. The serial recheck passed using the same fixed
+baseline and allowance. The difference between the two runs remains unresolved.
+
 ## Evidence limits
 
 The controlled scenario covers one installed-game fixture alias, its local
