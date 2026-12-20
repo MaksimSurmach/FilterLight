@@ -323,7 +323,7 @@
     },
     "filter.source_changed": {
       "defaultSeverity": "Warning",
-      "template": "The source filter changed after it was inspected. Review the bindings against the current filter and generate a new copy.",
+      "template": "The filter or its event bindings changed. Detection may be unavailable for this game. Review the bindings and generate a new filter copy.",
       "parameters": {}
     },
     "core.abi_mismatch": {

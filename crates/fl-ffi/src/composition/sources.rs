@@ -343,17 +343,27 @@ impl Sources {
             .iter()
             .filter_map(|b| b["eventName"].as_str())
             .collect();
-        if configured[&g].is_empty()
-            || files.is_empty()
-            || files.iter().map(String::as_str).collect::<BTreeSet<_>>() != allowed
-        {
+        if configured[&g].is_empty() {
             return Err(Fault::Invalid);
+        }
+        if files.is_empty() || files.iter().map(String::as_str).collect::<BTreeSet<_>>() != allowed
+        {
+            self.active.remove(&g);
+            self.diagnostics
+                .entry(g)
+                .or_default()
+                .insert("filter.source_changed");
+            return Err(Fault::StaleGeneration);
+        }
+        let generation = number(p, "sourceGeneration")?;
+        if let Some(issues) = self.diagnostics.get_mut(&g) {
+            issues.remove("filter.source_changed");
         }
         self.configured = configured;
         self.active.insert(
             g,
             Active {
-                generation: number(p, "sourceGeneration")?,
+                generation,
                 detector: detector.into(),
                 classifier: ProbeClassifier::new(files),
             },

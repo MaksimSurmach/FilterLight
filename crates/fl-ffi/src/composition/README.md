@@ -34,6 +34,12 @@ the Windows worker. Changing an unrelated setting preserves the active source
 and the user's current pause or log-only mode. Restarting a detector preserves
 other verified game sessions. Removing an executable ends its session.
 
+The owner extended `filter.source_changed` on 2026-12-20 to cover an
+installed generation whose sound IDs differ from the committed bindings.
+The host receives `rpc.stale_generation` so it can retire only that detector.
+The per-game warning directs the user to regenerate the copy and clears
+when the core accepts a matching generation.
+
 Dashboard subscriptions include the latest 50 summaries. Fetch a detailed
 trace with `runs.get`. A status revision advances only when visible data
 changes. UI credentials, request parameters and file contents are excluded

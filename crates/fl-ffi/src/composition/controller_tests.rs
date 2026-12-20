@@ -227,6 +227,38 @@ fn platform_timeout_keeps_its_code_and_discards_native_details() {
 }
 
 #[test]
+fn mismatched_sound_ids_have_a_distinct_native_rejection_and_allow_rearm() {
+    Fixture::run(|f| {
+        f.actor.request("env.report",&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"})).unwrap();
+        let mut status = json!({"game":"poe1","running":true,"detector":"cloudfiles","sourceGeneration":1,"fileIds":["old"],"executables":[r"C:\Fixture\Controlled.exe"]});
+        let fault = f.actor.request("sources.status", &status).unwrap_err();
+        assert_eq!(fault.response()["data"]["code"], "rpc.stale_generation");
+        let stale = f.call("status.snapshot", json!({}));
+        assert!(
+            stale["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["code"] == "filter.source_changed"
+                    && issue["severity"] == "Warning"
+                    && issue["subject"]["game"] == "poe1")
+        );
+        status["fileIds"] = json!(["currency"]);
+        status["sourceGeneration"] = json!(2);
+        f.actor.request("sources.status", &status).unwrap();
+        let view = f.call("status.snapshot", json!({}));
+        assert_eq!(view["sources"][0]["detector"], "cloudfiles");
+        assert!(
+            !view["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["code"] == "filter.source_changed")
+        );
+    })
+}
+
+#[test]
 fn fallback_snapshot_carries_both_catalog_parameters() {
     Fixture::run(|f| {
         f.actor.request("env.report",&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"failed","oplock":"detected"})).unwrap();

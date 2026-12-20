@@ -12,6 +12,7 @@ pub enum Fault {
     Unknown,
     Startup,
     Unavailable,
+    StaleGeneration,
     Stopping,
 }
 impl Fault {
@@ -25,6 +26,11 @@ impl Fault {
             Self::Unknown => (-32601, "Method not found", "rpc.method_not_found"),
             Self::Startup => (-32603, "Initialization failed", "core.startup_failed"),
             Self::Unavailable => (-32002, "Unavailable", "rpc.unavailable"),
+            Self::StaleGeneration => (
+                -32008,
+                "Published sounds do not match the saved bindings",
+                "rpc.stale_generation",
+            ),
             Self::Stopping => (-32003, "Stopping", "rpc.stopping"),
         };
         json!({"code":code,"message":message,"data":{"code":key}})
