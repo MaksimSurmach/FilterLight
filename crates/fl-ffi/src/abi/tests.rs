@@ -6,11 +6,11 @@ const OBS: &[u8] = include_bytes!(
     "../../../../tests/contracts/fixtures/domain/source-observation/valid/game-exited.json"
 );
 
-struct Sink {
-    arrived: SyncSender<Vec<u8>>,
-    unblock: Mutex<Receiver<()>>,
+pub(super) struct Sink {
+    pub(super) arrived: SyncSender<Vec<u8>>,
+    pub(super) unblock: Mutex<Receiver<()>>,
 }
-extern "C" fn callback(context: *mut c_void, bytes: *mut u8, len: usize) -> i32 {
+pub(super) extern "C" fn callback(context: *mut c_void, bytes: *mut u8, len: usize) -> i32 {
     // SAFETY: the test holds the Sink through shutdown and borrows the packet before freeing it once.
     let (sink, copy) = unsafe {
         let sink = &*context.cast::<Sink>();

@@ -321,3 +321,5 @@ pub unsafe extern "C" fn fl_free(ptr: *mut u8) {
 }
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod web_tests;

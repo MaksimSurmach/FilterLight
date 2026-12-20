@@ -38,6 +38,31 @@ starting the server. Static paths resolve against preloaded assets.
   space in the handoff. WebSocket disconnect and server stop close the
   actor session and its subscription.
 
+## Native host calls
+
+The C ABI uses the existing JSON-RPC submission and callback. After host
+bootstrap, send `ui.start` with an absolute `assetsDir` for the installed
+`ui/` directory and an `impact` of `automationContinues` or
+`setupUnavailable`. Its result contains the actual `origin` and numeric
+`port`. A bundle load or bind failure returns the selected UI Problem code
+and severity in `error.data`. This leaves the native caller able to retry
+after fixing the bundle or wait for a port to become available.
+
+Send `ui.launch` with empty named parameters when opening a fresh window or
+browser. Its result has a `launchUrl` for direct navigation. This response
+contains a short-lived secret. Handle it in memory without logging the
+callback or the URI. These two methods and native platform replies are
+restricted to the private FFI bootstrap transport.
+
+Socket requests enter the actor's bounded control queue and use the shared
+RPC controller with their authenticated identity. Native source, storage,
+platform and startup calls keep their existing bootstrap route. Native
+`config.patch` keeps its storage receipt and native reads retain the
+chunked transfer fallback. Browser config edits receive controller operation
+receipts and an `operation.completed` notification on the submitting
+connection. Status deltas carry changed sections of the same view that
+`status.subscribe` returns. Core shutdown closes the listener and sessions.
+
 ## Dependencies
 
 Axum 0.8.9 supplies HTTP/1 routing, JSON extractors and WebSocket upgrades using
