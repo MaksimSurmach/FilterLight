@@ -4,10 +4,7 @@ use fl_domain::{
     action::{ActionDescriptor, TargetHandle, ValidateContext},
     ids::{ActionId, Generation, PluginId, ResourceKey, SecretRef, TargetId},
 };
-use fl_engine::{
-    arbiter::ResourceLimits,
-    pipeline::{ActionBinding, BindingError, ManifestRegistry},
-};
+use fl_engine::pipeline::{ActionBinding, BindingError, ManifestRegistry};
 use serde_json::Value;
 use std::{collections::BTreeMap, num::NonZeroU8, sync::Arc, time::Duration};
 
@@ -81,19 +78,24 @@ pub(super) fn resource(target: &TargetConfig) -> Result<ResourceKey, BindingErro
     }
 }
 
-pub(super) fn limits(target: &TargetConfig) -> ResourceLimits {
+pub(super) fn limits(target: &TargetConfig) -> (u8, NonZeroU8) {
     let queue = target
         .arbiter
         .as_ref()
         .and_then(|arbiter| arbiter.max_queue)
         .and_then(|queue| u8::try_from(queue).ok())
         .unwrap_or(4);
-    let parallelism = target
-        .parallelism
-        .and_then(|count| u8::try_from(count).ok())
-        .and_then(NonZeroU8::new)
-        .unwrap_or(NonZeroU8::MIN);
-    ResourceLimits::new(queue, parallelism).unwrap_or_default()
+    // MQTT owns one broker client and one in-flight packet per target.
+    let parallelism = if matches!(target.plugin, Plugin::Mqtt) {
+        NonZeroU8::MIN
+    } else {
+        target
+            .parallelism
+            .and_then(|count| u8::try_from(count).ok())
+            .and_then(NonZeroU8::new)
+            .unwrap_or(NonZeroU8::MIN)
+    };
+    (queue, parallelism)
 }
 
 pub(super) fn setup(target: &TargetConfig, generation: Generation) -> Option<SetupRequest> {

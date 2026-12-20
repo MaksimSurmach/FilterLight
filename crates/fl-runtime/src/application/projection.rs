@@ -1,7 +1,8 @@
 use fl_domain::{
-    diagnostics::{Problem, SafeParam, Subject},
+    diagnostics::{Health, Problem, SafeParam, Subject},
     ids::{Game, SessionId},
     pipeline::{Fact, GameContext, RunCtx},
+    time::Clock,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -119,6 +120,34 @@ pub(super) fn problem(value: &Problem) -> Value {
     }
     if let Some(id) = &value.diagnostic_id {
         view["diagnosticId"] = json!(id);
+    }
+    view
+}
+
+pub(super) fn health(value: &Health, clock: &dyn Clock) -> Value {
+    let mut view = json!({
+        "subject":subject(&value.subject), "state":format!("{:?}",value.state),
+        "evidence":format!("{:?}",value.evidence), "consecutiveFailures":value.consecutive_failures,
+        "consecutiveSuccesses":value.consecutive_successes,
+        "problems":value.problems.iter().map(|id|id.0.to_string()).collect::<Vec<_>>(),
+    });
+    let next = value.next_check.and_then(|next| {
+        clock
+            .utc_now()
+            .checked_add(next.0.saturating_sub(clock.now().0))
+    });
+    for (field, instant) in [
+        ("checkedAt", value.checked_at),
+        ("lastSuccess", value.last_success),
+        ("lastFailure", value.last_failure),
+        ("nextCheckAt", next),
+    ] {
+        if let Some(instant) = instant {
+            view[field] = json!(stamp(instant));
+        }
+    }
+    if let Some(latency) = value.latency {
+        view["latencyMs"] = json!(u32::try_from(latency.as_millis()).unwrap_or(u32::MAX));
     }
     view
 }
