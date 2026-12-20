@@ -218,21 +218,21 @@ impl FilterMonitor {
     }
 }
 
-#[derive(Default)]
 struct Settings<'a> {
     selection: Option<&'a str>,
     loaded: Option<&'a str>,
 }
 
 fn verified_settings(game: Game, observation: IniObservation<'_>) -> Settings<'_> {
-    match game {
-        Game::Poe1 => Settings {
-            selection: observation.item_filter.and_then(local_filename),
-            loaded: observation
+    Settings {
+        selection: observation.item_filter.and_then(local_filename),
+        loaded: match game {
+            Game::Poe1 => observation
                 .item_filter_loaded_successfully
                 .and_then(local_filename),
+            // PoE2 also echoes invalid selections into the success key before login.
+            Game::Poe2 => None,
         },
-        Game::Poe2 => Settings::default(),
     }
 }
 

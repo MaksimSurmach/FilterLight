@@ -32,8 +32,11 @@ and the 10-second session grace period must both expire before a mismatch is
 reported. A verified sound open remains independent evidence across INI
 changes. [Saved filter evidence and timing](../../../docs/architecture/reliability.md#43-проверка-игры-и-фильтра)
 
-PoE2 selected-filter interpretation remains Unknown pending the owner's C14
-evidence. These fixtures verify the pure parser and timing policy. Live game
-log behavior remains unverified. C14 covers the two games' saved-setting
-formats and timing.
+PoE2 1.0.0c on Windows 11 saved both keys as `Sample A.filter` after Save
+in the pre-login menu. Selecting without saving left both absent. A second
+file and a return to A changed both values together. Even a disposable file
+with an unknown directive produced matching names and no visible rejection.
+Returning to None saved both keys as `None`. These sanitized observations
+support local filename selection only. Keep load status Unknown until C14
+captures an actual rejection. Live gameplay remains unverified.
 [Manual acceptance](../../../docs/testing/game-manual-checklist.md#c14--saved-and-loaded-filter-selection)

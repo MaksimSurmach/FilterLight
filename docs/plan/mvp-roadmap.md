@@ -1609,7 +1609,7 @@ OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for
   - Reset context on file/session discontinuity.
   - Debounce INI changes for 500 ms. Require two stable reads and a ten-second post-start grace period before reporting a mismatch.
   - Real verified sound opens remain valid even if INI evidence disagrees.
-  - PoE2 remains Unknown until OWNER-7 supplies verified evidence.
+  - OWNER-7 verified PoE2 saved local filenames. Keep load status Unknown until an actual rejection distinguishes success from failure (reliability §4.3).
   - `filter.not_selected` — Error. `filter.load_failed` — Error. `source.context_unknown` — Warning only for persistent loss of an enabled context source.
 - Tests:
   - `zone_change_updates_session_snapshot` — verified zone line → expected context.

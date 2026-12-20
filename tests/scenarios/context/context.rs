@@ -459,7 +459,7 @@ mod context {
     }
 
     #[test]
-    fn unverified_ini_representations_and_poe2_are_unknown() {
+    fn unverified_ini_representations_are_unknown() {
         let expected = GeneratedFilterId::parse(OURS).unwrap();
         for value in [
             "",
@@ -478,10 +478,42 @@ mod context {
         let evidence = evaluate_filter(Game::Poe1, ini(&oversized, &oversized), &expected);
         assert_eq!(evidence.selection, FilterSelection::Unknown);
         assert!(GeneratedFilterId::parse(&oversized).is_err());
+    }
+
+    #[test]
+    fn poe2_save_identifies_selection_but_cannot_prove_load() {
+        let name = "Sample A.filter";
+        let expected = GeneratedFilterId::parse(name).unwrap();
+        for value in ["None", "", "OnlineFilters/Sample A.filter"] {
+            assert_eq!(
+                evaluate_filter(Game::Poe2, ini(value, value), &expected),
+                FilterEvidence::default()
+            );
+        }
         let mut monitor = monitor(Game::Poe2, 0);
-        monitor.observe(ini(OURS, OTHER), time(10000));
-        monitor.observe(ini(OURS, OTHER), time(10500));
-        assert_eq!(monitor.evidence(), FilterEvidence::default());
+        monitor.observe(ini(name, name), time(10000));
+        let other = monitor.observe(ini(name, name), time(10500));
+        assert_eq!(other.evidence.selection, FilterSelection::Other);
+        assert_eq!(other.evidence.loaded, FilterSelection::Unknown);
+        assert_eq!(
+            other.problem,
+            ProblemTransition::Raised(ContextProblem::FilterNotSelected)
+        );
+        monitor.observe(ini(OURS, OTHER), time(11000));
+        let ours = monitor.observe(ini(OURS, OTHER), time(11500));
+        assert_eq!(ours.evidence.selection, FilterSelection::Ours);
+        assert_eq!(ours.evidence.loaded, FilterSelection::Unknown);
+        assert_eq!(
+            ours.problem,
+            ProblemTransition::Resolved(ContextProblem::FilterNotSelected)
+        );
+        assert_eq!(
+            monitor
+                .observe(ini(OURS, OURS), time(12000))
+                .evidence
+                .loaded,
+            FilterSelection::Unknown
+        );
     }
 
     #[test]

@@ -169,7 +169,9 @@ a game has a watched file open.
   generated filter should show as ours, a known other selection should show
   as other, and a verified load mismatch should report the failed load and
   resolve after restoring A. The UI must treat missing or unrecognized evidence
-  as unknown. In PoE2 the exact format and save timing are still empirical.
+  as unknown. PoE2 1.0.0c saved local filenames on Save before login, even
+  for an invalid test file. Verify rejection during a game session before
+  treating the second key as independent evidence of a successful load.
   An unknown or missing field is valid diagnostic behavior but leaves this
   acceptance gate unverified until the saved and loaded representation is
   established. An open of A’s sound remains separate from the INI result.
