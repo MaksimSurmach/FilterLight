@@ -11,4 +11,6 @@ Pass the exact set of declared parameters. Missing, extra, or invalid values ren
 
 The renderers accept optional translated templates from the presentation layer. A missing, empty, or invalid template falls back to English. A translated template can reorder named parameters and must use the same parameter set. The current catalog supplies English text and English parameter labels.
 
+The Windows host has built-in English emergency guidance if its embedded catalog cannot load or render a message. That guidance uses the sanitized code and supplied severity and displays no parameters from the unavailable catalog.
+
 Add a default English case under the new code in [golden.json](../../tests/contracts/messages/golden.json). Write the expected code, severity, and text explicitly. Both the managed and web suites consume the same fixtures, and their coverage tests fail `nmake check` when a catalog code lacks a golden case.
