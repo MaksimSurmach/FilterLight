@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using FilterLight.Contracts;
+using FilterLight.Host.Bootstrap;
+using FilterLight.Interop;
+using FilterLight.Platform.Audio;
+using FilterLight.Platform.Probes;
+using FilterLight.Platform.Processes;
+using Xunit;
+
+namespace FilterLight.Tests.Bootstrap;
+
+public sealed class NativeDashboardTests
+{
+    private const int MaxMessageBytes = 64 * 1024;
+    private const int FixtureRevision = 3;
+    private static readonly string[] ExpectedPlugins = ["home-assistant", "mqtt", "webhook"];
+    private const string FixturePage = "<!doctype html><title>FilterLight native dashboard fixture</title>";
+
+    [Fact]
+    public async Task DashboardAuthenticatesAndInspectsCommittedTemplateThroughNativeHost()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        using var profile = new TestProfile();
+        await File.WriteAllTextAsync(Path.Combine(profile.Root, "index.html"), FixturePage, ct);
+
+        var store = new TestConfig(new ConcurrentQueue<string>()) { Primary = Configuration(profile) };
+        var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), profile.Root);
+        CoreClient? client = null;
+        await using var application = new HostApplication(
+            callback => client = new CoreClient(callback), store, new TestSecrets(),
+            sources, profile.Root, _ => new NoProcesses());
+        await application.StartAsync(ct);
+
+        Assert.NotNull(client);
+        Assert.Equal(CoreStatus.Ok, client.Status);
+        using var rpc = new HostRpc(client);
+        var endpoint = await rpc.CallAsync("ui.start", new()
+        {
+            ["assetsDir"] = profile.Root,
+            ["impact"] = "setupUnavailable",
+        }, ct);
+        var port = endpoint.GetProperty("port"u8).GetInt32();
+        var originAddress = new Uri($"http://127.0.0.1:{port}/");
+        var origin = originAddress.GetLeftPart(UriPartial.Authority);
+        Assert.Equal(origin, endpoint.GetProperty("origin"u8).GetString());
+
+        using var handler = new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false };
+        using var web = new HttpClient(handler, disposeHandler: false);
+        using var page = await web.GetAsync(originAddress, ct);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal(FixturePage, await page.Content.ReadAsStringAsync(ct));
+
+        var launch = await rpc.CallAsync("ui.launch", [], ct);
+        var launchCode = ReadLaunchCode(launch, origin);
+        var sessionToken = await ExchangeAsync(web, originAddress, origin, launchCode, ct);
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Origin", origin);
+        using var upgrade = new HttpMessageInvoker(handler, disposeHandler: false);
+        var websocket = new UriBuilder(originAddress) { Scheme = "ws", Path = "/ws" }.Uri;
+        await socket.ConnectAsync(websocket, upgrade, ct);
+        await SendAsync(socket, new { type = "authenticate", sessionToken }, ct);
+        var acknowledgment = await ReceiveAsync(socket, ct);
+        Assert.True(acknowledgment.GetProperty("type"u8).ValueEquals("authenticated"u8));
+
+        var validator = new ContractValidation();
+        var hello = await CallAsync(socket, 1, "core.hello", new { }, ct);
+        AssertValid(validator, "rpc/hello", hello);
+        Assert.Contains(hello.GetProperty("capabilities"u8).EnumerateArray(), method => method.ValueEquals("filters.inspect"u8));
+
+        var native = await rpc.CallAsync("status.snapshot", [], ct);
+        var view = await CallAsync(socket, 2, "status.subscribe", new { }, ct);
+        AssertValid(validator, "domain/app-view", view);
+        Assert.Equal(FixtureRevision, view.GetProperty("configRevision"u8).GetInt32());
+        Assert.Equal(native.GetProperty("configRevision"u8).GetInt32(), view.GetProperty("configRevision"u8).GetInt32());
+
+        var configuration = await CallAsync(socket, 3, "config.get", new { }, ct);
+        AssertValid(validator, "config/config-document", configuration);
+        Assert.Equal(FixtureRevision, configuration.GetProperty("revision"u8).GetInt32());
+        Assert.Equal("fixture-dashboard", configuration.GetProperty("commitId"u8).GetString());
+        Assert.Empty(configuration.GetProperty("targets"u8).EnumerateArray());
+
+        var plugins = await CallAsync(socket, 4, "plugins.list", new { }, ct);
+        Assert.Equal(ExpectedPlugins, plugins.EnumerateArray()
+            .Select(plugin => plugin.GetProperty("id"u8).GetString())
+            .Order(StringComparer.Ordinal));
+        foreach (var manifest in plugins.EnumerateArray())
+            AssertValid(validator, "plugins/plugin-manifest", manifest);
+
+        var receipt = await CallAsync(socket, 5, "filters.inspect", new { game = "poe1", path = "template" }, ct);
+        AssertValid(validator, "rpc/operation", receipt);
+        var inspection = await WaitForOperationAsync(socket, receipt.GetProperty("operationId"u8).GetString()!, ct);
+        Assert.Contains(inspection.GetProperty("blocks"u8).EnumerateArray(), block =>
+            block.GetProperty("kind"u8).ValueEquals("Show"u8) &&
+            block.GetProperty("bindable"u8).GetBoolean() &&
+            block.GetProperty("line"u8).GetInt32() > 0);
+        Assert.Empty(inspection.GetProperty("importLines"u8).EnumerateArray());
+        Assert.False(File.Exists(Path.Combine(profile.MyGames, "fixture.filter")));
+
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+        await application.StopAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(CoreStatus.Ok, client.FinalHealth);
+    }
+
+    private static byte[] Configuration(TestProfile profile) => JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        schemaVersion = 1,
+        revision = FixtureRevision,
+        commitId = "fixture-dashboard",
+        app = new { executionMode = "logOnly" },
+        games = new { poe1 = new { enabled = true, installPath = profile.Install, myGamesPath = profile.MyGames } },
+        sources = new
+        {
+            poe1 = new { filterSound = new { mode = "off" }, clientLog = new { enabled = false }, checkGameSettings = false },
+        },
+        filters = new
+        {
+            poe1 = new { source = new { kind = "template" }, generatedName = "fixture.filter", bindings = Array.Empty<object>() },
+        },
+        targets = Array.Empty<object>(),
+        pipelines = Array.Empty<object>(),
+    });
+
+    private static string ReadLaunchCode(JsonElement launch, string origin)
+    {
+        const string prefix = "#launch=";
+        Assert.True(Uri.TryCreate(launch.GetProperty("launchUrl"u8).GetString(), UriKind.Absolute, out var address),
+            "The native core must issue a valid launch URL.");
+        Assert.Equal(origin, address!.GetLeftPart(UriPartial.Authority));
+        Assert.Equal("/", address.AbsolutePath);
+        Assert.True(address.Query.Length == 0, "Launch credentials must never be in the query.");
+        Assert.True(address.Fragment.StartsWith(prefix, StringComparison.Ordinal) && address.Fragment.Length > prefix.Length,
+            "The native launch URL must contain a launch code in its fragment.");
+        return address.Fragment[prefix.Length..];
+    }
+
+    private static async Task<string> ExchangeAsync(HttpClient client, Uri address, string origin, string launchCode, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, "/api/session"))
+        {
+            Content = JsonContent.Create(new { launchCode }),
+        };
+        request.Headers.Add("Origin", origin);
+        using var response = await client.SendAsync(request, ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore == true);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        var session = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+        var token = session.GetProperty("sessionToken"u8).GetString();
+        Assert.False(string.IsNullOrEmpty(token));
+        return token!;
+    }
+
+    private static void AssertValid(ContractValidation validator, string schema, JsonElement value) =>
+        Assert.True(validator.Validate($"https://filterlight.local/schemas/{schema}.schema.json", value).IsValid,
+            $"Invalid {schema} response from the loopback server.");
+
+    private static ValueTask SendAsync(ClientWebSocket socket, object value, CancellationToken ct) =>
+        socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(value).AsMemory(), WebSocketMessageType.Text, true, ct);
+
+    private static async Task<JsonElement> ReceiveAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        var buffer = new byte[MaxMessageBytes];
+        int length = 0;
+        while (true)
+        {
+            var frame = await socket.ReceiveAsync(buffer.AsMemory(length), ct);
+            Assert.Equal(WebSocketMessageType.Text, frame.MessageType);
+            length += frame.Count;
+            if (frame.EndOfMessage)
+            {
+                using var document = JsonDocument.Parse(buffer.AsMemory(0, length));
+                return document.RootElement.Clone();
+            }
+            Assert.True(length < buffer.Length, "The loopback frame exceeded the message limit.");
+        }
+    }
+
+    private static async Task<JsonElement> CallAsync(ClientWebSocket socket, int id, string method, object parameters, CancellationToken ct)
+    {
+        await SendAsync(socket, new { jsonrpc = "2.0", id, method, @params = parameters }, ct);
+        while (true)
+        {
+            var message = await ReceiveAsync(socket, ct);
+            if (!message.TryGetProperty("id"u8, out var received)) continue;
+            Assert.Equal(id, received.GetInt32());
+            Assert.False(message.TryGetProperty("error"u8, out _), $"The loopback call to {method} failed.");
+            return message.GetProperty("result"u8);
+        }
+    }
+
+    private static async Task<JsonElement> WaitForOperationAsync(ClientWebSocket socket, string operationId, CancellationToken ct)
+    {
+        while (true)
+        {
+            var message = await ReceiveAsync(socket, ct);
+            if (!message.TryGetProperty("method"u8, out var method) || !method.ValueEquals("operation.completed"u8)) continue;
+            var parameters = message.GetProperty("params"u8);
+            Assert.Equal(operationId, parameters.GetProperty("operationId"u8).GetString());
+            Assert.False(parameters.TryGetProperty("error"u8, out _), "The host template inspection failed.");
+            return parameters.GetProperty("result"u8);
+        }
+    }
+
+    private sealed class NoProcesses : IProcessFacts
+    {
+        public Task<ProcessSnapshot> SnapshotAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new ProcessSnapshot(DateTimeOffset.UtcNow, [], []));
+
+        public Task<ProcessFact?> LookupAsync(uint pid, CancellationToken cancellationToken) =>
+            Task.FromResult<ProcessFact?>(null);
+    }
+}
