@@ -20,7 +20,8 @@ pub(super) struct Candidate {
     pub id: EventId,
     pub received: MonoTime,
     pub event: String,
-    origin: SourceOrigin,
+    origin: Option<SourceOrigin>,
+    game: Game,
 }
 struct Active {
     generation: u64,
@@ -31,6 +32,7 @@ struct Active {
 pub(super) struct Sources {
     decisions: BTreeMap<Game, &'static str>,
     active: BTreeMap<Game, Active>,
+    diagnostics: BTreeMap<Game, BTreeSet<&'static str>>,
     sessions: Sessions<Candidate>,
     next: u64,
 }
@@ -40,6 +42,7 @@ impl Default for Sources {
         Self {
             decisions: BTreeMap::new(),
             active: BTreeMap::new(),
+            diagnostics: BTreeMap::new(),
             sessions: Sessions::new(ConfirmedExecutables::default()),
             next: 0,
         }
@@ -90,12 +93,58 @@ impl Sources {
 
     pub fn current(&self, candidate: &Candidate) -> bool {
         self.active
-            .get(&candidate.origin.game)
+            .get(&candidate.game)
             .is_some_and(|active| active.generation == candidate.generation)
     }
 
-    pub fn environment(&mut self, p: &Value) -> Result<Value> {
-        let choice = select_detector(&EnvironmentFacts {
+    pub fn diagnostics(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.diagnostics.values().flatten().copied()
+    }
+    pub fn fault(&mut self, p: &Value) -> Result<()> {
+        let g = game(p)?;
+        let generation = number(p, "sourceGeneration")?;
+        if self
+            .active
+            .get(&g)
+            .is_some_and(|a| a.generation != generation)
+        {
+            return Err(Fault::Invalid);
+        }
+        let code = text(p, "code")?;
+        // Never project arbitrary host text or exception details into snapshots.
+        let safe = [
+            "host.capability_missing",
+            "filter.publish_failed",
+            "filter.invalid",
+            "filter.binding_ambiguous",
+            "filter.source_changed",
+            "sound.restore_failed",
+            "sound.invalid_audio",
+            "sound.too_long_for_reliable_detection",
+            "source.cloudfiles.root_missing",
+            "source.cloudfiles.callback_failed",
+            "source.oplock.rearm_delayed",
+            "source.oplock.worker_stalled",
+            "source.oplock.cancel_pending",
+            "source.process_watcher_failed",
+            "source.no_detector",
+            "source.clientlog.missing",
+            "source.clientlog.invalid_line",
+            "source.clientlog.line_too_long",
+            "source.context_unknown",
+        ]
+        .into_iter()
+        .find(|c| *c == code)
+        .ok_or(Fault::Invalid)?;
+        self.diagnostics.entry(g).or_default().insert(safe);
+        Ok(())
+    }
+    pub fn environment(&mut self, p: &Value, document: &Value) -> Result<Value> {
+        let g = game(p)?;
+        let requested = document["sources"][text(p, "game")?]["filterSound"]["mode"]
+            .as_str()
+            .unwrap_or("auto");
+        let facts = EnvironmentFacts {
             windows_supported: flag(p, "windowsSupported")?,
             cloud_library: flag(p, "cloudLibrary")?,
             driver_running: flag(p, "driverRunning")?,
@@ -106,7 +155,19 @@ impl Sources {
             game_access: flag(p, "gameAccess")?,
             cloud: probe(&p["cloud"])?,
             oplock: probe(&p["oplock"])?,
-        });
+        };
+        let choice = match requested {
+            "off" => DetectorDecision::Unavailable,
+            "oplock" => select_detector(&EnvironmentFacts {
+                cloud: Probe::Failed,
+                ..facts
+            }),
+            "cloudfiles" => select_detector(&EnvironmentFacts {
+                oplock: Probe::Failed,
+                ..facts
+            }),
+            _ => select_detector(&facts),
+        };
         let mode = match choice {
             DetectorDecision::ProbeCloud => "probeCloud",
             DetectorDecision::ProbeOplock => "probeOplock",
@@ -114,9 +175,25 @@ impl Sources {
             DetectorDecision::Oplock { .. } => "oplock",
             DetectorDecision::Unavailable => "unavailable",
         };
-        self.decisions.insert(game(p)?, mode);
-        let mut result = json!({"decision":mode,"problem":choice.problem()});
-        if let DetectorDecision::Oplock { reason, remedy } = choice {
+        self.decisions.insert(g, mode);
+        let problem = if requested == "off" || (requested == "oplock" && mode == "oplock") {
+            None
+        } else {
+            choice.problem()
+        };
+        if !matches!(
+            choice,
+            DetectorDecision::ProbeCloud | DetectorDecision::ProbeOplock
+        ) {
+            let issues = self.diagnostics.entry(g).or_default();
+            issues.remove("source.no_detector");
+            issues.remove("source.fallback_oplock");
+            issues.extend(problem);
+        }
+        let mut result = json!({"decision":mode,"problem":problem});
+        if let DetectorDecision::Oplock { reason, remedy } = choice
+            && requested == "auto"
+        {
             result["parameters"] = json!({"reason":reason,"remedy":remedy});
         }
         Ok(result)
@@ -266,11 +343,12 @@ impl Sources {
             id,
             received,
             event: event.clone(),
-            origin: SourceOrigin {
+            game,
+            origin: Some(SourceOrigin {
                 game,
                 observed_at: p.get("observedAt").map(instant).transpose()?,
                 detector,
-            },
+            }),
         };
         Ok(active.classifier.classify_open(
             received,
@@ -288,10 +366,8 @@ impl Sources {
         now: MonoTime,
         out: &Outbox,
     ) -> Vec<SessionEffect<Candidate>> {
-        let origin = SourceOrigin {
-            game: c.origin.game,
-            observed_at: c.origin.observed_at,
-            detector: std::mem::replace(&mut c.origin.detector, OpenOrigin::Oplock),
+        let Some(origin) = c.origin.take() else {
+            return vec![];
         };
         self.sessions.verify_origin(origin, c, now, |request| {
             let HostCommand::LookupProcess(pid) = request.command else {

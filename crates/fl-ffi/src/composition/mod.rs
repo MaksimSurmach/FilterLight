@@ -201,6 +201,12 @@ impl<C: Send + 'static> Bootstrap<C> {
         if self.stopping || self.state.is_none() {
             return;
         }
+        if p["kind"] == "sourceFault" {
+            if self.sources.fault(p).is_err() {
+                self.rejected = self.rejected.saturating_add(1);
+            }
+            return;
+        }
         match self.sources.observe(seq, id, received, p) {
             Ok(ready) => {
                 for item in ready {
@@ -253,24 +259,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .and_then(|state| state.snapshot().document())
                 .cloned()
                 .ok_or(Fault::Unavailable),
-            "env.report" if self.state.is_some() => {
-                let result = self.sources.environment(p)?;
-                match result["problem"].as_str() {
-                    Some("source.no_detector") => {
-                        self.problems.insert("source.no_detector");
-                    }
-                    Some("source.fallback_oplock") => {
-                        self.problems.remove("source.no_detector");
-                        self.problems.insert("source.fallback_oplock");
-                    }
-                    _ if result["decision"] == "cloudfiles" => {
-                        self.problems.remove("source.no_detector");
-                        self.problems.remove("source.fallback_oplock");
-                    }
-                    _ => {}
-                }
-                Ok(result)
-            }
+            "env.report" if self.state.is_some() => self.sources.environment(p, &self.document),
             "filters.plan" if self.state.is_some() => {
                 filters::plan(&self.document, p, self.transfers.take("filter").ok())
             }
@@ -287,7 +276,13 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             "status.snapshot" | "status.get" if self.state.is_some() => {
                 let mut view = self.app.snapshot();
-                view["bootstrapProblems"] = json!(self.problems);
+                view["bootstrapProblems"] = json!(
+                    self.problems
+                        .iter()
+                        .copied()
+                        .chain(self.sources.diagnostics())
+                        .collect::<BTreeSet<_>>()
+                );
                 view["lastOrigin"] = json!(self.last_origin);
                 view["rejectedOpens"] = json!(self.rejected);
                 Ok(view)

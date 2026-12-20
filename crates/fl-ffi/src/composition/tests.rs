@@ -144,13 +144,43 @@ fn startup_loads_config_before_sources() {
 }
 
 #[test]
+fn forced_detector_choice_and_faults_are_scoped_by_game() {
+    let mut sources = super::sources::Sources::default();
+    let mut document = config();
+    let mut facts = json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"detected"});
+    document["sources"] = json!({"poe1":{"filterSound":{"mode":"oplock"}}});
+    assert_eq!(
+        sources.environment(&facts, &document).unwrap(),
+        json!({"decision":"oplock","problem":null})
+    );
+    document["sources"]["poe1"]["filterSound"]["mode"] = json!("cloudfiles");
+    facts["cloud"] = json!("failed");
+    assert_eq!(
+        sources.environment(&facts, &document).unwrap()["decision"],
+        "unavailable"
+    );
+    facts["game"] = json!("poe2");
+    facts["cloud"] = json!("detected");
+    sources.environment(&facts, &document).unwrap();
+    assert_eq!(
+        sources.diagnostics().collect::<Vec<_>>(),
+        ["source.no_detector"]
+    );
+    let mut fault = json!({"game":"poe1","sourceGeneration":1,"code":"private exception"});
+    assert!(sources.fault(&fault).is_err());
+    fault["code"] = json!("filter.publish_failed");
+    sources.fault(&fault).unwrap();
+    assert!(sources.diagnostics().any(|v| v == "filter.publish_failed"));
+}
+
+#[test]
 fn stopped_source_rejects_late_process_completion() {
     use super::sources::Sources;
     use fl_domain::{ids::EventId, time::MonoTime};
     use fl_engine::sessions::{SessionEffect, VerifyDecision};
     use fl_runtime::host_dispatch::Outbox;
     let mut sources = Sources::default();
-    sources.environment(&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"})).unwrap();
+    sources.environment(&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"}),&config()).unwrap();
     let exe = r"C:\Fixture\Controlled.exe";
     sources.status(&json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}),&config()).unwrap();
     let t = MonoTime::default();
@@ -203,6 +233,9 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
     let exe = r"C:\Fixture\Controlled.exe";
     host.call("sources.status",json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}));
     host.call("process.snapshot",json!({"startedAt":"2026-01-01T01:01:00Z","processes":[{"pid":37,"processStartTime":"2026-01-01T01:00:00.1234567Z","exePath":exe}],"uninspected":[]}));
+    host.until("status.snapshot", |v| {
+        v["targets"][0]["health"]["state"] == "Healthy"
+    });
     host.push(r"C:\Fixture\Foreign.exe");
     host.until("status.snapshot", |v| v["lastOrigin"] == "foreign_process");
     assert_eq!(
@@ -220,6 +253,7 @@ fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
             _ => panic!("no webhook: {:?}", host.call("status.snapshot", json!({}))),
         }
     };
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
