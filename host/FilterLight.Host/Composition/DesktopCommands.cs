@@ -45,7 +45,8 @@ internal sealed partial class HostApplication
         foreach (var activity in activities.Values) activity.StopObservations();
         _ = foreground.CancelAsync();
         try { await StopAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is OperationCanceledException or BootstrapException or FilterLight.Interop.CoreException or TimeoutException)
+        catch (Exception ex) when (ex is OperationCanceledException or BootstrapException or FilterLight.Interop.CoreException or
+            TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
             // The core may be stalled. Source delivery is disabled before offering process restart.
             emergencyStopFailed = true;

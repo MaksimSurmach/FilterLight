@@ -46,12 +46,24 @@ public sealed class DesktopTests
         Assert.Equal(["stop", "offer"], order);
     }
 
-    [Fact]
-    public async Task WatchdogRestartSurvivesFailedCoreShutdownAndDisposal()
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("io")]
+    [InlineData("access")]
+    public async Task WatchdogRestartSurvivesFailedCoreShutdownAndDisposal(string fault)
     {
         using var workspace = new TestProfile();
         var order = new ConcurrentQueue<string>();
-        var core = new TestCore(order, workspace.GameConfig) { ShutdownResult = CoreStatus.TimedOut };
+        var core = new TestCore(order, workspace.GameConfig)
+        {
+            ShutdownResult = CoreStatus.TimedOut,
+            ShutdownError = fault switch
+            {
+                "io" => new System.IO.IOException(),
+                "access" => new UnauthorizedAccessException(),
+                _ => null,
+            },
+        };
         var process = new TestProcesses(workspace.Executable, workspace.ForeignExecutable);
         var clock = new Clock();
         var monitor = new Watchdog(clock);

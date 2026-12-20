@@ -362,6 +362,11 @@ internal sealed class TestCore(ConcurrentQueue<string> order, JsonElement config
     }
 
     internal CoreStatus ShutdownResult { get; init; } = CoreStatus.Ok;
-    public Task<CoreStatus> ShutdownAsync(uint milliseconds) { order.Enqueue("core.shutdown"); return Task.FromResult(ShutdownResult); }
+    internal Exception? ShutdownError { get; init; }
+    public Task<CoreStatus> ShutdownAsync(uint milliseconds)
+    {
+        order.Enqueue("core.shutdown");
+        return ShutdownError is null ? Task.FromResult(ShutdownResult) : Task.FromException<CoreStatus>(ShutdownError);
+    }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
