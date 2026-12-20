@@ -181,6 +181,8 @@ function TargetForm({
   onSaved(target: TargetConfig): void;
 }) {
   const [base, setBase] = useState(config);
+  // The form is keyed by selection. Refreshing must never turn an edit into an insert.
+  const [editing] = useState(!!original);
   const [draft, setDraft] = useState<TargetConfig>(
     original ?? { id: "", name: "", plugin: "webhook", config: {} },
   );
@@ -194,6 +196,13 @@ function TargetForm({
   const conflict =
     task.error?.code === "config.revision_conflict" ||
     config.revision !== base.revision;
+  const removed = editing && !original;
+  const canSave =
+    !busy &&
+    !conflict &&
+    !removed &&
+    actions.can("config.patch") &&
+    actions.can("config.validate");
 
   function candidate(reference: string | undefined) {
     const target: TargetConfig = {
@@ -228,7 +237,12 @@ function TargetForm({
         )
       }
     >
-      {conflict && (
+      {removed && (
+        <p className="notice warning" role="alert">
+          This target was removed. Select another target or choose Add target.
+        </p>
+      )}
+      {!removed && conflict && (
         <div className="notice warning" role="alert">
           <span>
             The saved revision changed. Refresh and review your settings before
@@ -259,20 +273,12 @@ function TargetForm({
         autoComplete="off"
         onSubmit={(event) => {
           event.preventDefault();
-          if (
-            busy ||
-            conflict ||
-            !actions.can("config.patch") ||
-            !actions.can("config.validate")
-          )
-            return;
+          if (!canSave) return;
           void task.run(async () => {
-            const index = base.targets.findIndex(
-              ({ id }) => id === (original?.id ?? draft.id),
-            );
-            if (!original && index >= 0)
+            const index = base.targets.findIndex(({ id }) => id === draft.id);
+            if (!editing && index >= 0)
               throw new RpcError("ui.target_id_in_use");
-            if (original && index < 0)
+            if (editing && index < 0)
               throw new RpcError("config.revision_conflict");
             const input = secretInput.current;
             const replacement = wantsSecret && !!input?.value;
@@ -329,7 +335,7 @@ function TargetForm({
             <input
               required
               value={draft.id}
-              disabled={busy || !!original}
+              disabled={busy || editing}
               spellCheck={false}
               pattern="[a-zA-Z0-9._\-]+"
               onChange={(event) =>
@@ -340,7 +346,7 @@ function TargetForm({
           <Field label="Integration">
             <select
               value={draft.plugin}
-              disabled={busy || !!original}
+              disabled={busy || editing}
               onChange={(event) => {
                 const plugin = pluginKeys.find(
                   (key) => key === event.currentTarget.value,
@@ -511,16 +517,7 @@ function TargetForm({
           </label>
         </div>
         <div className="panel-footer">
-          <button
-            type="submit"
-            className="primary"
-            disabled={
-              busy ||
-              conflict ||
-              !actions.can("config.patch") ||
-              !actions.can("config.validate")
-            }
-          >
+          <button type="submit" className="primary" disabled={!canSave}>
             Save target
           </button>
           <button

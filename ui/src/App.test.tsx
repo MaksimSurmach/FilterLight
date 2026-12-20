@@ -134,6 +134,34 @@ test("revision_conflict_requires_refresh", async () => {
   expect(core.config.pipelines[0]?.name).toBe("Reviewed alert");
 });
 
+test("refreshing a deleted target cannot turn an edit into a new target", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Targets");
+  enter("Name", "Edited target");
+  core.conflictOnce = true;
+  click("Save target");
+  await screen.findByText(/The saved configuration changed/);
+  core.config = { ...core.config, targets: [], pipelines: [] };
+  click("Refresh revision");
+  await screen.findByText(
+    "This target was removed. Select another target or choose Add target.",
+  );
+  expect(screen.getByRole("button", { name: "Save target" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  fireEvent.submit(screen.getByLabelText("Name"));
+  expect(
+    core.calls.filter(({ method }) => method === "config.patch"),
+  ).toHaveLength(1);
+  expect(core.config.targets).toEqual([]);
+  expect(screen.getByLabelText("Name")).toHaveProperty(
+    "value",
+    "Edited target",
+  );
+});
+
 test("secret_field_never_displays_saved_value", async () => {
   const core = new MemoryCore(true);
   await setup(core);
