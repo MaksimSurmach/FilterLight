@@ -67,9 +67,9 @@ fn ms(value: u64) -> MonoTime {
     MonoTime(Duration::from_millis(value))
 }
 
-fn runtime(stages: Vec<Value>) -> PipelineRuntime {
+fn runtime(revision: u64, stages: Vec<Value>) -> PipelineRuntime {
     let doc: ConfigDocument = serde_json::from_value(json!({
-        "schemaVersion":1, "revision":1, "commitId":"fixture",
+        "schemaVersion":1, "revision":revision, "commitId":"fixture",
         "games":{}, "targets":[{
             "id":"fixture", "name":"Fixture", "plugin":"webhook", "config":{},
             "secrets":{"url":"secret://targets/fixture/url/v1"}
@@ -142,7 +142,7 @@ impl Harness {
     fn new(stages: Vec<Value>) -> Self {
         Self {
             modes: Modes::default(),
-            live: runtime(stages),
+            live: runtime(1, stages),
             arbiter: ArbiterState::default(),
             scheduling: Schedule::default(),
         }
@@ -347,4 +347,23 @@ fn modes_trailing_real_tests_wait_for_virtual_deadline_and_are_cancelled_on_paus
         test.advance(ms(1001)).execution.as_slice(),
         [ExecutionEffect::Start { .. }]
     ));
+}
+
+#[test]
+fn modes_rejected_test_preserves_obsolete_window_traces_for_refresh() {
+    let mut harness = Harness::new(vec![requires_game(), trailing()]);
+    harness.test(ms(0)).unwrap();
+    harness.live = runtime(2, vec![requires_game(), trailing()]);
+    harness.scheduling.0 = u64::MAX;
+    assert!(matches!(harness.test(ms(1)), Err(ModeFault::IdExhausted)));
+    let effects = harness.advance(ms(2));
+    assert!(matches!(
+        effects.traces.as_slice(),
+        [Trace::Run {
+            mode: ExecutionMode::TestEvent,
+            state: RunState::Invalidated,
+            ..
+        }]
+    ));
+    assert!(effects.execution.is_empty());
 }
