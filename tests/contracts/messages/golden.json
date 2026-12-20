@@ -1,4 +1,44 @@
 {
+  "sound.invalid_audio": {
+    "code": "sound.invalid_audio",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "sound.invalid_audio",
+      "severity": "Error",
+      "text": "This sound could not be imported. Choose a valid PCM WAV or MP3 up to 5 MiB and 50 ms to 10 seconds long."
+    }
+  },
+  "sound.too_long_for_reliable_detection": {
+    "code": "sound.too_long_for_reliable_detection",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "sound.too_long_for_reliable_detection",
+      "severity": "Warning",
+      "text": "This sound lasts over three seconds. Repeated drops may be missed while it plays. Choose a shorter sound for more reliable detection."
+    }
+  },
+  "sound.restore_failed": {
+    "code": "sound.restore_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "sound.restore_failed",
+      "severity": "Error",
+      "text": "This event’s sound could not be restored. Choose a replacement and regenerate the filter."
+    }
+  },
+  "filter.publish_failed": {
+    "code": "filter.publish_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "filter.publish_failed",
+      "severity": "Error",
+      "text": "The generated filter could not be published. Check the destination and file permissions, then try again."
+    }
+  },
   "source.cloudfiles.root_missing": {
     "code": "source.cloudfiles.root_missing",
     "severity": "Error",

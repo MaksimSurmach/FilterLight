@@ -6,6 +6,26 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "sound.invalid_audio": {
+      "defaultSeverity": "Error",
+      "template": "This sound could not be imported. Choose a valid PCM WAV or MP3 up to 5 MiB and 50 ms to 10 seconds long.",
+      "parameters": {}
+    },
+    "sound.too_long_for_reliable_detection": {
+      "defaultSeverity": "Warning",
+      "template": "This sound lasts over three seconds. Repeated drops may be missed while it plays. Choose a shorter sound for more reliable detection.",
+      "parameters": {}
+    },
+    "sound.restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "This event’s sound could not be restored. Choose a replacement and regenerate the filter.",
+      "parameters": {}
+    },
+    "filter.publish_failed": {
+      "defaultSeverity": "Error",
+      "template": "The generated filter could not be published. Check the destination and file permissions, then try again.",
+      "parameters": {}
+    },
     "source.cloudfiles.root_missing": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not verify its Cloud Files sound folder. Open detection is unavailable for this game. Recheck the sound folder in settings.",
