@@ -76,6 +76,13 @@ including a result for each C16 sound mode. Every row starts as `unverified`.
 | 11 | PoE2 | Cloud Files | unverified | unverified | unverified | unverified | unverified |
 | 11 | PoE2 | Oplock | unverified | unverified | unverified | unverified | unverified |
 
+| Windows | Game | C14 saved selection | C14 successful load | C14 failed load |
+| --- | --- | --- | --- | --- |
+| 10 22H2 | PoE1 | unverified | unverified | unverified |
+| 10 22H2 | PoE2 | unverified | unverified | unverified |
+| 11 | PoE1 | unverified | unverified | unverified |
+| 11 | PoE2 | unverified | unverified | unverified |
+
 ## Oplock safety gate
 
 **Prerequisites and setup.** Close both games. On each Windows environment,
