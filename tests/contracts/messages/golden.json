@@ -182,6 +182,26 @@
       "text": "Cloud Files is unavailable because the Cloud Files service is unavailable. FilterLight is using oplock, which may miss repeated drops. Recheck detection in FilterLight settings after restoring Cloud Files support."
     }
   },
+  "source.process_watcher_failed": {
+    "code": "source.process_watcher_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "source.process_watcher_failed",
+      "severity": "Error",
+      "text": "FilterLight could not check which games are running. Item drop detection may be unavailable until the process check recovers. Restart FilterLight if the problem persists."
+    }
+  },
+  "source.process_info_unavailable": {
+    "code": "source.process_info_unavailable",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "source.process_info_unavailable",
+      "severity": "Warning",
+      "text": "FilterLight could not verify the process that opened the sound file. Unverified drops are skipped. Check that the selected game installation is accessible, then restart FilterLight if the problem persists."
+    }
+  },
   "source.no_detector": {
     "code": "source.no_detector",
     "severity": "Critical",
