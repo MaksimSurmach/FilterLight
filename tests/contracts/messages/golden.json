@@ -1,4 +1,34 @@
 {
+  "source.clientlog.missing": {
+    "code": "source.clientlog.missing",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "source.clientlog.missing",
+      "severity": "Warning",
+      "text": "The client log is unavailable. Zone and death events are paused. Check the log folder while FilterLight retries."
+    }
+  },
+  "source.clientlog.invalid_line": {
+    "code": "source.clientlog.invalid_line",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "source.clientlog.invalid_line",
+      "severity": "Warning",
+      "text": "Several client log lines could not be decoded. Some context events may be missing. Check the log encoding."
+    }
+  },
+  "source.clientlog.line_too_long": {
+    "code": "source.clientlog.line_too_long",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "source.clientlog.line_too_long",
+      "severity": "Warning",
+      "text": "A client log line exceeded 64 KiB and was skipped. Check the log if context events are missing."
+    }
+  },
   "sound.invalid_audio": {
     "code": "sound.invalid_audio",
     "severity": "Error",
