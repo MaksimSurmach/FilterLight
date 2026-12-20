@@ -1,0 +1,85 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using FilterLight.Platform.Detectors.CloudFiles;
+using Xunit;
+
+namespace FilterLight.Tests.CloudFiles;
+
+public sealed class NativeCloudTests(ITestOutputHelper log)
+{
+    private static async Task<uint> ReadAsync(string path, byte[] expected, CancellationToken token)
+    {
+        var start = new ProcessStartInfo("node") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("-e");
+        start.ArgumentList.Add("process.stdout.write(require('node:fs').readFileSync(process.argv[1]).toString('base64'))");
+        start.ArgumentList.Add(path);
+        using var helper = Process.Start(start) ?? throw new InvalidOperationException();
+        try
+        {
+            var output = helper.StandardOutput.ReadToEndAsync(token);
+            await helper.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(0, helper.ExitCode);
+            Assert.Equal(expected, Convert.FromBase64String(await output));
+            return (uint)helper.Id;
+        }
+        finally { if (!helper.HasExited) helper.Kill(); }
+    }
+
+    [Fact]
+    public async Task DisconnectPreservesReadableBytes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory("FilterLight-Cf-");
+        CloudRoot? owned = null;
+        var api = new WindowsCloudApi();
+        try
+        {
+            owned = CloudRoot.Open(folder.FullName, "poe1");
+            var sound = new CloudSound("probe.wav", "probe");
+            var path = Path.Combine(owned.DirectoryPath, sound.Name);
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "default-whistle.wav"), token);
+            await File.WriteAllBytesAsync(path, bytes, token);
+            Assert.Equal(RootState.Missing, api.Inspect(owned));
+            api.Register(owned);
+            Assert.Equal(RootState.Owned, api.Inspect(owned));
+            log.WriteLine("Temporary provider registration confirmed.");
+            var id = api.Prepare(owned, sound);
+            Assert.Equal(id, api.Prepare(owned, sound));
+            var opened = new TaskCompletionSource<CloudOpen>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var source = new CloudSource(owned, fact =>
+            {
+                if (fact.ImagePath?.EndsWith("node.exe", StringComparison.OrdinalIgnoreCase) == true) opened.TrySetResult(fact);
+            });
+            Assert.Equal(CloudStatus.Running, await source.StartAsync([sound], 9, token));
+            GC.Collect();
+            var pid = await ReadAsync(path, bytes, token);
+            var fact = await opened.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+            Assert.Equal(pid, fact.ProcessId);
+            Assert.Equal(9UL, fact.Generation);
+            Assert.Equal("probe", fact.FileId);
+            Assert.EndsWith("probe.wav", fact.Path, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, source.CallbackFailures);
+            await source.StopAsync(token);
+            await ReadAsync(path, bytes, token);
+            log.WriteLine("External open matched helper PID, all bytes remained readable after disconnect.");
+        }
+        finally
+        {
+            if (owned != null && api.Inspect(owned) == RootState.Owned)
+            {
+                WindowsCloudApi.Check(NativeCloud.CfUnregisterSyncRoot(owned.DirectoryPath));
+            }
+            if (owned != null)
+            {
+                File.Delete(Path.Combine(owned.DirectoryPath, "probe.wav"));
+                File.Delete(Path.Combine(owned.DirectoryPath, ".filterlight-owner"));
+                Directory.Delete(owned.DirectoryPath);
+                Directory.Delete(Path.Combine(folder.FullName, "poe1"));
+            }
+            folder.Delete();
+        }
+    }
+}

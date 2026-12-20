@@ -6,6 +6,16 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "source.cloudfiles.root_missing": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not verify its Cloud Files sound folder. Open detection is unavailable for this game. Recheck the sound folder in settings.",
+      "parameters": {}
+    },
+    "source.cloudfiles.callback_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not process a Cloud Files open notification. An event may have been missed. Recheck detection for this game.",
+      "parameters": {}
+    },
     "pipeline.invalid": {
       "defaultSeverity": "Error",
       "template": "FilterLight disabled this pipeline because its saved configuration is invalid. Review the pipeline settings and save the corrected configuration.",

@@ -1,4 +1,24 @@
 {
+  "source.cloudfiles.root_missing": {
+    "code": "source.cloudfiles.root_missing",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "source.cloudfiles.root_missing",
+      "severity": "Error",
+      "text": "FilterLight could not verify its Cloud Files sound folder. Open detection is unavailable for this game. Recheck the sound folder in settings."
+    }
+  },
+  "source.cloudfiles.callback_failed": {
+    "code": "source.cloudfiles.callback_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "source.cloudfiles.callback_failed",
+      "severity": "Error",
+      "text": "FilterLight could not process a Cloud Files open notification. An event may have been missed. Recheck detection for this game."
+    }
+  },
   "pipeline.invalid": {
     "code": "pipeline.invalid",
     "severity": "Error",
