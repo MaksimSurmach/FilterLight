@@ -1198,7 +1198,7 @@ OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for
   - Probe Cloud Files first and match the helper PID.
   - On failure, automatically probe oplock.
   - Oplock flags take precedence over timing heuristics.
-  - Without flags, use a 50 ms full-filter-set observation window. Never treat three arbitrary names as sufficient.
+  - Without flags, use a 50 ms full-filter-set observation window only for at least two distinct sounds. Preserve single-sound drops (owner decision 2026-12-20). Never treat three arbitrary names as sufficient.
   - A probe must never enter a user pipeline.
   - `source.fallback_oplock` — Warning with cause and remedy.
   - `source.no_detector` — Critical for loss of the applicable detection function, following impact rules for unaffected games.
