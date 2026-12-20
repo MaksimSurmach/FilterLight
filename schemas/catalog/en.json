@@ -6,6 +6,21 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "source.clientlog.missing": {
+      "defaultSeverity": "Warning",
+      "template": "The client log is unavailable. Zone and death events are paused. Check the log folder while FilterLight retries.",
+      "parameters": {}
+    },
+    "source.clientlog.invalid_line": {
+      "defaultSeverity": "Warning",
+      "template": "Several client log lines could not be decoded. Some context events may be missing. Check the log encoding.",
+      "parameters": {}
+    },
+    "source.clientlog.line_too_long": {
+      "defaultSeverity": "Warning",
+      "template": "A client log line exceeded 64 KiB and was skipped. Check the log if context events are missing.",
+      "parameters": {}
+    },
     "source.cloudfiles.root_missing": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not verify its Cloud Files sound folder. Open detection is unavailable for this game. Recheck the sound folder in settings.",
