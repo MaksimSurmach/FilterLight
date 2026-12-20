@@ -1,0 +1,233 @@
+import firstRun from "../../../tests/contracts/fixtures/config/config-document/valid/first-run.json";
+import complete from "../../../tests/contracts/fixtures/config/config-document/valid/complete-v1.json";
+import appSnapshot from "../../../tests/contracts/fixtures/domain/app-view/valid/application-snapshot.json";
+import runTrace from "../../../tests/contracts/fixtures/domain/run-trace/valid/mixed-delivery-results.json";
+import haManifest from "../../../tests/contracts/fixtures/plugins/plugin-manifest/valid/home-assistant.json";
+import type { Connection, CoreClient } from "../api/client";
+import {
+  decodeResult,
+  decoders,
+  isRecord,
+  readOutput,
+  RpcError,
+  schema,
+  type RpcMethod,
+  type RpcParams,
+} from "../api/contracts";
+import type {
+  AppView,
+  ConfigDocument,
+  ModeEnum,
+  RunTrace,
+} from "../generated/contracts";
+
+const baseView = readOutput(schema.view, appSnapshot).value;
+const baseTrace = readOutput(schema.run, runTrace).value;
+
+export class MemoryCore implements CoreClient {
+  private connection: Connection;
+  private readonly listeners = new Set<() => void>();
+  readonly calls: { method: RpcMethod; params: unknown }[] = [];
+  config: ConfigDocument;
+  conflictOnce = false;
+  private trace: RunTrace = baseTrace;
+
+  constructor(sample = false, mode: ModeEnum = "Live") {
+    this.config = readOutput(
+      schema.config,
+      sample ? structuredClone(complete) : structuredClone(firstRun),
+    ).value;
+    this.connection = {
+      status: "ready",
+      view: {
+        ...baseView,
+        configRevision: this.config.revision,
+        capabilities: Object.keys(decoders),
+        problems: baseView.problems.map((problem) => ({
+          ...problem,
+          details: { ...problem.details, remedy: "recheck" },
+        })),
+        ...(!sample && {
+          games: [],
+          targets: [],
+          sources: [],
+          recentRuns: [],
+          problems: [],
+        }),
+        summary: { ...baseView.summary, mode },
+      },
+    };
+  }
+
+  getConnection = () => this.connection;
+
+  listen = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  subscribe() {
+    return () => {
+      /* The preview emits full views. */
+    };
+  }
+  reconnect() {
+    /* The preview stays connected in memory. */
+  }
+
+  setView(patch: Partial<AppView>) {
+    if (!this.connection.view) return;
+    this.connection = {
+      status: "ready",
+      view: { ...this.connection.view, ...patch },
+    };
+    for (const listener of this.listeners) listener();
+  }
+
+  async call<M extends RpcMethod>(method: M, params: RpcParams<M>) {
+    this.calls.push({ method, params });
+    return decodeResult(method, this.handle(method, params));
+  }
+
+  private handle(method: RpcMethod, params: unknown): unknown {
+    if (!isRecord(params)) throw new RpcError("rpc.invalid_params");
+    switch (method) {
+      case "core.hello":
+        return { apiVersion: "1.0.0", capabilities: Object.keys(decoders) };
+      case "status.subscribe":
+      case "status.snapshot":
+        return this.connection.view;
+      case "config.get":
+        return this.config;
+      case "config.validate":
+        readOutput(schema.config, params.document);
+        return null;
+      case "config.patch": {
+        if (this.conflictOnce) {
+          this.conflictOnce = false;
+          this.config = { ...this.config, revision: this.config.revision + 1 };
+          throw new RpcError("config.revision_conflict");
+        }
+        if (
+          params.revision !== this.config.revision ||
+          !Array.isArray(params.patch)
+        )
+          throw new RpcError("config.revision_conflict");
+        const next = { ...this.config, revision: this.config.revision + 1 };
+        for (const operation of params.patch) {
+          if (
+            !isRecord(operation) ||
+            typeof operation.path !== "string" ||
+            !["/games", "/filters", "/targets", "/pipelines", "/ui"].includes(
+              operation.path,
+            )
+          )
+            throw new RpcError("rpc.invalid_params");
+          Object.defineProperty(next, operation.path.slice(1), {
+            value: operation.value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        this.config = readOutput(schema.config, next).value;
+        const previous = this.connection.view?.games ?? [];
+        this.setView({
+          configRevision: next.revision,
+          games: Object.keys(next.games).map((id) => {
+            const game = id === "poe2" ? "poe2" : "poe1";
+            return (
+              previous.find((entry) => entry.game === game) ?? {
+                game,
+                sessions: [],
+                filter: {
+                  selection: "Unknown",
+                  loaded: "Unknown",
+                  observedOurSound: "Unknown",
+                },
+              }
+            );
+          }),
+        });
+        return null;
+      }
+      case "filters.inspect":
+        if (params.game !== "poe1" && params.game !== "poe2")
+          throw new RpcError("rpc.invalid_params", ["/game"]);
+        {
+          const source = this.config.filters?.[params.game]?.source;
+          if (
+            !source ||
+            (source.kind === "template" ? "template" : source.path) !==
+              params.path
+          )
+            throw new RpcError("rpc.invalid_params", ["/path"]);
+          return {
+            blocks: [
+              { blockId: "test-block", line: 12, kind: "Show", bindable: true },
+            ],
+            importLines: [],
+          };
+        }
+      case "filters.generate":
+        if (
+          (params.game !== "poe1" && params.game !== "poe2") ||
+          !this.config.filters?.[params.game]?.bindings.length
+        )
+          throw new RpcError("rpc.invalid_params", ["/filters"]);
+        return null;
+      case "plugins.list":
+        return [haManifest];
+      case "runs.get":
+        return this.trace.summary.runId === params.runId
+          ? this.trace
+          : baseTrace;
+      case "pipeline.dryRun":
+        return [
+          { ...baseTrace, summary: { ...baseTrace.summary, mode: "DryRun" } },
+        ];
+      case "pipeline.testEvent":
+      case "plugins.testAction": {
+        if (
+          this.connection.view?.summary.mode !== "Live" ||
+          params.confirmed !== true
+        )
+          throw new RpcError("app.execution_suppressed");
+        this.trace = {
+          ...baseTrace,
+          summary: {
+            ...baseTrace.summary,
+            mode: "TestEvent",
+            runId: "run-test",
+          },
+        };
+        return method === "pipeline.testEvent" ? [this.trace] : this.trace;
+      }
+      case "app.setMode":
+        if (
+          params.mode !== "Live" &&
+          params.mode !== "Paused" &&
+          params.mode !== "LogOnly"
+        )
+          throw new RpcError("rpc.invalid_params");
+        this.setView({ summary: { state: "Healthy", mode: params.mode } });
+        return null;
+      case "problems.ack":
+        this.setView({
+          problems:
+            this.connection.view?.problems.map((problem) =>
+              problem.id === params.problemId
+                ? { ...problem, acknowledgedAt: problem.lastSeen }
+                : problem,
+            ) ?? [],
+        });
+        return null;
+      case "secrets.set":
+        return { reference: "secret://targets/mock/v1" };
+      default:
+        return null;
+    }
+  }
+}

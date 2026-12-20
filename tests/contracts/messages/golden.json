@@ -942,5 +942,135 @@
       "severity": "Warning",
       "text": "The source filter changed after it was inspected. Review the bindings against the current filter and generate a new copy."
     }
+  },
+  "ui.connection_lost": {
+    "code": "ui.connection_lost",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "ui.connection_lost",
+      "severity": "Warning",
+      "text": "The connection to FilterLight was lost. Wait for reconnection or open the interface again from the tray."
+    }
+  },
+  "app.execution_suppressed": {
+    "code": "app.execution_suppressed",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "app.execution_suppressed",
+      "severity": "Warning",
+      "text": "This test can send real actions. Switch to Live mode, then confirm the test."
+    }
+  },
+  "rpc.timeout": {
+    "code": "rpc.timeout",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.timeout",
+      "severity": "Error",
+      "text": "FilterLight could not confirm completion in time. Check the current status before trying again."
+    }
+  },
+  "rpc.response_too_large": {
+    "code": "rpc.response_too_large",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.response_too_large",
+      "severity": "Error",
+      "text": "FilterLight could not display the full response because it exceeded the connection limit."
+    }
+  },
+  "rpc.request_too_large": {
+    "code": "rpc.request_too_large",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.request_too_large",
+      "severity": "Error",
+      "text": "The request exceeds the connection limit. Reduce the size of the edited configuration and try again."
+    }
+  },
+  "rpc.invalid_response": {
+    "code": "rpc.invalid_response",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.invalid_response",
+      "severity": "Error",
+      "text": "FilterLight returned an unexpected response. Reopen the interface from the tray if the problem persists."
+    }
+  },
+  "rpc.invalid_params": {
+    "code": "rpc.invalid_params",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.invalid_params",
+      "severity": "Error",
+      "text": "FilterLight could not use these settings. Correct the listed fields and try again."
+    }
+  },
+  "rpc.busy": {
+    "code": "rpc.busy",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.busy",
+      "severity": "Warning",
+      "text": "FilterLight is handling other requests. Wait for them to finish, then try again."
+    }
+  },
+  "rpc.internal": {
+    "code": "rpc.internal",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.internal",
+      "severity": "Error",
+      "text": "FilterLight could not complete the request. Check Status for related problems before trying again."
+    }
+  },
+  "config.revision_conflict": {
+    "code": "config.revision_conflict",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "config.revision_conflict",
+      "severity": "Warning",
+      "text": "The saved configuration changed. Refresh the revision and review your edits before saving again."
+    }
+  },
+  "ui.invalid_json": {
+    "code": "ui.invalid_json",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ui.invalid_json",
+      "severity": "Error",
+      "text": "The draft contains invalid JSON. Correct the syntax and try again."
+    }
+  },
+  "ui.target_id_in_use": {
+    "code": "ui.target_id_in_use",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ui.target_id_in_use",
+      "severity": "Error",
+      "text": "A target already uses this ID. Choose a different ID."
+    }
+  },
+  "ui.pipeline_missing": {
+    "code": "ui.pipeline_missing",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "ui.pipeline_missing",
+      "severity": "Error",
+      "text": "This pipeline was removed from the saved configuration. Copy your draft to a new pipeline to save it."
+    }
   }
 }

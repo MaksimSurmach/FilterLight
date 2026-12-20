@@ -22,9 +22,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
     "typescript": "7.1.2",
     "vite": "7.3.8",
     "vitest": "5.1.2"

@@ -1,7 +1,207 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
-import { App } from "./App";
+// @vitest-environment happy-dom
 
-test("renders the FilterLight heading", () => {
-  expect(renderToStaticMarkup(<App />)).toContain("<h1>FilterLight</h1>");
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+import { App } from "./App";
+import { MemoryCore } from "./testing/memory-core";
+
+afterEach(cleanup);
+
+function click(name: string | RegExp) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+function enter(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+async function setup(core: MemoryCore) {
+  render(<App client={core} />);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /setup|set up filterlight/i }),
+    ).toHaveProperty("disabled", false),
+  );
+}
+
+test("first_run_can_generate_filter_and_add_target", async () => {
+  const core = new MemoryCore();
+  await setup(core);
+  click("Set up FilterLight");
+
+  enter("Game installation folder", "C:\\Games\\Path of Exile");
+  enter("My Games folder", "C:\\Test\\My Games\\Path of Exile");
+  enter(
+    "Original filter path",
+    "C:\\Test\\My Games\\Path of Exile\\Original.filter",
+  );
+  click("Save paths and inspect filter");
+  await screen.findByText("Filter inspected. Bind a rule to an event name.");
+  expect(
+    core.calls.findIndex(({ method }) => method === "config.patch"),
+  ).toBeLessThan(
+    core.calls.findIndex(({ method }) => method === "filters.inspect"),
+  );
+  click("Bind event");
+  click("Generate filter copy");
+  await screen.findByText(/Filter created/);
+  expect(core.config.filters?.poe1?.bindings).toEqual([
+    { blockId: "test-block", eventName: "drop-alert" },
+  ]);
+
+  click("Set up a target");
+  enter("Name", "Hall doorway");
+  enter("Target ID", "hallway");
+  enter("Integration", "home-assistant");
+  enter("Home Assistant endpoint", "https://home.example.test");
+  enter("Access token", "mock-credential");
+  click("Save target");
+  await screen.findByRole("status");
+  expect(core.config.targets[0]?.secrets?.token).toBe(
+    "secret://targets/mock/v1",
+  );
+  expect(JSON.stringify(core.config)).not.toContain("mock-credential");
+
+  click("Pipelines");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines[0]?.actions[0]?.target).toBe("hallway");
+  expect(core.config.pipelines[0]?.trigger.name).toEqual(["drop-alert"]);
+  click("Status");
+  click("Set up FilterLight");
+  click("Finish setup");
+  await waitFor(() => expect(core.config.ui?.wizardCompleted).toBe(true));
+  expect(await screen.findByRole("heading", { name: "Status" })).toBeDefined();
+});
+
+test("invalid_pipeline_preserves_draft", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Pipelines");
+  enter("Pipeline JSON", '{"id":');
+  click("Validate");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("The draft contains invalid JSON.");
+  expect(screen.getByLabelText("Pipeline JSON")).toHaveProperty(
+    "value",
+    '{"id":',
+  );
+  expect(core.calls.some(({ method }) => method === "config.validate")).toBe(
+    false,
+  );
+
+  enter(
+    "Pipeline JSON",
+    JSON.stringify({ ...core.config.pipelines[0], actions: "not-an-array" }),
+  );
+  click("Validate");
+  expect(await screen.findByText("/actions")).toBeDefined();
+});
+
+test("revision_conflict_requires_refresh", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Pipelines");
+  const draft = JSON.stringify({
+    ...core.config.pipelines[0],
+    name: "Reviewed alert",
+  });
+  enter("Pipeline JSON", draft);
+  core.conflictOnce = true;
+  click("Save pipeline");
+  await screen.findByText(/The saved configuration changed/);
+  expect(screen.getByRole("button", { name: "Save pipeline" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(screen.getByLabelText("Pipeline JSON")).toHaveProperty("value", draft);
+  click("Refresh revision");
+  await screen.findByText(/Your draft is still open/);
+  expect(
+    core.calls.filter(({ method }) => method === "config.patch"),
+  ).toHaveLength(1);
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines[0]?.name).toBe("Reviewed alert");
+});
+
+test("secret_field_never_displays_saved_value", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Targets");
+  const target = core.config.targets.find(
+    ({ plugin }) => plugin === "home-assistant",
+  );
+  expect(target).toBeDefined();
+  const list = screen.getByRole("region", { name: "Targets" });
+  fireEvent.click(
+    within(list).getByRole("button", {
+      name: new RegExp(target?.name ?? "^missing$"),
+    }),
+  );
+  expect(
+    screen.getByLabelText("Replace access token (optional)"),
+  ).toHaveProperty("value", "");
+  expect(
+    screen.getByText("Secret is stored in the credential store."),
+  ).toBeDefined();
+  expect(screen.getByRole("main").textContent).not.toContain("secret://");
+});
+
+test("paused_mode_cannot_silently_send_test", async () => {
+  const core = new MemoryCore(true, "Paused");
+  await setup(core);
+  click("Runs");
+  click("Test Event");
+  click("Test Event");
+  expect(
+    await screen.findByText(
+      "This test can send real actions. Switch to Live mode, then confirm the test.",
+    ),
+  ).toBeDefined();
+  expect(core.calls.some(({ method }) => method === "pipeline.testEvent")).toBe(
+    false,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Confirm Test Event" }),
+  ).toBeNull();
+
+  act(() => core.setView({ summary: { mode: "Live", state: "Healthy" } }));
+  expect(core.calls.some(({ method }) => method === "pipeline.testEvent")).toBe(
+    false,
+  );
+  click("Confirm Test Event");
+  await screen.findAllByRole("button", { name: "Not observed" });
+  const intent = screen.getByText("example-ha");
+  const detail = intent.closest("details");
+  if (!(detail instanceof HTMLElement)) throw new Error("Missing test intent");
+  fireEvent.click(within(detail).getByRole("button", { name: "Not observed" }));
+  await screen.findByText("Not observed feedback recorded.");
+  expect(core.calls).toContainEqual({
+    method: "tests.feedback",
+    params: { runId: "run-test", intentId: "intent-2", observed: false },
+  });
+});
+
+test("run_trace_explains_coalesced_and_failed_intents", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Runs");
+  expect(
+    await screen.findByText("7 events coalesced into one run."),
+  ).toBeDefined();
+  expect(screen.getByText("Failed")).toBeDefined();
+  expect(
+    screen.getByText(/This target repeatedly took too long to respond/),
+  ).toBeDefined();
+  expect(screen.getByText("Accepted")).toBeDefined();
+  expect(screen.getByText("Cancelled")).toBeDefined();
 });

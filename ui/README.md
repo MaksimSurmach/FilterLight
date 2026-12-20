@@ -1,8 +1,7 @@
 # FilterLight UI
 
-The FL-01 scaffold builds a React entry point into static files for the future
-FilterLight loopback server. Use Node.js 24 or 26 with its bundled npm. On
-Windows, this works from a regular user shell.
+The Windows host serves the Vite production build over its authenticated
+loopback server. Use Node.js 24 or 26 with its bundled npm in a regular shell.
 
 Run these commands from the repository root in PowerShell.
 
@@ -11,8 +10,12 @@ npm.cmd --prefix ui ci --ignore-scripts
 npm.cmd --prefix ui run dev
 ```
 
-Open [the loopback development page](http://127.0.0.1:5173/) or use the address
-Vite prints if the port is occupied.
+Open the [configured preview](http://127.0.0.1:5173/preview.html) to exercise all
+four views with synthetic data or the [first-run preview](http://127.0.0.1:5173/preview.html?first-run)
+to configure a game from scratch. Use the port Vite prints if 5173 is occupied.
+The preview uses a memory-only fake and is excluded from production assets.
+To exercise authentication and real host status, build the UI and open the
+browser from the FilterLight tray.
 
 ```powershell
 npm.cmd --prefix ui run typecheck
@@ -63,3 +66,34 @@ The npm commands and a headless Chrome render of the production page passed on
 Windows x64 with Node 26.15.1 and npm 11.21.3. The native package metadata
 includes macOS and Linux variants. The Windows host and WebView2 integration
 are covered by the later host work. [Vite browser compatibility](https://v7.vite.dev/guide/build#browser-compatibility)
+
+## Contract validation and browser tests
+
+Vite compiles the canonical and reader-compatible JSON Schemas with Ajv
+standalone. The browser loads validators as ordinary modules under the
+host's same-origin script policy. The fixture corpus exercises the same
+compilation in Vitest. The WebSocket client reauthenticates and subscribes
+on reconnect, then takes a new snapshot. It never resends pending mutations.
+
+FL-32 adds these Windows-compatible, unprivileged development dependencies.
+They run only in Vitest and add no distributed browser code or notices.
+
+| Package                         | Use                                                                                     | Published  | Weekly npm downloads |
+| ------------------------------- | --------------------------------------------------------------------------------------- | ---------- | -------------------: |
+| `@testing-library/react` 16.3.3 | React 19 rendering and observable user interactions through the documented `render` API | 2026-08-27 |                 109M |
+| `@testing-library/dom` 10.4.2   | Testing Library peer dependency for DOM role and label queries                          | 2026-09-13 |                 135M |
+| `happy-dom` 21.0.4              | Vitest DOM environment for synchronous browser-shaped UI tests                          | 2026-10-20 |                  42M |
+
+The counts are npm fetches for the week ending 2026-12-19. Testing Library is
+used by Create React App and documents its public queries. The maintainers
+publish fixes and review issues in the [React Testing Library repository](https://github.com/testing-library/react-testing-library)
+and [DOM Testing Library repository](https://github.com/testing-library/dom-testing-library).
+Happy DOM publishes fixes and its security policy in the [Happy DOM repository](https://github.com/capricorn86/happy-dom).
+It provides a smaller DOM-only dependency graph than jsdom for this suite.
+Vitest loads it only for React component tests. Actual Chrome validates the
+responsive layout and the authenticated loopback client separately.
+
+The three direct dependencies are MIT. The added transitive lock entries use
+MIT, Apache-2.0, BSD-2-Clause, or ISC. `npm audit --audit-level=low` found zero
+known vulnerabilities on 2026-12-20. The graph uses JavaScript modules and
+requires no application privileges. Windows x64 passed the focused suite.

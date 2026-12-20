@@ -1,21 +1,6 @@
-/// <reference types="vite/client" />
-
-import Ajv, { type ValidateFunction } from "ajv";
-import addFormats from "ajv-formats";
+import type { ValidateFunction } from "ajv";
+import strictValidators from "virtual:filterlight-strict-contracts";
 import type { SchemaTypes } from "./generated/contracts";
-
-const schemaPrefix = "https://filterlight.local/schemas/";
-const schemaFiles = import.meta.glob<object>("../../schemas/**/*.schema.json", {
-  eager: true,
-  import: "default",
-});
-
-export const canonicalSchemas: ReadonlyMap<string, object> = new Map(
-  Object.entries(schemaFiles).map(([file, schema]) => [
-    schemaPrefix + file.slice("../../schemas/".length),
-    schema,
-  ]),
-);
 
 export interface FieldViolation {
   readonly path: string;
@@ -42,20 +27,13 @@ export class InvalidContractParams extends Error {
   }
 }
 
-export function createContractValidator(
-  documents: ReadonlyMap<string, object> = canonicalSchemas,
+export function createContractValidator(): ContractValidator {
+  return contractValidator(strictValidators);
+}
+
+export function contractValidator(
+  validators: ReadonlyMap<string, ValidateFunction>,
 ): ContractValidator {
-  const ajv = new Ajv({ strict: true, allErrors: true });
-  addFormats(ajv);
-  for (const [id, schema] of documents) ajv.addSchema(schema, id);
-
-  const validators = new Map<string, ValidateFunction>();
-  for (const id of documents.keys()) {
-    const validate = ajv.getSchema(id);
-    if (!validate) throw new Error("Unregistered contract schema.");
-    validators.set(id, validate);
-  }
-
   function resolve(id: string): ValidateFunction {
     const validate = validators.get(id);
     if (!validate) throw new Error("Unregistered contract schema.");

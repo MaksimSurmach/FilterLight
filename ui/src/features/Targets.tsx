@@ -1,0 +1,650 @@
+import { useRef, useState } from "react";
+import { isRecord, RpcError, schema, strictValidator } from "../api/contracts";
+import type {
+  ConfigDocument,
+  ModeEnum,
+  PluginManifest,
+  RunTrace,
+  TargetConfig,
+  TargetView,
+} from "../generated/contracts";
+import {
+  ErrorNotice,
+  Field,
+  Notice,
+  Panel,
+  parseJson,
+  pluginNames,
+  Signal,
+  textValue,
+} from "../shared/ui";
+import { useTask } from "../shared/useTask";
+import { defaultAction, defaultParams } from "./action-defaults";
+import {
+  type ConfigActions,
+  patchConfig,
+  validateConfig,
+} from "./configuration";
+import { Trace } from "./Trace";
+
+const pluginKeys = ["webhook", "home-assistant", "mqtt"] as const;
+const credential = {
+  webhook: { key: "url", label: "Private webhook URL" },
+  "home-assistant": { key: "token", label: "Access token" },
+  mqtt: { key: "password", label: "Password" },
+} as const;
+
+function TargetTest({
+  target,
+  mode,
+  manifest,
+  actions,
+}: {
+  target: TargetConfig;
+  mode: ModeEnum | undefined;
+  manifest?: PluginManifest;
+  actions: ConfigActions;
+}) {
+  const suggested = defaultAction(target.plugin);
+  const choices = manifest?.actions ?? [{ id: suggested.id }];
+  const initial =
+    choices.find(({ id }) => id === suggested.id)?.id ?? choices[0]?.id ?? "";
+  const [action, setAction] = useState(initial);
+  const [params, setParams] = useState(() =>
+    textValue(defaultParams(target.plugin, initial)),
+  );
+  const [confirm, setConfirm] = useState(false);
+  const [trace, setTrace] = useState<RunTrace>();
+  const task = useTask();
+  const available = actions.can("plugins.testAction") && !task.busy && !!action;
+
+  return (
+    <Panel title="Test action">
+      <div className="event-controls">
+        <p className="muted">
+          Send one action to {target.name} using its saved connection settings.
+        </p>
+        <Field label="Action">
+          <select
+            value={action}
+            disabled={task.busy}
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              setAction(id);
+              setParams(textValue(defaultParams(target.plugin, id)));
+              setConfirm(false);
+            }}
+          >
+            {choices.map(({ id }) => (
+              <option key={`form-${id}`} value={id}>
+                {id}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Action parameters (JSON)">
+          <textarea
+            className="small-code"
+            value={params}
+            disabled={task.busy}
+            spellCheck={false}
+            onChange={(event) => {
+              setParams(event.currentTarget.value);
+              setConfirm(false);
+            }}
+          />
+        </Field>
+        <div className="toolbar">
+          <button
+            type="button"
+            disabled={!available}
+            onClick={() => setConfirm(true)}
+          >
+            Test Action
+          </button>
+        </div>
+        {confirm &&
+          (mode !== "Live" ? (
+            <Notice code="app.execution_suppressed" />
+          ) : (
+            <div className="confirm">
+              <p>Send this action to {target.name}?</p>
+              <div className="toolbar">
+                <button type="button" onClick={() => setConfirm(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!available}
+                  onClick={() =>
+                    void task.run(async () => {
+                      const value = parseJson(params);
+                      if (!isRecord(value))
+                        throw new RpcError("rpc.invalid_params", ["/params"]);
+                      setConfirm(false);
+                      setTrace(
+                        await actions.client.call("plugins.testAction", {
+                          targetId: target.id,
+                          action,
+                          params: value,
+                          confirmed: true,
+                        }),
+                      );
+                      return undefined;
+                    })
+                  }
+                >
+                  Confirm Test Action
+                </button>
+              </div>
+            </div>
+          ))}
+        <ErrorNotice error={task.error} />
+        {trace && (
+          <>
+            <button
+              type="button"
+              disabled={task.busy || !actions.can("runs.get")}
+              onClick={() =>
+                void task.run(async () => {
+                  setTrace(
+                    await actions.client.call("runs.get", {
+                      runId: trace.summary.runId,
+                    }),
+                  );
+                  return undefined;
+                })
+              }
+            >
+              Refresh test trace
+            </button>
+            <Trace trace={trace} test actions={actions} />
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function TargetForm({
+  config,
+  original,
+  health,
+  actions,
+  onSaved,
+}: {
+  config: ConfigDocument;
+  original?: TargetConfig;
+  health?: TargetView["health"];
+  actions: ConfigActions;
+  onSaved(target: TargetConfig): void;
+}) {
+  const [base, setBase] = useState(config);
+  const [draft, setDraft] = useState<TargetConfig>(
+    original ?? { id: "", name: "", plugin: "webhook", config: {} },
+  );
+  const [privateUrl, setPrivateUrl] = useState(!!original?.secrets?.url);
+  const secretInput = useRef<HTMLInputElement>(null);
+  const { key, label } = credential[draft.plugin];
+  const stored = draft.secrets?.[key];
+  const wantsSecret = draft.plugin !== "webhook" || privateUrl;
+  const task = useTask();
+  const busy = task.busy || !actions.enabled;
+  const conflict =
+    task.error?.code === "config.revision_conflict" ||
+    config.revision !== base.revision;
+
+  function candidate(reference: string | undefined) {
+    const target: TargetConfig = {
+      ...draft,
+      config: { ...draft.config },
+      secrets: { ...draft.secrets },
+    };
+    if (wantsSecret && reference)
+      target.secrets = { ...target.secrets, [key]: reference };
+    else if (target.secrets) delete target.secrets[key];
+    if (draft.plugin === "webhook" && privateUrl) delete target.config.url;
+    if (target.secrets && Object.keys(target.secrets).length === 0)
+      delete target.secrets;
+    const result = strictValidator().validate(schema.target, target);
+    if (!result.isValid)
+      throw new RpcError(
+        "rpc.invalid_params",
+        result.violations.map(({ path }) => path),
+      );
+    return target;
+  }
+
+  return (
+    <Panel
+      title="Target details"
+      tools={
+        health && (
+          <Signal
+            text={health.state}
+            tone={health.state === "Healthy" ? "good" : "muted"}
+          />
+        )
+      }
+    >
+      {conflict && (
+        <div className="notice warning" role="alert">
+          <span>
+            The saved revision changed. Refresh and review your settings before
+            saving.
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void task.run(async () => {
+                setBase(await actions.refresh());
+                return "Revision refreshed. Review the target settings before saving.";
+              })
+            }
+          >
+            Refresh revision
+          </button>
+        </div>
+      )}
+      <ErrorNotice error={task.error} />
+      {task.message && (
+        <p className="feedback" role="status">
+          {task.message}
+        </p>
+      )}
+      <form
+        className="target-form"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (
+            busy ||
+            conflict ||
+            !actions.can("config.patch") ||
+            !actions.can("config.validate")
+          )
+            return;
+          void task.run(async () => {
+            const index = base.targets.findIndex(
+              ({ id }) => id === (original?.id ?? draft.id),
+            );
+            if (!original && index >= 0)
+              throw new RpcError("ui.target_id_in_use");
+            if (original && index < 0)
+              throw new RpcError("config.revision_conflict");
+            const input = secretInput.current;
+            const replacement = wantsSecret && !!input?.value;
+            // Validate the full shape before asking the credential store to create a
+            // version. Actual credential bytes only go to secrets.set.
+            candidate(replacement ? "secret://targets/provisional/v1" : stored);
+            let reference = stored;
+            if (replacement && input) {
+              if (!actions.can("secrets.set"))
+                throw new RpcError("rpc.forbidden");
+              const logicalId = btoa(draft.id)
+                .replaceAll("+", "-")
+                .replaceAll("/", "_")
+                .replace(/=+$/, "");
+              const response = actions.client.call("secrets.set", {
+                id: `targets/id-${logicalId}/${key}`,
+                value: input.value,
+              });
+              input.value = "";
+              reference = (await response).reference;
+              setDraft({
+                ...draft,
+                secrets: { ...draft.secrets, [key]: reference },
+              });
+            }
+            const target = candidate(reference);
+            const targets = [...base.targets];
+            if (index >= 0) targets[index] = target;
+            else targets.push(target);
+            await validateConfig(actions, { ...base, targets });
+            setBase(
+              await patchConfig(actions, base.revision, [
+                { op: "replace", path: "/targets", value: targets },
+              ]),
+            );
+            onSaved(target);
+            return undefined;
+          });
+        }}
+      >
+        <div className="form-grid">
+          <Field label="Name">
+            <input
+              required
+              value={draft.name}
+              disabled={busy}
+              onChange={(event) =>
+                setDraft({ ...draft, name: event.currentTarget.value })
+              }
+              maxLength={100}
+            />
+          </Field>
+          <Field label="Target ID">
+            <input
+              required
+              value={draft.id}
+              disabled={busy || !!original}
+              spellCheck={false}
+              pattern="[a-zA-Z0-9._\-]+"
+              onChange={(event) =>
+                setDraft({ ...draft, id: event.currentTarget.value })
+              }
+            />
+          </Field>
+          <Field label="Integration">
+            <select
+              value={draft.plugin}
+              disabled={busy || !!original}
+              onChange={(event) => {
+                const plugin = pluginKeys.find(
+                  (key) => key === event.currentTarget.value,
+                );
+                if (plugin) {
+                  setDraft({
+                    ...draft,
+                    plugin,
+                    config: {},
+                    secrets: undefined,
+                  });
+                  setPrivateUrl(false);
+                }
+              }}
+            >
+              {pluginKeys.map((plugin) => (
+                <option key={plugin} value={plugin}>
+                  {pluginNames[plugin]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {draft.plugin === "webhook" && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={privateUrl}
+                disabled={busy}
+                onChange={(event) => setPrivateUrl(event.currentTarget.checked)}
+              />{" "}
+              Store webhook URL as a secret
+            </label>
+          )}
+          {draft.plugin === "mqtt" ? (
+            <>
+              <Field label="Broker host">
+                <input
+                  required
+                  value={draft.config.broker ?? ""}
+                  disabled={busy}
+                  spellCheck={false}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        broker: event.currentTarget.value,
+                      },
+                    })
+                  }
+                />
+              </Field>
+              <Field label="Port (optional)">
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={draft.config.port ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        port: event.currentTarget.value
+                          ? event.currentTarget.valueAsNumber
+                          : undefined,
+                      },
+                    })
+                  }
+                />
+              </Field>
+              <Field label="Username (optional)">
+                <input
+                  value={draft.config.username ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        username: event.currentTarget.value || undefined,
+                      },
+                    })
+                  }
+                />
+              </Field>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={!!draft.config.tls}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        tls: event.currentTarget.checked,
+                      },
+                    })
+                  }
+                />{" "}
+                Use TLS
+              </label>
+            </>
+          ) : (
+            !privateUrl && (
+              <Field
+                label={
+                  draft.plugin === "webhook"
+                    ? "Public webhook endpoint"
+                    : "Home Assistant endpoint"
+                }
+              >
+                <input
+                  required
+                  type="url"
+                  spellCheck={false}
+                  value={draft.config.url ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        url: event.currentTarget.value,
+                      },
+                    })
+                  }
+                />
+              </Field>
+            )
+          )}
+          {wantsSecret && (
+            <div className="secret-field">
+              <Field
+                label={
+                  stored ? `Replace ${label.toLowerCase()} (optional)` : label
+                }
+              >
+                <input
+                  key={draft.plugin}
+                  type="password"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  ref={secretInput}
+                  disabled={busy || !actions.can("secrets.set")}
+                  required={!stored && draft.plugin !== "mqtt"}
+                />
+              </Field>
+              <small>
+                {stored
+                  ? "Secret is stored in the credential store."
+                  : "A new value is stored as a credential. Configuration keeps its reference."}
+              </small>
+            </div>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.enabled !== false}
+              disabled={busy}
+              onChange={(event) =>
+                setDraft({ ...draft, enabled: event.currentTarget.checked })
+              }
+            />{" "}
+            Target enabled
+          </label>
+        </div>
+        <div className="panel-footer">
+          <button
+            type="submit"
+            className="primary"
+            disabled={
+              busy ||
+              conflict ||
+              !actions.can("config.patch") ||
+              !actions.can("config.validate")
+            }
+          >
+            Save target
+          </button>
+          <button
+            type="button"
+            disabled={busy || !actions.can("plugins.validate")}
+            onClick={() =>
+              void task.run(async () => {
+                await actions.client.call("plugins.validate", {
+                  target: candidate(stored),
+                });
+                return "Target validation passed. Save any changes to use them.";
+              })
+            }
+          >
+            Validate target
+          </button>
+          {original && (
+            <button
+              type="button"
+              disabled={busy || !actions.can("health.check")}
+              onClick={() =>
+                void task.run(async () => {
+                  await actions.client.call("health.check", {
+                    subject: { kind: "Target", targetId: original.id },
+                  });
+                  return "Health check complete.";
+                })
+              }
+            >
+              Check health
+            </button>
+          )}
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+export function Targets({
+  config,
+  mode,
+  targets,
+  manifests,
+  actions,
+}: {
+  config: ConfigDocument;
+  mode: ModeEnum | undefined;
+  targets: TargetView[];
+  manifests: PluginManifest[];
+  actions: ConfigActions;
+}) {
+  const [id, setId] = useState(config.targets[0]?.id ?? "");
+  const [saved, setSaved] = useState(false);
+  const selected = config.targets.find((target) => target.id === id);
+  const health = targets.find(
+    (target) => target.targetId === selected?.id,
+  )?.health;
+  return (
+    <div className="split targets-layout">
+      <Panel
+        title="Targets"
+        tools={
+          <button
+            type="button"
+            onClick={() => {
+              setId("");
+              setSaved(false);
+            }}
+          >
+            Add target
+          </button>
+        }
+      >
+        {!config.targets.length ? (
+          <p className="empty">No manual targets configured.</p>
+        ) : (
+          <ul className="selection-list">
+            {config.targets.map((target) => (
+              <li key={target.id}>
+                <button
+                  type="button"
+                  aria-pressed={id === target.id}
+                  onClick={() => {
+                    setId(target.id);
+                    setSaved(false);
+                  }}
+                >
+                  <strong>{target.name}</strong>
+                  <small>{pluginNames[target.plugin]}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <div className="stack">
+        {saved && (
+          <p role="status" className="feedback">
+            Target saved.
+          </p>
+        )}
+        <TargetForm
+          key={`form-${id}`}
+          config={config}
+          original={selected}
+          health={health}
+          actions={actions}
+          onSaved={(target) => {
+            setId(target.id);
+            setSaved(true);
+          }}
+        />
+        {selected && selected.enabled !== false && (
+          <TargetTest
+            key={`test-${selected.id}`}
+            target={selected}
+            mode={mode}
+            actions={actions}
+            manifest={manifests.find(
+              (manifest) => manifest.id === selected.plugin,
+            )}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

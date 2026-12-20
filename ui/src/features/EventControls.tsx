@@ -1,0 +1,160 @@
+import { useState } from "react";
+import type { EventRequest, RpcMethod } from "../api/contracts";
+import type {
+  EventType,
+  Game,
+  ModeEnum,
+  RunTrace,
+} from "../generated/contracts";
+import { ErrorNotice, Field, gameNames, Notice } from "../shared/ui";
+import { useTask } from "../shared/useTask";
+import type { ConfigActions } from "./configuration";
+import { Trace } from "./Trace";
+
+const eventTypes = [
+  ["drop", "Drop"],
+  ["death", "Death"],
+  ["zone_changed", "Zone changed"],
+  ["game_started", "Game started"],
+  ["game_exited", "Game exited"],
+] as const satisfies readonly (readonly [EventType, string])[];
+
+export function EventControls({
+  actions,
+  mode,
+  kind,
+  initial,
+  onTraces,
+}: {
+  actions: ConfigActions;
+  mode: ModeEnum | undefined;
+  kind: "dry" | "test";
+  initial: EventRequest;
+  onTraces?(traces: RunTrace[]): void;
+}) {
+  const [game, setGame] = useState<Game>(initial.game);
+  const [type, setType] = useState<EventType>(initial.type);
+  const [name, setName] = useState(initial.name ?? "");
+  const [confirm, setConfirm] = useState(false);
+  const [traces, setTraces] = useState<RunTrace[]>();
+  const task = useTask();
+  const dry = kind === "dry";
+  const method: RpcMethod = dry ? "pipeline.dryRun" : "pipeline.testEvent";
+  const available = actions.can(method) && !task.busy;
+  const title = dry ? "Dry Run" : "Test Event";
+
+  function request(send: boolean) {
+    if (!available || (send && mode !== "Live")) return;
+    void task.run(async () => {
+      const event = { game, type, name: name.trim() || undefined };
+      setConfirm(false);
+      const result = send
+        ? await actions.client.call("pipeline.testEvent", {
+            ...event,
+            confirmed: true,
+          })
+        : await actions.client.call("pipeline.dryRun", event);
+      setTraces(result);
+      onTraces?.(result);
+      return result.length ? undefined : "No pipelines matched the event.";
+    });
+  }
+
+  return (
+    <div className="event-controls">
+      <p className="muted">
+        {dry
+          ? "Simulate the event using saved pipelines. No actions are sent."
+          : "Send a synthetic event through the saved pipelines. Matching actions may reach your targets."}
+      </p>
+      <div className="toolbar event-fields">
+        <Field label="Game">
+          <select
+            value={game}
+            disabled={task.busy}
+            onChange={(event) => {
+              setGame(event.currentTarget.value === "poe2" ? "poe2" : "poe1");
+              setConfirm(false);
+            }}
+          >
+            {Object.entries(gameNames).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Event type">
+          <select
+            value={type}
+            disabled={task.busy}
+            onChange={(event) => {
+              const option = eventTypes.find(
+                ([value]) => value === event.currentTarget.value,
+              );
+              if (option) setType(option[0]);
+              setConfirm(false);
+            }}
+          >
+            {eventTypes.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Event name">
+          <input
+            value={name}
+            disabled={task.busy}
+            onChange={(event) => {
+              setName(event.currentTarget.value);
+              setConfirm(false);
+            }}
+          />
+        </Field>
+        <button
+          type="button"
+          disabled={!available}
+          onClick={() => {
+            if (dry) request(false);
+            else setConfirm(true);
+          }}
+        >
+          {title}
+        </button>
+      </div>
+      {confirm &&
+        (mode !== "Live" ? (
+          <Notice code="app.execution_suppressed" />
+        ) : (
+          <div className="confirm">
+            <p>Send this test event and allow its matching actions to run?</p>
+            <div className="toolbar">
+              <button type="button" onClick={() => setConfirm(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={!available}
+                onClick={() => request(true)}
+              >
+                Confirm Test Event
+              </button>
+            </div>
+          </div>
+        ))}
+      <ErrorNotice error={task.error} />
+      {task.message && (
+        <p className="feedback" role="status">
+          {task.message}
+        </p>
+      )}
+      {dry &&
+        traces?.map((trace) => (
+          <Trace key={trace.summary.runId} trace={trace} actions={actions} />
+        ))}
+    </div>
+  );
+}

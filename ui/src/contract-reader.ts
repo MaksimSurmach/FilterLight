@@ -1,8 +1,9 @@
 import {
-  canonicalSchemas,
+  contractValidator,
   createContractValidator,
   type FieldViolation,
 } from "./contract-validation";
+import outputValidators from "virtual:filterlight-output-contracts";
 import { outputReaderMetadata } from "./generated/output-readers";
 
 type Normalizer =
@@ -36,39 +37,6 @@ export type OutputReadResult =
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function replaceAtPath(
-  value: unknown,
-  path: readonly string[],
-  replacement: unknown,
-): unknown {
-  const [key, ...rest] = path;
-  if (key === undefined) return replacement;
-  if (Array.isArray(value) && Object.hasOwn(value, key)) {
-    return value.map((child, index) =>
-      String(index) === key ? replaceAtPath(child, rest, replacement) : child,
-    );
-  }
-  if (isRecord(value) && Object.hasOwn(value, key)) {
-    return { ...value, [key]: replaceAtPath(value[key], rest, replacement) };
-  }
-  throw new Error(
-    "Output reader metadata does not match the canonical schemas.",
-  );
-}
-
-function readerSchemas() {
-  const documents = new Map(canonicalSchemas);
-  for (const patch of outputReaderMetadata.patches) {
-    const current = documents.get(patch.schemaId);
-    const projection = replaceAtPath(current, patch.path, patch.value);
-    if (!isRecord(projection)) {
-      throw new Error("Output reader schema is missing.");
-    }
-    documents.set(patch.schemaId, projection);
-  }
-  return documents;
 }
 
 function normalize(
@@ -113,7 +81,7 @@ function normalize(
 /** Reads an API output without passing client-only fallback values to writers. */
 export function createContractReader() {
   const strict = createContractValidator();
-  const compatible = createContractValidator(readerSchemas());
+  const compatible = contractValidator(outputValidators);
 
   return {
     read(schemaId: string, value: unknown): OutputReadResult {
