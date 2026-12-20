@@ -534,7 +534,7 @@ OWNER-1 and OWNER-2 are complete. See [development setup](../development.md) for
       fn manifest(&self) -> PluginManifest;
       fn validate(&self, ctx: ValidateContext) -> PluginFuture<Validation>;
       fn setup(&self, ctx: SetupContext) -> PluginFuture<TargetHandle>;
-      fn execute(&self, request: Execution) -> PluginFuture<ActionResult>;
+      fn execute(&self, request: Execution) -> PluginFuture<ExecutionCompletion>;
       fn probe(&self, request: Probe) -> PluginFuture<ProbeResult>;
       fn teardown(&self, target: TargetHandle) -> PluginFuture<()>;
   }

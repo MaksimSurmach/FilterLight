@@ -76,7 +76,7 @@ pub enum Call {
     Validate,
     Setup(TargetHandle),
     Execute(ExecutionId),
-    Complete(ActionResult),
+    Complete(ExecutionCompletion),
     Probe(TargetHandle),
     Restore(TargetHandle),
     Teardown(TargetHandle),
@@ -126,27 +126,35 @@ impl ActionPlugin for RecordingPlugin {
         Box::pin(async move { Ok(ctx.target) })
     }
 
-    fn execute(&self, request: Execution) -> PluginFuture<ActionResult> {
+    fn execute(&self, request: Execution) -> PluginFuture<ExecutionCompletion> {
         let recorder = self.clone();
         Box::pin(async move {
             recorder.record(Call::Execute(request.id));
-            let (outcome, delivery) = if request.cancellation.is_cancelled() {
-                (ExecutionOutcome::Cancelled, Delivery::NotSent)
+            let execution_id = request.id;
+            let generation = request.intent.target.generation;
+            let cancelled = |delivery| ExecutionCompletion::Cancelled {
+                execution_id,
+                generation,
+                delivery,
+            };
+            let result = if request.cancellation.is_cancelled() {
+                cancelled(Delivery::NotSent)
             } else {
                 match recorder.plan {
-                    ExecutionPlan::Finish { outcome, delivery } => (outcome, delivery),
+                    ExecutionPlan::Finish { outcome, delivery } => {
+                        ExecutionCompletion::Finished(ActionResult {
+                            execution_id,
+                            generation,
+                            outcome,
+                            delivery,
+                            latency: Duration::ZERO,
+                        })
+                    }
                     ExecutionPlan::WaitForCancellation { delivery } => {
                         request.cancellation.cancelled().await;
-                        (ExecutionOutcome::Cancelled, delivery)
+                        cancelled(delivery)
                     }
                 }
-            };
-            let result = ActionResult {
-                execution_id: request.id,
-                generation: request.intent.target.generation,
-                outcome,
-                delivery,
-                latency: Duration::ZERO,
             };
             recorder.record(Call::Complete(result.clone()));
             result

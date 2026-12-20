@@ -129,7 +129,17 @@ impl PluginFault {
 pub enum ExecutionOutcome {
     Success,
     Failed(PluginFault),
-    Cancelled,
+}
+
+/// Acknowledging cancellation ends the intent without manufacturing an action result.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExecutionCompletion {
+    Finished(ActionResult),
+    Cancelled {
+        execution_id: ExecutionId,
+        generation: Generation,
+        delivery: Delivery,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -211,7 +221,7 @@ pub trait ActionPlugin: Send + Sync {
     fn manifest(&self) -> PluginManifest;
     fn validate(&self, ctx: ValidateContext) -> PluginFuture<Validation>;
     fn setup(&self, ctx: SetupContext) -> PluginFuture<Result<TargetHandle, PluginFault>>;
-    fn execute(&self, request: Execution) -> PluginFuture<ActionResult>;
+    fn execute(&self, request: Execution) -> PluginFuture<ExecutionCompletion>;
     fn probe(&self, request: Probe) -> PluginFuture<ProbeResult>;
     fn discover_capabilities(
         &self,

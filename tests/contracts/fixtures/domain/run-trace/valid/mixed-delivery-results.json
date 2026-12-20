@@ -63,6 +63,12 @@
       "targetId": "example-mqtt",
       "state": "Skipped",
       "reason": "target_unavailable"
+    },
+    {
+      "intentId": "intent-4",
+      "targetId": "example-webhook",
+      "state": "Cancelled",
+      "delivery": "Unknown"
     }
   ]
 }

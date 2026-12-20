@@ -94,6 +94,8 @@
       "type": "object",
       "additionalProperties": true,
       "required": ["intentId", "targetId", "state"],
+      "if": { "properties": { "state": { "const": "Cancelled" } } },
+      "then": { "required": ["delivery"], "properties": { "delivery": true, "result": false } },
       "properties": {
         "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
         "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
@@ -102,6 +104,7 @@
           "enum": ["Queued", "Running", "Done", "Failed", "Preempted", "Expired", "Cancelled", "Skipped"]
         },
         "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*(?![\\s\\S])" },
+        "delivery": { "$ref": "https://filterlight.local/schemas/domain/action-result.schema.json#/definitions/delivery" },
         "result": { "$ref": "https://filterlight.local/schemas/domain/action-result.schema.json" }
       }
     }

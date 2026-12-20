@@ -1,5 +1,11 @@
 [
   {
+    "fixture": "domain/run-trace/valid/mixed-delivery-results.json",
+    "path": "/intents/3/delivery",
+    "value": "FutureDelivery",
+    "expected": "Unknown"
+  },
+  {
     "fixture": "domain/health/valid/degraded-detector.json",
     "path": "/state",
     "value": "FutureState",

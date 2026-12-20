@@ -180,12 +180,10 @@ fn fake_plugin_records_cancellation() {
     assert_eq!(plugin.calls(), vec![Call::Execute(ExecutionId(3))]);
     token.cancel();
     token.cancel();
-    let expected = ActionResult {
+    let expected = ExecutionCompletion::Cancelled {
         execution_id: ExecutionId(3),
         generation: Generation(7),
-        outcome: ExecutionOutcome::Cancelled,
         delivery: Delivery::Unknown,
-        latency: Duration::ZERO,
     };
     assert_eq!(poll(&mut operation), Poll::Ready(expected.clone()));
     assert_eq!(
@@ -204,7 +202,9 @@ fn cancellation_before_dispatch_and_timeout_after_dispatch_differ() {
         delivery: Delivery::Unknown,
     });
     let token = FakeCancellation::default();
-    let Poll::Ready(timeout) = poll(&mut plugin.execute(execution(&token))) else {
+    let Poll::Ready(ExecutionCompletion::Finished(timeout)) =
+        poll(&mut plugin.execute(execution(&token)))
+    else {
         panic!()
     };
     assert_eq!(
@@ -219,8 +219,13 @@ fn cancellation_before_dispatch_and_timeout_after_dispatch_differ() {
     let Poll::Ready(cancelled) = poll(&mut plugin.execute(execution(&token))) else {
         panic!()
     };
-    assert_eq!(cancelled.delivery, Delivery::NotSent);
-    assert_eq!(cancelled.outcome, ExecutionOutcome::Cancelled);
+    assert!(matches!(
+        cancelled,
+        ExecutionCompletion::Cancelled {
+            delivery: Delivery::NotSent,
+            ..
+        }
+    ));
 }
 
 #[test]

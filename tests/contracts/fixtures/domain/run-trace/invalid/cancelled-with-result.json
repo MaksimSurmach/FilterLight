@@ -1,0 +1,53 @@
+{
+  "summary": {
+    "runId": "run-1042",
+    "eventId": "event-501",
+    "eventSeq": 501,
+    "game": "poe1",
+    "type": "drop",
+    "name": "divine",
+    "pipelineId": "divine-flash",
+    "configRevision": 17,
+    "mode": "Live",
+    "startedAt": "2026-12-20T12:36:27.381Z",
+    "state": "Scheduled",
+    "outcome": "partial",
+    "count": 7
+  },
+  "sessionId": {
+    "pid": 18856,
+    "processStartTime": "2026-12-20T12:30:00Z"
+  },
+  "context": {
+    "zone": "The Coast",
+    "isTown": false,
+    "isHideout": false,
+    "lastDeath": "Unknown",
+    "updatedAt": "2026-12-20T12:36:27.381Z",
+    "confidence": {
+      "zone": "High",
+      "isTown": "High",
+      "isHideout": "High",
+      "lastDeath": "Unknown"
+    }
+  },
+  "confidence": "High",
+  "steps": [],
+  "intents": [
+    {
+      "intentId": "intent-4",
+      "targetId": "example-webhook",
+      "state": "Cancelled",
+      "delivery": "Unknown",
+      "result": {
+        "executionId": "execution-92",
+        "generation": 4,
+        "outcome": {
+          "kind": "Success"
+        },
+        "delivery": "Accepted",
+        "latencyMs": 42
+      }
+    }
+  ]
+}
