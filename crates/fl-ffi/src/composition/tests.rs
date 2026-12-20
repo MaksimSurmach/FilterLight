@@ -128,7 +128,7 @@ impl Host {
     }
 }
 
-fn config() -> Value {
+pub(super) fn config() -> Value {
     json!({"schemaVersion":1,"revision":1,"commitId":"test",
     "games":{"poe1":{"enabled":true}},
     "filters":{"poe1":{"source":{"kind":"template"},"generatedName":"own.filter",
@@ -195,6 +195,38 @@ fn forced_detector_choice_and_faults_are_scoped_by_game() {
     fault["code"] = json!("filter.publish_failed");
     sources.fault(&fault).unwrap();
     assert!(sources.diagnostics().any(|v| v == "filter.publish_failed"));
+}
+
+#[test]
+fn updating_detector_paths_keeps_unaffected_sessions_and_ends_removed_ones() {
+    let mut host = Host::new();
+    host.init();
+    host.load(config());
+    host.call("targets.start", json!({}));
+    let exe = r"C:\Fixture\PathOfExile.exe";
+    let paths = json!({"game":"poe1","running":false,"executables":[exe]});
+    host.call("sources.status", paths.clone());
+    host.call("process.snapshot",json!({"startedAt":"2026-01-01T01:01:00Z","processes":[{"pid":37,"processStartTime":"2026-01-01T01:00:00Z","exePath":exe}],"uninspected":[]}));
+    host.call("sources.status", paths);
+    host.call(
+        "sources.status",
+        json!({"game":"poe2","running":false,"executables":[]}),
+    );
+    assert_eq!(
+        host.call("status.snapshot", json!({}))["games"][0]["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    host.call(
+        "sources.status",
+        json!({"game":"poe1","running":false,"executables":[]}),
+    );
+    assert_eq!(
+        host.call("status.snapshot", json!({}))["games"][0]["sessions"],
+        json!([])
+    );
 }
 
 #[test]

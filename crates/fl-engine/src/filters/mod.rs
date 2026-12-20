@@ -98,7 +98,8 @@ impl FilterFault {
     }
 }
 
-fn digest(bytes: &[u8]) -> [u8; 32] {
+/// Content checksum for a filter or a staged sound upload.
+pub fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 

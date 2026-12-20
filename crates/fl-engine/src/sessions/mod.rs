@@ -185,6 +185,21 @@ impl<T> Sessions<T> {
         }
     }
 
+    /// Keep confirmed sessions across detector restarts. A path removed from
+    /// the allowlist loses trust immediately, even before the next process poll.
+    pub fn reconfigure(&mut self, installations: ConfirmedExecutables) -> Vec<SessionEffect<T>> {
+        self.installations = installations;
+        let mut effects = Vec::new();
+        self.running.retain(|_, entry| {
+            if self.installations.game(&entry.path) == Some(entry.session.game) {
+                return true;
+            }
+            effects.push(SessionEffect::Ended(entry.session));
+            false
+        });
+        effects
+    }
+
     pub fn session(&self, pid: NonZeroU32) -> Option<VerifiedSession> {
         self.running
             .get(&pid)

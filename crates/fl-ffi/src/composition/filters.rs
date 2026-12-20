@@ -2,7 +2,32 @@ use fl_engine::filters::*;
 use fl_rpc::bootstrap::{Fault, Result, encode, text};
 use serde_json::{Value, json};
 
+pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
+    let game = text(p, "game")?;
+    let filter = &config["filters"][game];
+    if p["revision"] != config["revision"] || filter.is_null() {
+        return Err(Fault::Invalid);
+    }
+    let template = filter["source"]["kind"] == "template";
+    if template == p["originalFilename"].is_string() {
+        return Err(Fault::Invalid);
+    }
+    let input = if template {
+        DEFAULT_FILTER_TEMPLATE
+    } else {
+        local.as_deref().ok_or(Fault::Invalid)?
+    };
+    let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
+    let blocks=document.blocks().iter().map(|b|json!({
+        "blockId":b.id(),"line":b.line(),"kind":format!("{:?}",b.kind()),"bindable":b.binding_fault().is_none()
+    })).collect::<Vec<_>>();
+    Ok(json!({"blocks":blocks,"importLines":document.import_lines()}))
+}
+
 pub(super) fn plan(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
+    if p.get("revision").is_some_and(|r| *r != config["revision"]) {
+        return Err(Fault::Invalid);
+    }
     let game = text(p, "game")?;
     let filter = &config["filters"][game];
     let template = filter["source"]["kind"] == "template";

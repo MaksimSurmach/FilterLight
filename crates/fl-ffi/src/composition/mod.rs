@@ -1,4 +1,8 @@
+mod controller;
+#[cfg(test)]
+mod controller_tests;
 mod filters;
+mod platform;
 mod secrets;
 mod sources;
 mod storage;
@@ -69,6 +73,7 @@ pub(crate) struct Bootstrap<C> {
     problems: BTreeSet<&'static str>,
     last_origin: Option<&'static str>,
     rejected: u64,
+    ui: controller::Services,
 }
 
 fn encode(plugin: &str, event: &Value, params: &str) -> Option<String> {
@@ -125,6 +130,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         }
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
+        let ui = controller::Services::new(&plugins, executor.clone());
         let RegisteredPlugins {
             registry,
             descriptors,
@@ -161,6 +167,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             problems,
             last_origin: None,
             rejected: 0,
+            ui,
         })
     }
     pub(crate) fn worker(&mut self, report: WorkerReport) {
@@ -214,7 +221,9 @@ impl<C: Send + 'static> Bootstrap<C> {
     pub(crate) fn tick(&mut self) {
         let now = self.clock.now();
         self.transfers.expire(now.0);
+        self.ui.poll(now);
         self.expire_storage(now);
+        self.refresh_settings();
         let effects = self.sources.tick(now, &self.out);
         self.effects(effects);
         self.app.tick();
@@ -225,6 +234,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             self.sources.deadline(),
             self.pending.as_ref().map(|p| p.deadline),
             self.retry_storage,
+            self.ui.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -364,6 +374,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                     }
                 }
                 self.initialized = true;
+                self.ui.platform = caps.iter().any(|v| v == "platform");
                 Ok(
                     json!({"rpcVersion":"1.0.0","capabilities":self.descriptors.keys().map(String::as_str).chain(["environment","filterSound"]).collect::<Vec<_>>(),"problems":self.problems}),
                 )
@@ -401,6 +412,10 @@ impl<C: Send + 'static> Bootstrap<C> {
             "config.patch" if self.state.is_some() && self.deferred.is_none() => self.patch(p),
             "config.patch" | "targets.start" => Err(Fault::Startup),
             "storage.complete" if self.state.is_some() => self.complete(p),
+            "platform.complete" if self.ui.platform => self.ui.complete(p),
+            "filters.inspect_uploaded" if self.state.is_some() => {
+                filters::inspect(&self.document, p, self.transfers.take("filter").ok())
+            }
             "config.get" if self.state.is_some() => self
                 .state
                 .as_ref()
@@ -412,7 +427,8 @@ impl<C: Send + 'static> Bootstrap<C> {
                 filters::plan(&self.document, p, self.transfers.take("filter").ok())
             }
             "sources.status" if self.state.is_some() => {
-                self.sources.status(p, &self.document)?;
+                let effects = self.sources.status(p, &self.document)?;
+                self.effects(effects);
                 Ok(json!({}))
             }
             "process.snapshot" | "process.complete" | "process.failed" if self.state.is_some() => {

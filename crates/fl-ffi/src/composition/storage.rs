@@ -25,7 +25,7 @@ fn primary<'a>(status: &str, data: &'a [u8]) -> Result<Primary<'a>> {
     }
 }
 impl<C: Send + 'static> Bootstrap<C> {
-    fn bindings(&self) -> Bindings {
+    pub(super) fn bindings(&self) -> Bindings {
         Bindings::new(Generation(self.generation.0 + 1), self.descriptors.clone())
     }
     fn activate(&mut self, pipelines: PipelineSet) -> Result<()> {
@@ -80,42 +80,46 @@ impl<C: Send + 'static> Bootstrap<C> {
         )
     }
     pub(super) fn patch(&mut self, p: &Value) -> Result<Value> {
-        if self.pending.is_some() {
-            return Err(Fault::Busy);
+        self.stage(
+            Revision(number(p, "revision")?),
+            ConfigPatch::from_json(p["patch"].clone()).map_err(|_| Fault::Invalid)?,
+        )
+        .map_err(|fault| match fault {
+            fl_rpc::RpcFault::Conflict { current } => Fault::Conflict(current.0),
+            fl_rpc::RpcFault::Busy => Fault::Busy,
+            _ => Fault::Invalid,
+        })?;
+        Ok(json!({"operationId":self.operation}))
+    }
+    pub(super) fn stage(
+        &mut self,
+        revision: Revision,
+        patch: ConfigPatch,
+    ) -> std::result::Result<(), fl_rpc::RpcFault> {
+        use fl_rpc::RpcFault;
+        if self.pending.is_some() || self.deferred.is_some() || self.ui.mutating() {
+            return Err(RpcFault::Busy);
         }
         let registry = self.bindings();
-        let state = self.state.as_mut().ok_or(Fault::Startup)?;
+        let state = self.state.as_mut().ok_or(RpcFault::Busy)?;
         let command = self
             .config
-            .prepare_patch(
-                state,
-                Revision(number(p, "revision")?),
-                ConfigPatch::from_json(p["patch"].clone()).map_err(|_| Fault::Invalid)?,
-                &registry,
-            )
-            .map_err(|fault| match fault {
-                ConfigFault::Conflict { current } => Fault::Conflict(current.0),
-                ConfigFault::ReconciliationRequired => Fault::Busy,
-                _ => Fault::Invalid,
-            })?;
+            .prepare_patch(state, revision, patch, &registry)?;
         let StorageCommand::Write { ref key, .. } = command else {
-            return Err(Fault::Startup);
+            return Err(RpcFault::Internal);
         };
+        let key = key.clone();
         if !state
             .pending_pipelines()
             .is_some_and(|p| self.app.check_install(p))
+            || self.send_storage(command).is_err()
         {
-            state.cancel_before_dispatch(key);
-            return Err(Fault::Busy);
-        }
-        let key = key.clone();
-        if let Err(fault) = self.send_storage(command) {
             if let Some(state) = self.state.as_mut() {
                 state.cancel_before_dispatch(&key);
             }
-            return Err(fault);
+            return Err(RpcFault::Busy);
         }
-        Ok(json!({"operationId":self.operation}))
+        Ok(())
     }
     fn send_storage(&mut self, cmd: StorageCommand) -> Result<()> {
         let now = self.clock.now();
@@ -228,6 +232,11 @@ impl<C: Send + 'static> Bootstrap<C> {
         if let Some(problem) = decision.problem() {
             self.problems.insert(problem.diagnostic().0.0);
         }
+        let finished = !matches!(
+            decision,
+            CommitDecision::ReadBack(_) | CommitDecision::ReadBackUnavailable
+        );
+        let activated = matches!(decision, CommitDecision::Activated { .. });
         match decision {
             CommitDecision::Activated { pipelines, .. } => {
                 self.activate(pipelines)?;
@@ -250,6 +259,20 @@ impl<C: Send + 'static> Bootstrap<C> {
                     .insert(ConfigProblem::WriteFailed.diagnostic().0.0);
             }
             _ => {}
+        }
+        if activated && self.ui.platform {
+            self.ui.settings_dirty = true;
+            self.refresh_settings();
+        }
+        if finished && let Some(id) = self.ui.patch.take() {
+            self.ui.ready.push((
+                id,
+                if activated {
+                    Ok(json!({"revision":self.document["revision"]}))
+                } else {
+                    Err(fl_rpc::RpcFault::Internal)
+                },
+            ));
         }
         Ok(json!({"revision":self.document["revision"],"problems":self.problems}))
     }
