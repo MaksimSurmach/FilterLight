@@ -62,6 +62,8 @@ pub(crate) struct Bootstrap<C> {
     generation: Generation,
     deferred: Option<fl_engine::pipeline::PipelineSet>,
     pending: Option<storage::Pending>,
+    retry_storage: Option<MonoTime>,
+    late_storage_replies: u64,
     operation: u64,
     reported: BTreeSet<(ProblemCode, Subject)>,
     problems: BTreeSet<&'static str>,
@@ -152,6 +154,8 @@ impl<C: Send + 'static> Bootstrap<C> {
             generation: Generation(0),
             deferred: None,
             pending: None,
+            retry_storage: None,
+            late_storage_replies: 0,
             operation: 0,
             reported: BTreeSet::new(),
             problems,
@@ -220,6 +224,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             self.app.next_deadline(),
             self.sources.deadline(),
             self.pending.as_ref().map(|p| p.deadline),
+            self.retry_storage,
         ]
         .into_iter()
         .flatten()
@@ -430,6 +435,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 );
                 view["lastOrigin"] = json!(self.last_origin);
                 view["rejectedOpens"] = json!(self.rejected);
+                view["lateStorageReplies"] = json!(self.late_storage_replies);
                 Ok(view)
             }
             "config.load" | "env.report" | "sources.status" => Err(Fault::Startup),

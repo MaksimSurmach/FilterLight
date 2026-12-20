@@ -20,4 +20,3 @@ fl-rpc = { version = "0.1.0", path = "../fl-rpc" }
 fl-plugin-webhook = { version = "0.1.0", path = "../../plugins/webhook" }
 fl-plugin-mqtt = { version = "0.1.0", path = "../../plugins/mqtt" }
 fl-plugin-home-assistant = { version = "0.1.0", path = "../../plugins/home-assistant" }
-humantime = "=2.4.0"

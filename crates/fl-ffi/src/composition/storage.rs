@@ -153,6 +153,12 @@ impl<C: Send + 'static> Bootstrap<C> {
         Ok(())
     }
     pub(super) fn expire_storage(&mut self, now: MonoTime) {
+        if self.retry_storage.is_some_and(|deadline| deadline <= now) {
+            self.retry_storage = None;
+            if let Some(command) = self.state.as_mut().and_then(ConfigState::retry_read_back) {
+                self.read_back(command);
+            }
+        }
         if let Some(pending) = &self.pending
             && pending.deadline <= now
         {
@@ -166,13 +172,32 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         }
     }
+    fn read_back(&mut self, command: StorageCommand) {
+        let StorageCommand::ReadPrimary { key, attempt } = &command else {
+            return;
+        };
+        let key = key.clone();
+        let attempt = *attempt;
+        if self.send_storage(command).is_err() {
+            // Return the transaction to its retryable phase if Q4 is full.
+            if let Some(state) = self.state.as_mut() {
+                state.finish_commit(StorageResult::ReadPrimary {
+                    key: &key,
+                    attempt,
+                    primary: Primary::Unavailable,
+                });
+            }
+            self.retry_storage = Some(self.clock.now().after(Duration::from_secs(10)));
+        }
+    }
     pub(super) fn complete(&mut self, p: &Value) -> Result<Value> {
         let id = number(p, "operationId")?;
-        let pending = self
-            .pending
-            .as_ref()
-            .filter(|x| x.id == id)
-            .ok_or(Fault::Invalid)?;
+        let Some(pending) = self.pending.as_ref().filter(|x| x.id == id) else {
+            // Once the deadline passes only a matching read-back can establish
+            // the active revision. A late reply must not kill the host pump.
+            self.late_storage_replies = self.late_storage_replies.saturating_add(1);
+            return Ok(json!({"ignored":true}));
+        };
         let state = self.state.as_mut().ok_or(Fault::Startup)?;
         let readback;
         let result = if let Some(attempt) = pending.attempt {
@@ -214,7 +239,16 @@ impl<C: Send + 'static> Bootstrap<C> {
                     self.problems.remove(issue.diagnostic().0.0);
                 }
             }
-            CommitDecision::ReadBack(command) => self.send_storage(command)?,
+            CommitDecision::ReadBack(command) => self.read_back(command),
+            CommitDecision::ReadBackUnavailable => {
+                self.retry_storage = Some(self.clock.now().after(Duration::from_secs(10)));
+            }
+            CommitDecision::NotCommitted => {
+                self.problems
+                    .remove(ConfigProblem::CommitUnknown.diagnostic().0.0);
+                self.problems
+                    .insert(ConfigProblem::WriteFailed.diagnostic().0.0);
+            }
             _ => {}
         }
         Ok(json!({"revision":self.document["revision"],"problems":self.problems}))

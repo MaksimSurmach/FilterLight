@@ -217,8 +217,134 @@ fn stopped_source_rejects_late_process_completion() {
     sources
         .status(&json!({"game":"poe1","running":false}), &config())
         .unwrap();
-    let events=sources.processes("process.complete",&json!({"operationId":1,"process":{"pid":37,"processStartTime":"2026-01-01T01:00:00Z","exePath":exe}}),t,humantime::parse_rfc3339("2026-01-01T01:02:04Z").unwrap()).unwrap();
+    let events=sources.processes("process.complete",&json!({"operationId":1,"process":{"pid":37,"processStartTime":"2026-01-01T01:00:00Z","exePath":exe}}),t,fl_runtime::application::parse_utc("2026-01-01T01:02:04Z").unwrap()).unwrap();
     assert!(events.iter().any(|e|matches!(e,SessionEffect::Verification(VerifyDecision::Accepted{payload,..}) if !sources.current(payload))));
+}
+
+#[test]
+fn late_storage_reply_cannot_abort_readback_or_activate_a_revision() {
+    use fl_domain::time::{Clock, MonoTime};
+    use fl_runtime::{host_dispatch::Outbox, ingress::channel};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+        time::SystemTime,
+    };
+    struct Manual(AtomicU64);
+    impl Clock for Manual {
+        fn now(&self) -> MonoTime {
+            MonoTime(Duration::from_secs(self.0.load(Ordering::Relaxed)))
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + self.now().0
+        }
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _guard = runtime.enter();
+    let clock = Arc::new(Manual(AtomicU64::new(0)));
+    let out = Outbox::default();
+    let dispatcher = out.clone();
+    let (sent, received) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        dispatcher.dispatch(|_, bytes| {
+            let packet: Value = serde_json::from_slice(&bytes).unwrap();
+            sent.send(packet["method"].clone()).is_ok()
+        })
+    });
+    let (ingress, _rx) = channel();
+    let secrets = super::Secrets::new(out.clone(), clock.clone());
+    let mut actor = super::Bootstrap::new(
+        clock.clone(),
+        out,
+        ingress,
+        std::convert::identity,
+        runtime.handle().clone(),
+        secrets,
+    )
+    .unwrap();
+    actor
+        .request(
+            "core.init",
+            &json!({"capabilities":["process","storage","src.filterSound"]}),
+        )
+        .unwrap();
+    let doc = encode(&serde_json::to_vec(&config()).unwrap());
+    actor
+        .request(
+            "config.chunk",
+            &json!({"slot":"primary","offset":0,"data":doc}),
+        )
+        .unwrap();
+    actor
+        .request(
+            "config.load",
+            &json!({"primary":"found","lastGood":"missing"}),
+        )
+        .unwrap();
+    actor.request("targets.start", &json!({})).unwrap();
+    let write = actor
+        .request(
+            "config.patch",
+            &json!({"revision":1,"patch":[{"op":"add","path":"/app","value":{"uiPort":54321}}]}),
+        )
+        .unwrap();
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(3)).unwrap(),
+        "storage.write"
+    );
+    clock.0.store(11, Ordering::Relaxed);
+    actor.tick();
+    let read = actor.operation;
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(3)).unwrap(),
+        "storage.read"
+    );
+    let reply = actor
+        .request(
+            "storage.complete",
+            &json!({"operationId":write["operationId"],"outcome":"Committed"}),
+        )
+        .unwrap();
+    assert_eq!(reply["ignored"], true);
+    assert!(actor.problems.contains("storage.commit_unknown"));
+    actor
+        .request(
+            "storage.complete",
+            &json!({"operationId":read,"primary":"failed"}),
+        )
+        .unwrap();
+    clock.0.store(22, Ordering::Relaxed);
+    actor.tick();
+    assert!(actor.operation > read);
+    assert_eq!(
+        received.recv_timeout(Duration::from_secs(3)).unwrap(),
+        "storage.read"
+    );
+    actor.out.close().unwrap();
+    thread.join().unwrap().unwrap();
+    actor
+        .request(
+            "config.chunk",
+            &json!({"slot":"readback","offset":0,"data":doc}),
+        )
+        .unwrap();
+    actor
+        .request(
+            "storage.complete",
+            &json!({"operationId":actor.operation,"primary":"found"}),
+        )
+        .unwrap();
+    assert!(!actor.problems.contains("storage.commit_unknown"));
+    assert_eq!(actor.request("config.get", &json!({})).unwrap(), config());
+    assert_eq!(
+        actor.request("status.snapshot", &json!({})).unwrap()["lateStorageReplies"],
+        1
+    );
 }
 
 #[test]

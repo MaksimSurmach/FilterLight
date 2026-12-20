@@ -8,6 +8,7 @@ mod supervisor;
 mod traces;
 
 pub use bindings::Bindings;
+pub use projection::{parse_utc, stamp};
 pub use registration::{RegisteredPlugins, register_plugins};
 
 use crate::plugins::{
@@ -37,7 +38,7 @@ use fl_engine::{
     state::MAX_RUNS,
     targets::{LifecycleResult, PLUGIN_PANICKED, TargetPhase, TargetState},
 };
-use projection::{SOUND_SOURCE, action_event, game, problem, scalar, session, stamp};
+use projection::{SOUND_SOURCE, action_event, game, problem, scalar, session};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

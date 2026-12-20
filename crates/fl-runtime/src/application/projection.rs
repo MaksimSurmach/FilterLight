@@ -17,12 +17,21 @@ pub(super) fn scalar(value: u64) -> u64 {
     value.min(MAX_JSON_INTEGER)
 }
 
-pub(super) fn stamp(time: SystemTime) -> String {
+pub fn parse_utc(value: &str) -> Option<SystemTime> {
+    if !value.ends_with('Z') || value.as_bytes().get(10) != Some(&b'T') {
+        return None;
+    }
+    value.parse::<jiff::Timestamp>().ok()?.try_into().ok()
+}
+
+pub fn stamp(time: SystemTime) -> String {
     // The checked range is RFC 3339's four-digit year range after UNIX_EPOCH.
     let supported = time
         .duration_since(UNIX_EPOCH)
         .is_ok_and(|since| since.as_secs() < 253_402_300_800);
-    humantime::format_rfc3339_nanos(if supported { time } else { UNIX_EPOCH }).to_string()
+    jiff::Timestamp::try_from(if supported { time } else { UNIX_EPOCH })
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_string()
 }
 
 pub(super) fn game(value: Game) -> &'static str {

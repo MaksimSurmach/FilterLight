@@ -76,7 +76,7 @@ fn pid(v: &Value) -> Result<NonZeroU32> {
         .ok_or(Fault::Invalid)
 }
 pub(super) fn instant(v: &Value) -> Result<SystemTime> {
-    humantime::parse_rfc3339(v.as_str().ok_or(Fault::Invalid)?).map_err(|_| Fault::Invalid)
+    fl_runtime::application::parse_utc(v.as_str().ok_or(Fault::Invalid)?).ok_or(Fault::Invalid)
 }
 fn process(p: &Value) -> Result<ProcessFacts> {
     Ok(ProcessFacts {
@@ -347,7 +347,7 @@ impl Sources {
         p["processes"].as_array().into_iter().flatten().filter_map(|item|{
             let s=self.sessions.session(pid(&item["pid"]).ok()?)?;
             let game=match s.game{Game::Poe1=>"poe1",Game::Poe2=>"poe2"};
-            Some(json!({"game":game,"sessionId":{"pid":s.id.pid.get(),"processStartTime":humantime::format_rfc3339(s.id.process_start_time).to_string()}}))
+            Some(json!({"game":game,"sessionId":{"pid":s.id.pid.get(),"processStartTime":fl_runtime::application::stamp(s.id.process_start_time)}}))
         }).collect()
     }
 
