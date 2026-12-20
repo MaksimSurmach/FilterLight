@@ -46,6 +46,21 @@
       "template": "This target is unavailable. FilterLight skips its actions while it is unavailable. Check the target connection, then run a health check.",
       "parameters": {}
     },
+    "pipeline.invalid": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight disabled this pipeline because its saved configuration is invalid. Review the pipeline settings and save the corrected configuration.",
+      "parameters": {}
+    },
+    "pipeline.window_limit": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight skipped this event because too many pipeline groups are active. Review the coalescing and throttle settings.",
+      "parameters": {}
+    },
+    "pipeline.stage_fault": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not process a stage in this pipeline. This run ended. Review the pipeline settings and rerun the action.",
+      "parameters": {}
+    },
     "plugin.execution_failed": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not complete an action through this integration. Check the target connection and the integration settings.",
