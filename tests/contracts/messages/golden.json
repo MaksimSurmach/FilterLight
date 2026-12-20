@@ -543,6 +543,26 @@
       "text": "Unknown error (unknown.error)."
     }
   },
+  "config.invalid": {
+    "code": "config.invalid",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "config.invalid",
+      "severity": "Error",
+      "text": "FilterLight could not load usable settings. External actions are disabled. Review the saved configuration or complete setup to continue."
+    }
+  },
+  "config.unsupported_version": {
+    "code": "config.unsupported_version",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "config.unsupported_version",
+      "severity": "Error",
+      "text": "This FilterLight version cannot read the saved configuration. Changes are disabled to preserve the file. Open it with a compatible FilterLight version."
+    }
+  },
   "filter.invalid": {
     "code": "filter.invalid",
     "severity": "Error",

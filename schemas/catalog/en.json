@@ -156,6 +156,16 @@
       "template": "FilterLight could not load the saved configuration and restored the last known good copy. Review your settings before saving changes.",
       "parameters": {}
     },
+    "config.invalid": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not load usable settings. External actions are disabled. Review the saved configuration or complete setup to continue.",
+      "parameters": {}
+    },
+    "config.unsupported_version": {
+      "defaultSeverity": "Error",
+      "template": "This FilterLight version cannot read the saved configuration. Changes are disabled to preserve the file. Open it with a compatible FilterLight version.",
+      "parameters": {}
+    },
     "filter.invalid": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not prepare the filter because {reason}. Check the local filter and sound settings, then try again.",

@@ -1,4 +1,5 @@
 pub mod arbiter;
+pub mod config;
 pub mod context;
 #[path = "loop/mod.rs"]
 pub mod core_loop;
