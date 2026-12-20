@@ -209,6 +209,24 @@ fn platform_completions_are_private_and_late_results_are_discarded() {
 }
 
 #[test]
+fn platform_timeout_keeps_its_code_and_discards_native_details() {
+    Fixture::run(|f| {
+        let receipt = f.call("filters.inspect", json!({"game":"poe1","path":"template"}));
+        let id = receipt["operationId"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("operation-")
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        f.actor.request("platform.complete",&json!({"operationId":id,"error":{"code":"rpc.timeout","message":"private fixture"}})).unwrap();
+        let events = f.completions();
+        assert_eq!(events[0]["params"]["error"]["data"]["code"], "rpc.timeout");
+        assert!(!events[0].to_string().contains("private fixture"));
+    })
+}
+
+#[test]
 fn fallback_snapshot_carries_both_catalog_parameters() {
     Fixture::run(|f| {
         f.actor.request("env.report",&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"failed","oplock":"detected"})).unwrap();

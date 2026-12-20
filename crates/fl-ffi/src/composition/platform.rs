@@ -26,6 +26,7 @@ impl Services {
                 Err(RpcFault::invalid("/params"))
             }
             (None, Some(err)) if err["code"] == "rpc.busy" => Err(RpcFault::Busy),
+            (None, Some(err)) if err["code"] == "rpc.timeout" => Err(RpcFault::Timeout),
             _ => Err(RpcFault::Internal),
         };
         self.ready.push((id, result));
