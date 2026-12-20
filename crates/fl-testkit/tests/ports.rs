@@ -5,6 +5,69 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, UNIX_EPOCH};
 
 #[test]
+fn host_completions_preserve_identity_and_typed_failure() {
+    let host = RecordingHost::new(2);
+    let submit = |revision| {
+        host.submit(HostRequest {
+            command: HostCommand::CommitConfig {
+                revision: Revision(revision),
+                bytes: Box::default(),
+            },
+            deadline: MonoTime(Duration::from_secs(2)),
+        })
+        .unwrap()
+    };
+    let first = submit(1);
+    let second = submit(2);
+    let mut replies = host
+        .drain()
+        .unwrap()
+        .into_iter()
+        .rev()
+        .map(|(id, request)| {
+            let HostCommand::CommitConfig { revision, .. } = request.command else {
+                panic!()
+            };
+            HostCompletion {
+                id,
+                result: if id == first {
+                    Err(HostFault::Timeout)
+                } else {
+                    Ok(HostReply::ConfigCommitted(revision))
+                },
+            }
+        });
+    let success = replies.next().unwrap();
+    assert_eq!(success.id, second);
+    assert!(matches!(
+        success.result,
+        Ok(HostReply::ConfigCommitted(Revision(2)))
+    ));
+    let failure = replies.next().unwrap();
+    assert_eq!(failure.id, first);
+    assert!(matches!(failure.result, Err(HostFault::Timeout)));
+}
+
+#[test]
+fn worker_only_secret_port_can_report_missing_without_exposing_a_lease() {
+    struct Missing;
+    impl SecretPort for Missing {
+        fn read(&self, _: SecretRef, _: MonoTime) -> PluginFuture<Result<SecretLease, HostFault>> {
+            Box::pin(async { Err(HostFault::Missing) })
+        }
+    }
+    let port: &dyn SecretPort = &Missing;
+    let mut read = port.read(
+        SecretRef::parse("secret://test/missing").unwrap(),
+        MonoTime::default(),
+    );
+    assert!(matches!(
+        read.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+        Poll::Ready(Err(HostFault::Missing))
+    ));
+}
+
+#[test]
 fn virtual_clock_advances_without_sleep() {
     let mut clock = VirtualClock::new(UNIX_EPOCH);
     let deadline = clock.now().after(Duration::from_secs(3));

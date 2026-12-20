@@ -2,6 +2,8 @@
 
 The engine holds typed values from this crate. Wire conversion, OS adapters, concrete plugins and task scheduling live outside it. All exported traits are object-safe. Domain IDs and values are internal types. Validate wire constraints at the boundary before constructing them.
 
+The shared engine and runtime ports live together in fl-domain so each consumer depends on the same definitions without importing the other. The host returns a typed HostCompletion for each submitted operation. Check both the operation ID and the response variant before applying a result. Drop late responses. A worker calls SecretPort directly and drops the future on cancellation or deadline. Only that worker receives the lease. Unsupported optional plugin operations are expected outcomes recorded in the trace.
+
 - `HostPort::submit` is a nonblocking handoff. Reserve a completion slot first. Rejecting a request leaves no outstanding operation. Match asynchronous completions by operation ID. A process lookup obtains a lifetime, never a PID-only session.
 - A `Clock` returns both wall time and monotonic elapsed time. Only monotonic values participate in deadlines. Replay uses independent sequential IDs and seeded jitter. A stage receives a separate state slot per compiled stage and grouping key. Dropping, holding and skipping work are ordinary outcomes.
 - The runtime validates plugin settings and resolves secret references into worker-only leases before setup. A handle binds target identity and generation. Pass only validated, non-secret parameters in an intent. Keep lease bytes out of config, traces and diagnostics. The core retains neither connections nor leases.
