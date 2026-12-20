@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using FilterLight.Platform.Audio;
+
+namespace FilterLight.Platform.Filters;
+
+public enum GameId { Poe1, Poe2 }
+public sealed record SoundPreparation(string EventName, string OwnedWavPath, ApprovedAudioInput Input);
+/// The Rust planner renders FilterBytes against the fresh generation directory supplied by the host.
+public sealed record GenerationPlan(GameId Game, Guid Generation, byte[] FilterBytes,
+    string? SourceSha256, IReadOnlyList<SoundPreparation> Sounds);
+public sealed record PublishResult(string? Error, IReadOnlyList<string> LongSounds);
+public enum Integrity { Healthy, Restored, Busy, Failed }
+public sealed record EventCheck(string EventName, Integrity State)
+{
+    public string? Error => State == Integrity.Failed ? "sound.restore_failed" : null;
+}
+public sealed record IntegrityReport(bool FilterCurrent, IReadOnlyList<EventCheck> Sounds);
+public interface IFilterPublisher
+{
+    Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct);
+    Task<IntegrityReport> CheckAsync(GameId game, CancellationToken ct);
+}
+
+// One binding per confirmed game/filter destination. Never take paths from a recovery journal.
+public sealed class FilterPublisher : IFilterPublisher
+{
+    private sealed record Manifest(Guid Generation, string? SourceHash, Dictionary<string, string> Assets);
+    private readonly GameId game;
+    private readonly string? original;
+    private readonly string destination;
+    private readonly string owned;
+    private readonly IAudioImporter importer;
+    private readonly Action<string, string>? verifyPlaceholder;
+
+    public FilterPublisher(GameId game, string ownedDirectory, string? originalFilter, string generatedFilter,
+        IAudioImporter importer, Action<string, string>? verifyPlaceholder = null)
+    {
+        this.game = game;
+        this.importer = importer;
+        this.verifyPlaceholder = verifyPlaceholder;
+        original = originalFilter;
+        destination = generatedFilter;
+        owned = ownedDirectory;
+    }
+
+    private string GameName => game == GameId.Poe1 ? "poe1" : "poe2";
+    public string SoundDirectory(Guid id) => Path.Combine(owned, id.ToString("N"), GameName,
+        verifyPlaceholder == null ? "plain" : "cloudfiles");
+    public string BackupDirectory(Guid id) => Path.Combine(owned, id.ToString("N"), GameName, "backup");
+
+    private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    private static string DigestFile(string path)
+    {
+        using var stream = LocalFiles.Read(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static void WriteNew(string path, byte[] bytes)
+    {
+        LocalFiles.Validate(path);
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Write(bytes);
+        file.Flush(true);
+    }
+
+    private static void Replace(string path, byte[] bytes, bool overwrite, CancellationToken ct, bool repair = false)
+    {
+        LocalFiles.Validate(path);
+        var temporary = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
+        WriteNew(temporary, bytes);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            // Even a reader sharing delete must defer repair. Windows requires our
+            // exclusive probe to close before renaming over the old file.
+            if (repair && overwrite)
+                File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None).Dispose();
+            File.Move(temporary, path, overwrite);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private string Journal(string hash) => Path.Combine(owned, GameName + "-" + Digest(Encoding.UTF8.GetBytes(destination)) + "-" + hash + ".json");
+
+    private Manifest Current()
+    {
+        using var stream = LocalFiles.Read(Journal(DigestFile(destination)));
+        var manifest = JsonSerializer.Deserialize<Manifest>(stream);
+        if (manifest?.Assets == null || manifest.Generation == Guid.Empty) throw new InvalidDataException();
+        foreach (var name in manifest.Assets.Keys) ValidateName(name);
+        return manifest;
+    }
+
+    private static void ValidateName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException();
+    }
+
+    private static bool Recoverable(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException;
+
+    public async Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            LocalFiles.Validate(destination);
+            if (plan.Game != game || plan.Generation == Guid.Empty ||
+                !destination.EndsWith(".filter", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(original, destination, StringComparison.OrdinalIgnoreCase) ||
+                (original != null && !string.Equals(Path.GetDirectoryName(original), Path.GetDirectoryName(destination), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException();
+
+            var root = SoundDirectory(plan.Generation);
+            var backup = BackupDirectory(plan.Generation);
+            LocalFiles.Validate(root);
+            LocalFiles.Validate(backup);
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(backup);
+            WriteNew(Path.Combine(backup, ".reserved"), []);
+            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in plan.Sounds)
+            {
+                ct.ThrowIfCancellationRequested();
+                ValidateName(item.EventName);
+                var file = item.EventName + ".wav";
+                var path = Path.Combine(root, file);
+                if (path != item.OwnedWavPath || plan.FilterBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(path)) < 0)
+                    throw new InvalidDataException();
+                var audio = await importer.ImportAsync(item.Input, ct).ConfigureAwait(false);
+                if (audio.Warning != null) warnings.Add(item.EventName);
+                var hash = Digest(audio.Wave);
+                hashes.Add(item.EventName, hash);
+                var spare = Path.Combine(backup, file);
+                WriteNew(spare, audio.Wave);
+                WriteNew(path, audio.Wave);
+                verifyPlaceholder?.Invoke(path, item.EventName);
+                if (DigestFile(spare) != hash || DigestFile(path) != hash) throw new InvalidDataException();
+            }
+
+            // The filter's own hash selects the manifest on restart, even across a crash at rename.
+            using var source = original == null ? null : LocalFiles.Read(original);
+            var sourceHash = source == null ? null : Convert.ToHexString(SHA256.HashData(source));
+            if (!string.Equals(sourceHash, plan.SourceSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            bool overwrite = File.Exists(destination);
+            if (overwrite) _ = Current();
+            var journal = Journal(Digest(plan.FilterBytes));
+            Replace(journal, JsonSerializer.SerializeToUtf8Bytes(new Manifest(plan.Generation, sourceHash, hashes)), true, ct);
+            Replace(destination, plan.FilterBytes, overwrite, ct);
+            return new(null, warnings);
+        }
+        catch (InvalidAudioException) { return new("sound.invalid_audio", []); }
+        catch (Exception ex) when (Recoverable(ex)) { return new("filter.publish_failed", []); }
+    }
+
+    public Task<IntegrityReport> CheckAsync(GameId game, CancellationToken ct) =>
+        Task.Run(() => Check(game, ct), ct);
+
+    private IntegrityReport Check(GameId requested, CancellationToken ct)
+    {
+        if (game != requested) throw new ArgumentOutOfRangeException(nameof(requested));
+        Manifest manifest;
+        try { manifest = Current(); }
+        catch (Exception ex) when (Recoverable(ex)) { return new(false, []); }
+        bool current;
+        try { current = (original == null ? null : DigestFile(original)) == manifest.SourceHash; }
+        catch (Exception ex) when (Recoverable(ex)) { current = false; }
+
+        List<EventCheck> checks = [];
+        foreach (var (name, hash) in manifest.Assets)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var path = Path.Combine(SoundDirectory(manifest.Generation), name + ".wav");
+                var state = Integrity.Healthy;
+                LocalFiles.Validate(path);
+                if (!File.Exists(path) || DigestFile(path) != hash)
+                {
+                    using var backup = LocalFiles.Read(Path.Combine(BackupDirectory(manifest.Generation), name + ".wav"));
+                    if (backup.Length > AudioImporter.Limit) throw new InvalidDataException();
+                    var bytes = new byte[backup.Length];
+                    backup.ReadExactly(bytes);
+                    if (Digest(bytes) != hash) throw new InvalidDataException();
+                    Replace(path, bytes, File.Exists(path), ct, repair: true);
+                    state = Integrity.Restored;
+                }
+                verifyPlaceholder?.Invoke(path, name);
+                checks.Add(new(name, state));
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33) { checks.Add(new(name, Integrity.Busy)); }
+            catch (Exception ex) when (Recoverable(ex)) { checks.Add(new(name, Integrity.Failed)); }
+        }
+        return new(current, checks);
+    }
+}

@@ -3,6 +3,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" />
+    <EmbeddedResource Include="../../sounds/default-whistle.wav" LogicalName="DefaultWhistle" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <InternalsVisibleTo Include="FilterLight.Tests" />
   </ItemGroup>

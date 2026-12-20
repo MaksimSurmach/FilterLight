@@ -1,0 +1,111 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using FilterLight.Platform.Audio;
+using FilterLight.Platform.Filters;
+using Xunit;
+
+namespace FilterLight.Tests.Filters;
+
+public sealed class PublishTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory().FullName;
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private string Original => Path.Combine(root, "input.filter");
+    private string Destination => Path.Combine(root, "generated.filter");
+    private FilterPublisher Publisher => new(GameId.Poe1, root, Original, Destination, new AudioImporter());
+    public PublishTests() => File.WriteAllText(Original, "Show");
+    public void Dispose() => Directory.Delete(root, true);
+
+    private GenerationPlan Plan(string? input = null)
+    {
+        var id = Guid.NewGuid();
+        var directory = Publisher.SoundDirectory(id);
+        var a = Path.Combine(directory, "a.wav");
+        var b = Path.Combine(directory, "b.wav");
+        var filter = Encoding.UTF8.GetBytes($"Show\n CustomAlertSound \"{a}\"\nShow\n CustomAlertSound \"{b}\"\n");
+        return new(GameId.Poe1, id, filter, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Original))),
+            [new("a", a, new()), new("b", b, new(input))]);
+    }
+
+    private async Task<GenerationPlan> Publish()
+    {
+        var plan = Plan();
+        Assert.Null((await Publisher.PublishAsync(plan, Token)).Error);
+        Assert.Equal(plan.FilterBytes, File.ReadAllBytes(Destination));
+        Assert.Equal("Show", File.ReadAllText(Original));
+        return plan;
+    }
+
+    [Fact]
+    public async Task MissingSoundIsRestoredAndDamagedBackupIsIsolated()
+    {
+        var plan = await Publish();
+        var a = plan.Sounds[0].OwnedWavPath;
+        var b = plan.Sounds[1].OwnedWavPath;
+        var expected = File.ReadAllBytes(a);
+        File.Delete(a);
+        File.Delete(Path.Combine(Publisher.BackupDirectory(plan.Generation), "b.wav"));
+        File.WriteAllText(b, "damaged");
+        File.Delete(Original);
+        var report = await Publisher.CheckAsync(GameId.Poe1, Token);
+        Assert.False(report.FilterCurrent);
+        Assert.Equal(Integrity.Restored, report.Sounds[0].State);
+        Assert.Equal("sound.restore_failed", report.Sounds[1].Error);
+        Assert.Equal(expected, File.ReadAllBytes(a));
+        Assert.Equal("damaged", File.ReadAllText(b));
+    }
+
+    [Fact]
+    public async Task BusySoundIsNotOverwritten()
+    {
+        var a = (await Publish()).Sounds[0].OwnedWavPath;
+        File.WriteAllText(a, "damaged");
+        using (File.Open(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Equal(Integrity.Busy, (await Publisher.CheckAsync(GameId.Poe1, Token)).Sounds[0].State);
+            Assert.Equal("damaged", File.ReadAllText(a));
+        }
+        Assert.Equal(Integrity.Restored, (await Publisher.CheckAsync(GameId.Poe1, Token)).Sounds[0].State);
+    }
+
+    [Fact]
+    public async Task InterruptedPublishPreservesPreviousSet()
+    {
+        var first = await Publish();
+        var next = Plan();
+        using (File.OpenRead(Destination))
+            Assert.Equal("filter.publish_failed", (await Publisher.PublishAsync(next, Token)).Error);
+        Assert.True(File.Exists(next.Sounds[1].OwnedWavPath));
+        Assert.Equal(first.FilterBytes, File.ReadAllBytes(Destination));
+        File.Delete(first.Sounds[0].OwnedWavPath);
+        Assert.Equal(Integrity.Restored, (await Publisher.CheckAsync(GameId.Poe1, Token)).Sounds[0].State);
+        await Publish();
+        Assert.True(File.Exists(first.Sounds[0].OwnedWavPath));
+    }
+
+    [Fact]
+    public async Task FakeWavAndStaleSourcesDoNotReplaceWorkingGeneration()
+    {
+        var first = await Publish();
+        var fake = Path.Combine(root, "fake.wav");
+        File.WriteAllText(fake, "not a sound");
+        Assert.Equal("sound.invalid_audio", (await Publisher.PublishAsync(Plan(fake), Token)).Error);
+        var stale = Plan();
+        File.AppendAllText(Original, "\nHide");
+        Assert.Equal("filter.publish_failed", (await Publisher.PublishAsync(stale, Token)).Error);
+        Assert.Equal(first.FilterBytes, File.ReadAllBytes(Destination));
+        Assert.All((await Publisher.CheckAsync(GameId.Poe1, Token)).Sounds, s => Assert.Equal(Integrity.Healthy, s.State));
+    }
+
+    [Fact]
+    public async Task UnownedOutputIsNeverOverwritten()
+    {
+        File.WriteAllText(Destination, "user filter");
+        Assert.Equal("filter.publish_failed", (await Publisher.PublishAsync(Plan(), Token)).Error);
+        Assert.Equal("user filter", File.ReadAllText(Destination));
+    }
+}
