@@ -140,7 +140,26 @@ fn startup_loads_config_before_sources() {
         "core.startup_failed"
     );
     host.load(config());
+    host.call("targets.start", json!({}));
+    host.call("system.report", json!({"kind":"suspended"}));
+    host.call("system.report", json!({"kind":"resumed"}));
+    host.call(
+        "system.report",
+        json!({"kind":"networkChanged","lan":"reachable","internet":"unknown"}),
+    );
     assert_eq!(host.call("config.get", json!({}))["revision"], 1);
+}
+
+#[test]
+fn approved_ini_keys_come_from_nested_settings_only() {
+    let frame = json!({"kind":"iniObservation","game":"poe1","sourceGeneration":1,"itemFilter":"wrong.filter","settings":{"itemFilter":"own.filter","itemFilterLoadedSuccessfully":"previous.filter"}});
+    let observation = super::sources::ini(&frame).unwrap();
+    assert_eq!(observation.item_filter, Some("own.filter"));
+    assert_eq!(
+        observation.item_filter_loaded_successfully,
+        Some("previous.filter")
+    );
+    assert!(super::sources::ini(&json!({"itemFilter":"wrong.filter"})).is_err());
 }
 
 #[test]

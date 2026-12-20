@@ -15,10 +15,10 @@ use fl_engine::{
 use fl_plugin_webhook::{ReqwestTransport, WebhookPlugin, encode_invocation};
 use fl_rpc::bootstrap::{Fault, Result, Transfers};
 use fl_runtime::{
-    application::{Application, Bindings},
+    application::{Application, Bindings, RegisteredPlugins, register_plugins},
     host_dispatch::{Kind, Outbox},
     ingress::Ingress,
-    plugins::{PluginRegistry, PluginRuntime, WorkerReport},
+    plugins::{PluginRuntime, WorkerReport},
 };
 pub(crate) use secrets::Secrets;
 use serde_json::{Value, json};
@@ -93,8 +93,7 @@ impl<C: Send + 'static> Bootstrap<C> {
         executor: Handle,
         secrets: Secrets,
     ) -> Result<Self> {
-        let mut registry = PluginRegistry::default();
-        let mut descriptors = BTreeMap::new();
+        let mut plugins = Vec::new();
         let mut problems = BTreeSet::new();
         let secrets = Arc::new(secrets);
         match ReqwestTransport::new(Duration::from_secs(3)) {
@@ -105,10 +104,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                     clock.clone(),
                 ));
                 let manifest = plugin.manifest();
-                descriptors.insert(manifest.id.0.clone(), manifest.actions.clone());
-                registry
-                    .register(manifest, plugin)
-                    .map_err(|_| Fault::Startup)?;
+                plugins.push((manifest, plugin as Arc<dyn ActionPlugin>));
             }
             Err(_) => {
                 problems.insert("webhook.unavailable");
@@ -120,20 +116,17 @@ impl<C: Send + 'static> Bootstrap<C> {
             clock.clone(),
         ) {
             Ok((manifest, plugin)) => {
-                descriptors.insert(manifest.id.0.clone(), manifest.actions.clone());
-                registry
-                    .register(manifest, plugin)
-                    .map_err(|_| Fault::Startup)?;
+                plugins.push((manifest, plugin as Arc<dyn ActionPlugin>));
             }
             Err(_) => {
                 problems.insert("ha.unavailable");
             }
         }
-        let (manifest, plugin) = fl_plugin_mqtt::registration(clock.clone(), secrets.clone());
-        descriptors.insert(manifest.id.0.clone(), manifest.actions.clone());
-        registry
-            .register(manifest, plugin)
-            .map_err(|_| Fault::Startup)?;
+        plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
+        let RegisteredPlugins {
+            registry,
+            descriptors,
+        } = register_plugins(plugins).map_err(|_| Fault::Startup)?;
         let runtime = PluginRuntime::new(
             Handle::current(),
             executor,
@@ -236,6 +229,7 @@ impl<C: Send + 'static> Bootstrap<C> {
         for effect in effects {
             match effect {
                 SessionEffect::Started(session) => {
+                    self.app.game_started(session);
                     let name = match session.game {
                         fl_domain::ids::Game::Poe1 => "poe1",
                         fl_domain::ids::Game::Poe2 => "poe2",
@@ -279,13 +273,7 @@ impl<C: Send + 'static> Bootstrap<C> {
     }
     fn context(&mut self, p: &Value) -> Result<()> {
         if p["kind"] == "iniObservation" {
-            self.app.ini(
-                sources::game(p)?,
-                fl_engine::context::IniObservation {
-                    item_filter: p["itemFilter"].as_str(),
-                    item_filter_loaded_successfully: p["itemFilterLoadedSuccessfully"].as_str(),
-                },
-            );
+            self.app.ini(sources::game(p)?, sources::ini(p)?);
             return Ok(());
         }
         let session = self.sources.confirmed(p)?;
@@ -310,6 +298,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .collect::<Result<Vec<_>>>()?;
             self.app.context_lines(source, &lines, at);
         }
+        self.sources.context_recovered(session.game);
         Ok(())
     }
 
@@ -376,6 +365,27 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             "config.chunk" if self.initialized => self.transfers.upload(p, now.0),
             "config.load" if self.initialized && self.state.is_none() => self.load(p),
+            "system.report" if self.state.is_some() => {
+                use fl_engine::health::{Network, Reachability};
+                use fl_runtime::health::SystemObservation;
+                let reach = |k| match fl_rpc::bootstrap::text(p, k)? {
+                    "reachable" => Ok(Reachability::Reachable),
+                    "offline" => Ok(Reachability::Offline),
+                    "unknown" => Ok(Reachability::Unknown),
+                    _ => Err(Fault::Invalid),
+                };
+                let observation = match fl_rpc::bootstrap::text(p, "kind")? {
+                    "suspended" => SystemObservation::Suspended,
+                    "resumed" => SystemObservation::Resumed,
+                    "networkChanged" => SystemObservation::NetworkChanged(Network {
+                        lan: reach("lan")?,
+                        internet: reach("internet")?,
+                    }),
+                    _ => return Err(Fault::Invalid),
+                };
+                self.app.system(observation);
+                Ok(json!({}))
+            }
             "targets.start" if self.state.is_some() => {
                 if let Some(pipelines) = self.deferred.take() {
                     self.app

@@ -56,6 +56,19 @@ pub(super) fn game(p: &Value) -> Result<Game> {
         _ => Err(Fault::Invalid),
     }
 }
+pub(super) fn ini(p: &Value) -> Result<fl_engine::context::IniObservation<'_>> {
+    let settings = p["settings"].as_object().ok_or(Fault::Invalid)?;
+    let value = |key: &str| {
+        settings
+            .get(key)
+            .map(|v| v.as_str().ok_or(Fault::Invalid))
+            .transpose()
+    };
+    Ok(fl_engine::context::IniObservation {
+        item_filter: value("itemFilter")?,
+        item_filter_loaded_successfully: value("itemFilterLoadedSuccessfully")?,
+    })
+}
 fn pid(v: &Value) -> Result<NonZeroU32> {
     v.as_u64()
         .and_then(|n| u32::try_from(n).ok())
@@ -116,13 +129,21 @@ impl Sources {
             json!({"game":name,"source":"filter-sound","detector":detector,"health":{"state":state,"evidence":"Inferred","consecutiveFailures":0,"consecutiveSuccesses":0,"problems":[]}})
         }).collect()
     }
+    pub fn context_recovered(&mut self, g: Game) {
+        if let Some(issues) = self.diagnostics.get_mut(&g) {
+            issues.retain(|code| {
+                !code.starts_with("source.clientlog.") && *code != "source.context_unknown"
+            });
+        }
+    }
     pub fn fault(&mut self, p: &Value) -> Result<()> {
         let g = game(p)?;
         let generation = number(p, "sourceGeneration")?;
-        if self
-            .active
-            .get(&g)
-            .is_some_and(|a| a.generation != generation)
+        if p["source"] != "clientlog"
+            && self
+                .active
+                .get(&g)
+                .is_some_and(|a| a.generation != generation)
         {
             return Err(Fault::Invalid);
         }
