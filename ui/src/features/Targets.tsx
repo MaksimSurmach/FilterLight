@@ -546,7 +546,7 @@ function TargetForm({
                   await actions.client.call("health.check", {
                     subject: { kind: "Target", targetId: original.id },
                   });
-                  return "Health check complete.";
+                  return "Health check requested.";
                 })
               }
             >

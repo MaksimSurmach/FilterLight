@@ -6,6 +6,11 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "rpc.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "The requested resource is unavailable. Refresh Status and retry when it is available.",
+      "parameters": {}
+    },
     "ha.invalid_config": {
       "defaultSeverity": "Error",
       "template": "FilterLight could not prepare the Home Assistant request. Check the server address, token reference, and action settings.",

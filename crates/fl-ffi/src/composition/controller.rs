@@ -127,15 +127,10 @@ impl<C: Send + 'static> Bootstrap<C> {
     }
     pub(crate) fn status(&mut self) -> Value {
         self.reconcile();
-        let mut view = self.app.snapshot();
+        let mut view = self.app.dashboard(50);
         self.sources.project(&mut view, &self.document);
         if let Some(fields) = view.as_object_mut() {
-            fields.remove("events");
-            fields.remove("runTraces");
             fields.remove("revision");
-        }
-        if let Some(runs) = view["recentRuns"].as_array_mut() {
-            runs.truncate(50);
         }
         if view != self.ui.last {
             self.ui.revision = self.ui.revision.saturating_add(1);

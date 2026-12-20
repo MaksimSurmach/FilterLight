@@ -803,6 +803,15 @@ impl<C: Send + 'static> Application<C> {
     }
 
     pub fn snapshot(&self) -> Value {
+        let mut view = self.dashboard(usize::MAX);
+        view["runTraces"] = Value::Array(self.traces.snapshots());
+        view["events"] = Value::Array(self.event_history());
+        view
+    }
+
+    /// Frequent subscriber updates need only the run summaries. Full traces
+    /// stay on the actor until a client requests one by ID.
+    pub fn dashboard(&self, recent_limit: usize) -> Value {
         let config_revision = self
             .pipeline
             .as_ref()
@@ -853,8 +862,23 @@ impl<C: Send + 'static> Application<C> {
                 json!({"game":game(value),"sessions":sessions,"filter":filter})
             })
             .collect();
-        let events: Vec<_> = self
-            .events
+        let mut summary = json!({
+            "mode": format!("{:?}",self.modes.current()),
+            "state": self.overall()
+        });
+        if let Some(severity) = self.problems.active().map(|problem| problem.severity).max() {
+            summary["severity"] = json!(format!("{severity:?}"));
+        }
+        json!({
+            "revision":scalar(self.revision), "configRevision":scalar(config_revision.0), "summary":summary,
+            "games":games, "sources":sources, "targets":target_view, "problems":self.problems.active().map(problem).collect::<Vec<_>>(),
+            "metrics":{"droppedSourceObservations":0,"verifiedObservations":scalar(self.observations)},
+            "recentRuns":self.traces.summaries(recent_limit),"capabilities":[]
+        })
+    }
+
+    fn event_history(&self) -> Vec<Value> {
+        self.events
             .iter()
             .rev()
             .map(|event| {
@@ -868,20 +892,7 @@ impl<C: Send + 'static> Application<C> {
                 );
                 view
             })
-            .collect();
-        let mut summary = json!({
-            "mode": format!("{:?}",self.modes.current()),
-            "state": self.overall()
-        });
-        if let Some(severity) = self.problems.active().map(|problem| problem.severity).max() {
-            summary["severity"] = json!(format!("{severity:?}"));
-        }
-        json!({
-            "revision":scalar(self.revision), "configRevision":scalar(config_revision.0), "summary":summary,
-            "games":games, "sources":sources, "targets":target_view, "problems":self.problems.active().map(problem).collect::<Vec<_>>(),
-            "metrics":{"droppedSourceObservations":0,"verifiedObservations":scalar(self.observations)},
-            "recentRuns":self.traces.summaries(), "runTraces":self.traces.snapshots(), "events":events,"capabilities":[]
-        })
+            .collect()
     }
 
     fn overall(&self) -> &'static str {

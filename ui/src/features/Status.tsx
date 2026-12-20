@@ -273,7 +273,7 @@ export function Status({
           onClick={() =>
             void task.run(async () => {
               await actions.client.call("health.checkAll", {});
-              return "Health check complete.";
+              return "Health check requested.";
             })
           }
         >

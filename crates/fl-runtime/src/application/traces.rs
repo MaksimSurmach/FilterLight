@@ -200,11 +200,12 @@ impl Traces {
         }
     }
 
-    pub fn summaries(&self) -> Vec<Value> {
+    pub fn summaries(&self, limit: usize) -> Vec<Value> {
         self.order
             .iter()
             .rev()
             .filter_map(|id| self.runs.get(id))
+            .take(limit)
             .map(|trace| trace.summary.clone())
             .collect()
     }

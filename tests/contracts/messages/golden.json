@@ -1,4 +1,14 @@
 {
+  "rpc.unavailable": {
+    "code": "rpc.unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "rpc.unavailable",
+      "severity": "Error",
+      "text": "The requested resource is unavailable. Refresh Status and retry when it is available."
+    }
+  },
   "ha.invalid_config": {
     "code": "ha.invalid_config",
     "severity": "Error",

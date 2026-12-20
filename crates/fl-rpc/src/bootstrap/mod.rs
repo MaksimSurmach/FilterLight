@@ -24,7 +24,7 @@ impl Fault {
             Self::Busy => (-32001, "Busy", "rpc.busy"),
             Self::Unknown => (-32601, "Method not found", "rpc.method_not_found"),
             Self::Startup => (-32603, "Initialization failed", "core.startup_failed"),
-            Self::Unavailable => (-32002, "Unavailable", "host.capability_missing"),
+            Self::Unavailable => (-32002, "Unavailable", "rpc.unavailable"),
             Self::Stopping => (-32003, "Stopping", "rpc.stopping"),
         };
         json!({"code":code,"message":message,"data":{"code":key}})
