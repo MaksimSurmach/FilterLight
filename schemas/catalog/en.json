@@ -6,6 +6,16 @@
     "invalidParameters": "FilterLight could not display details for this error ({code})."
   },
   "messages": {
+    "core.ingress_overflow": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight dropped older events because the event queue filled up. New events are still being processed. Check source activity if this continues.",
+      "parameters": {}
+    },
+    "core.control_saturated": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight cannot accept new commands while too many operations are pending. Wait for them to finish and try again.",
+      "parameters": {}
+    },
     "source.fallback_oplock": {
       "defaultSeverity": "Warning",
       "template": "Cloud Files is unavailable because {reason}. FilterLight is using oplock, which may miss repeated drops. {remedy}",

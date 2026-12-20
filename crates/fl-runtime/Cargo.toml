@@ -4,3 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+fl-domain = { version = "0.1.0", path = "../fl-domain" }
+fl-engine = { version = "0.1.0", path = "../fl-engine" }
+tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+fl-testkit = { version = "0.1.0", path = "../fl-testkit" }
+
+[[test]]
+name = "ingress"
+path = "../../tests/scenarios/loop/ingress.rs"

@@ -1,4 +1,24 @@
 {
+  "core.ingress_overflow": {
+    "code": "core.ingress_overflow",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "core.ingress_overflow",
+      "severity": "Warning",
+      "text": "FilterLight dropped older events because the event queue filled up. New events are still being processed. Check source activity if this continues."
+    }
+  },
+  "core.control_saturated": {
+    "code": "core.control_saturated",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "core.control_saturated",
+      "severity": "Error",
+      "text": "FilterLight cannot accept new commands while too many operations are pending. Wait for them to finish and try again."
+    }
+  },
   "source.fallback_oplock": {
     "code": "source.fallback_oplock",
     "severity": "Warning",
