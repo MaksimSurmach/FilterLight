@@ -4,6 +4,23 @@ Status: **approved to start 2026-12-20** (owner). Decomposition by Astra (Codex 
 
 Owner adjustments applied by Claude: P4 release gate removed (owner: audibility/sound-after-crash is not our concern; we only react to the game opening our file).
 
+Linear: [FilterLight MVP](https://linear.app/maxsurm/project/filterlight-mvp-dca25d24320d). Agent labels `fl:astra`, `fl:sol`, `fl:haiku`, `fl:owner`. Blockers are Linear "blocked by" relations matching §7. Linear milestone names differ from the long names in the task bodies: M1 "Detection → core → webhook", M2 "Plugins + reliability", M3 "UI + host", M4 "Discovery spike".
+
+| Task | Linear | Task | Linear | Task | Linear | Task | Linear |
+|---|---|---|---|---|---|---|---|
+| OWNER-1 | MAX-1327 | FL-01 | MAX-1337 | FL-12 | MAX-1367 | FL-24 | MAX-1368 |
+| OWNER-2 | MAX-1328 | FL-02 | MAX-1338 | FL-13 | MAX-1351 | FL-25 | MAX-1334 |
+| OWNER-3 | MAX-1329 | FL-03 | MAX-1339 | FL-14 | MAX-1352 | FL-26 | MAX-1335 |
+| OWNER-4 | MAX-1330 | FL-04 | MAX-1340 | FL-15 | MAX-1353 | FL-27 | MAX-1336 |
+| OWNER-5 | MAX-1331 | FL-05 | MAX-1344 | FL-16 | MAX-1354 | FL-28 | MAX-1341 |
+| OWNER-6 | MAX-1332 | FL-06 | MAX-1345 | FL-17 | MAX-1355 | FL-29 | MAX-1342 |
+| OWNER-7 | MAX-1333 | FL-07 | MAX-1346 | FL-18 | MAX-1356 | FL-30 | MAX-1343 |
+| OWNER-8 | MAX-1369 | FL-08 | MAX-1347 | FL-19 | MAX-1357 | FL-31 | MAX-1348 |
+| OWNER-9 | MAX-1370 | FL-09 | MAX-1360 | FL-20 | MAX-1358 | FL-32 | MAX-1349 |
+| | | FL-10 | MAX-1363 | FL-21 | MAX-1362 | FL-33 | MAX-1350 |
+| | | FL-11 | MAX-1365 | FL-22 | MAX-1364 | FL-34 | MAX-1359 |
+| | | | | FL-23 | MAX-1366 | FL-35 | MAX-1361 |
+
 # FilterLight MVP — Implementation roadmap
 
 **Planning date:** 2026-12-20  
