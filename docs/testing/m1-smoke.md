@@ -139,6 +139,63 @@ delivery, cleanup, file integrity and this restart check.
 | Cloud Files 2 | 770 ms | 371, 373, 375, 380, 380, 380, 382, 382 | 382, 382, 382, 384, 384, 384 | Pass (+2) |
 | Oplock 2 | 781 ms | 369, 371, 373, 374, 377, 377, 377, 379 | 379, 379, 380, 380, 380, 382 | Pass (+3) |
 
+## Longer restart sample after OWNER-9 preflight
+
+On Windows 11 build 26200.6899 at `e246e40`, the eight-cycle baseline
+was still sensitive to late allocations with the managed pool fixed at six.
+Cloud Files measured 382 to 388, 381 to 387 and 385 to 387. The first two
+failed the +3 limit. Oplock measured 376 to 377. All delivered four expected
+webhook requests and preserved both source and audio.
+
+An isolated 32-cycle Cloud Files diagnostic recorded 386 handles at cycle 8,
+390 at cycles 14 through 22 and 391 at cycles 23 through 32. In a separate
+20-cycle diagnostic, Windows Process Snapshotting of the fixture itself
+showed two more thread handles and two more events from cycle 8 to 14.
+File and process handle counts stayed at 80 and 4. These counts do not
+establish ownership or long-term stability.
+
+With 16 warm-up and 16 measured cycles, Cloud Files passed twice (389 to
+390 both times). Oplock failed twice (377 to 381 and 378 to 382). The faster
+Oplock cycle reached its baseline before a thread-count change around 30 s.
+A control that stopped restarting the host after eight cycles and continued
+sampling the idle fixture also saw two more threads and a thread/event pair
+near that time. The later idle handle count fell below its initial value.
+
+The runner now completes at least 16 full cycles and at least 45 seconds
+of warm-up, without sleeping or choosing a baseline by handle count.
+It logs the first qualifying shutdown and compares it with the shutdown
+exactly 16 restarts later. Every shutdown still produces a raw sample.
+Four additional handles still fail. There is no adaptive baseline, retry or
+discount for thread handles. The outer fixture deadline is four minutes
+for the longer run. Per-operation timeouts are unchanged.
+Keep the independent 24-hour soak as a release check.
+
+## Burst cadence
+
+The [Oplock rearm check](../../host/FilterLight.Tests/Oplock/README.md)
+found repeated breaks during a single open. After adding a cancellable
+1 ms rearm pause, the unpaced smoke burst missed an open after two accepted
+observations. Acceptance of an event does not imply the next watch is armed.
+Both smoke modes now request a 50 ms delay between consecutive burst
+inputs, the shortest nominal C12 interval. The 750 ms window must still produce exactly
+one batch of three. All six accepted opens, four requests, two successes
+and two failures are required. The fixture cannot establish loss-free
+detection of back-to-back opens inside the rearm gap.
+
+## Final controlled repeats on Windows 11 build 26200.6899
+
+The four consecutive runs below used the production rearm change at
+`b5f7e45` and the paced reader. Each fresh process recorded six accepted
+events, two successful runs, two intentionally failed runs, no skipped
+runs and four loopback requests. Original and generated audio checks passed.
+
+| Detector | Baseline cycle | Elapsed at baseline | Raw handles at baseline and after 16 stops | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| Oplock 1 | 28 | 45.552 s | 383 → 384 | Pass (+1) |
+| Cloud Files 1 | 18 | 46.522 s | 386 → 389 | Pass (+3) |
+| Oplock 2 | 32 | 46.202 s | 384 → 385 | Pass (+1) |
+| Cloud Files 2 | 18 | 45.786 s | 387 → 390 | Pass (+3) |
+
 ## Evidence limits
 
 The controlled scenario covers one installed-game fixture alias, its local

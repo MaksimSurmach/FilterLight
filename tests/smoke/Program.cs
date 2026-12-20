@@ -10,8 +10,10 @@ namespace FilterLight.Smoke;
 
 internal static class Program
 {
-    private const int WarmupCycles = 8;
-    private const int MeasuredCycles = 6;
+    // See docs/testing/m1-smoke.md for the late thread/event allocations.
+    private const int MinimumWarmupCycles = 16;
+    private static readonly TimeSpan MinimumWarmup = TimeSpan.FromSeconds(45);
+    private const int MeasuredCycles = 16;
     private const int HandleAllowance = 3;
     private const int SampleWorkers = 6;
 
@@ -34,7 +36,7 @@ internal static class Program
             Require(ThreadPool.SetMinThreads(SampleWorkers, minIo) && ThreadPool.SetMaxThreads(SampleWorkers, maxIo),
                 "fixture worker bounds");
             using var profile = new SmokeProfile();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
             return await RunAsync(profile, args[0], timeout.Token);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or OperationCanceledException or
@@ -140,9 +142,11 @@ internal static class Program
             int finalHandles = 0;
             string? activeSound = null;
             var expected = (await new AudioImporter().ImportAsync(new ApprovedAudioInput(), ct)).Wave;
-            for (int cycle = 0; cycle < WarmupCycles + MeasuredCycles; cycle++)
+            int warmupCycles = 0;
+            var elapsed = Stopwatch.StartNew();
+            for (int cycle = 0; warmupCycles == 0 || cycle < warmupCycles + MeasuredCycles; cycle++)
             {
-                var phase = cycle < WarmupCycles ? "warm-up" : "measured";
+                var phase = warmupCycles == 0 ? "warm-up" : "measured";
                 Console.WriteLine($"Starting {mode} {phase} cycle {cycle + 1}");
                 var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
                 CoreClient? core = null;
@@ -181,11 +185,16 @@ internal static class Program
                 GC.Collect();
                 current.Refresh();
                 finalHandles = current.HandleCount;
-                if (cycle == WarmupCycles - 1) baselineHandles = finalHandles;
+                if (warmupCycles == 0 && cycle + 1 >= MinimumWarmupCycles && elapsed.Elapsed >= MinimumWarmup)
+                {
+                    baselineHandles = finalHandles;
+                    warmupCycles = cycle + 1;
+                    Console.WriteLine($"Baseline cycle {warmupCycles} after {elapsed.ElapsedMilliseconds} ms, handles {baselineHandles}");
+                }
                 Console.WriteLine($"Stopped cleanly, handles {finalHandles}, threads {current.Threads.Count}, managed pool {ThreadPool.ThreadCount}");
             }
             Require(recorder.Requests == 4 && !recorder.Pending, "unexpected webhook request");
-            Console.WriteLine($"Verified {mode} warmupCycles={WarmupCycles} measuredCycles={MeasuredCycles} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
+            Console.WriteLine($"Verified {mode} warmupCycles={warmupCycles} measuredCycles={MeasuredCycles} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
             Require(finalHandles <= baselineHandles + HandleAllowance, $"retained handles (baseline {baselineHandles}, final {finalHandles}, allowance {HandleAllowance})");
             Console.WriteLine($"PASS {mode}");
             return 0;
@@ -274,7 +283,13 @@ internal static class Program
         await recorder.ReceiveAsync(1, ct).WaitAsync(TimeSpan.FromSeconds(8), ct);
         await UntilAsync("single run", v => Terminal(v, "Done") == 1);
         Console.WriteLine($"Single latency including 750ms coalescing {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms");
-        for (int i = 2; i <= 4; i++) await OpenAsync(i);
+        for (int i = 2; i <= 4; i++)
+        {
+            // Pace real reader input at the shortest C12 interval. Acceptance
+            // and coalescing are still verified independently through RPC.
+            if (i > 2) await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
+            await OpenAsync(i);
+        }
         await recorder.ReceiveAsync(3, ct).WaitAsync(TimeSpan.FromSeconds(8), ct);
         await UntilAsync("burst", v => Terminal(v, "Done") == 2);
         Require(!recorder.Pending, "duplicate webhook");
