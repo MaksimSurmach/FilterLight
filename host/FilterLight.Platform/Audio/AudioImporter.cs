@@ -88,7 +88,7 @@ public sealed class AudioImporter : IAudioImporter
     }
 }
 
-internal static class LocalFiles
+public static class LocalFiles
 {
     public static void Validate(string path)
     {
