@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -57,29 +59,63 @@ internal sealed class PlatformCallbacks(ISecretStore secrets, HostRpc rpc,
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                response["error"] = new { code = "host.capability_missing" };
+                response["error"] = new { code = "rpc.timeout" };
             }
+            catch (TimeoutException) { response["error"] = new { code = "rpc.timeout" }; }
             catch (BootstrapException ex) { response["error"] = new { code = ex.Code }; }
             catch (SecretStoreException) { response["error"] = new { code = "storage.secret_unavailable" }; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
             {
                 response["error"] = new { code = "host.capability_missing" };
             }
-            catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or JsonException or
-                KeyNotFoundException or InvalidOperationException)
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or JsonException or KeyNotFoundException)
             {
                 response["error"] = new { code = "rpc.invalid_params" };
             }
             catch (CoreException error) when (HostCallbacks.ExpectedReplyFailure(error))
             {
-                response["error"] = new { code = error.Code };
+                string code = error.Status switch
+                {
+                    CoreStatus.Busy => "rpc.busy",
+                    CoreStatus.TimedOut => "rpc.timeout",
+                    _ => "rpc.stopping",
+                };
+                response["error"] = new { code };
+            }
+            catch (Exception error) when (CanIsolate(error))
+            {
+                Trace.TraceError("FilterLight platform request failed unexpectedly (rpc.internal).");
+                response["error"] = new { code = "rpc.internal" };
             }
 
-            if (operation == 0) continue;
-            try { await rpc.CallAsync("platform.complete", response, ct).ConfigureAwait(false); }
-            catch (Exception error) when (HostCallbacks.ExpectedReplyFailure(error)) { }
+            if (operation == 0)
+            {
+                if (response.ContainsKey("error"))
+                    Trace.TraceWarning("FilterLight could not apply the committed platform settings.");
+                continue;
+            }
+
+            using var replyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            replyTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try { await rpc.CallAsync("platform.complete", response, replyTimeout.Token).ConfigureAwait(false); }
+            catch (Exception error) when (HostCallbacks.ExpectedReplyFailure(error))
+            {
+                // A stale or refused reply belongs to this operation.
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                Trace.TraceWarning("FilterLight could not submit a platform completion in time (rpc.timeout).");
+            }
+            catch (Exception error) when (CanIsolate(error))
+            {
+                // Keep later work live. The actor owns the failed operation's deadline.
+                Trace.TraceError("FilterLight could not submit a platform completion (rpc.internal).");
+            }
         }
     }
+
+    internal static bool CanIsolate(Exception error) =>
+        error is not (OperationCanceledException or OutOfMemoryException or AccessViolationException);
 
     private static bool TryRequest(JsonElement request, out long operation, out string method, out JsonElement fields)
     {

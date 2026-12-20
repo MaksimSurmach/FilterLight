@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -43,14 +44,14 @@ internal sealed partial class HostApplication
 
     private Task<JsonElement> ReportSourceAsync(string key, GameSettings? game, SourceStart source, ulong sourceGeneration,
         CancellationToken ct) => rpc.CallAsync("sources.status", new()
-    {
-        ["game"] = key,
-        ["detector"] = source.Detector,
-        ["fileIds"] = source.FileIds,
-        ["executables"] = game?.Executables ?? [],
-        ["sourceGeneration"] = sourceGeneration,
-        ["running"] = source.Running is not null,
-    }, ct);
+        {
+            ["game"] = key,
+            ["detector"] = source.Detector,
+            ["fileIds"] = source.FileIds,
+            ["executables"] = game?.Executables ?? [],
+            ["sourceGeneration"] = sourceGeneration,
+            ["running"] = source.Running is not null,
+        }, ct);
 
     private async Task<object> ExecutePlatformAsync(string method, JsonElement fields, CancellationToken ct)
     {
@@ -62,7 +63,7 @@ internal sealed partial class HostApplication
         try
         {
             var projection = await FetchSettingsAsync(fields, ct).ConfigureAwait(false);
-            await AdoptSettingsAsync(projection, ct).ConfigureAwait(false);
+            await AdoptSettingsAsync(adapter, projection, ct).ConfigureAwait(false);
             if (method == "settings.changed") return new { };
             var key = GameSettings.RequiredText(fields, "game");
             if (!GameSettings.GameKeys.Contains(key, StringComparer.Ordinal)) throw new BootstrapException("rpc.invalid_params");
@@ -93,7 +94,12 @@ internal sealed partial class HostApplication
                 }
                 if (method == "sounds.preview")
                 {
-                    await adapter.PreviewAsync(game, name, ct).ConfigureAwait(false);
+                    using var preview = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    // Owned audio is normalized to at most ten seconds. Give
+                    // playback a short allowance to load and stop the clip.
+                    preview.CancelAfter(TimeSpan.FromSeconds(12));
+                    await adapter.PreviewAsync(game, name, preview.Token).ConfigureAwait(false);
+                    preview.Token.ThrowIfCancellationRequested();
                     return new { };
                 }
                 if (method == "sounds.restore")
@@ -101,7 +107,8 @@ internal sealed partial class HostApplication
                 VerifyImportPath(key, name, GameSettings.RequiredText(fields, "path"));
             }
             if (!GameSettings.Enabled(committed, key)) throw new BootstrapException("host.capability_missing");
-            await ReplaceSourceAsync(adapter, key, game, publish: method != "sources.restart", ct).ConfigureAwait(false);
+            var fault = await ReplaceSourceAsync(adapter, key, game, revision, publish: method != "sources.restart", ct).ConfigureAwait(false);
+            if (fault is not null) throw new BootstrapException(fault);
             return new { };
         }
         finally { transition.Release(); }
@@ -125,7 +132,7 @@ internal sealed partial class HostApplication
         return value;
     }
 
-    private async Task AdoptSettingsAsync(JsonElement projection, CancellationToken ct)
+    private async Task AdoptSettingsAsync(IPlatformGameAssets adapter, JsonElement projection, CancellationToken ct)
     {
         var projectedRevision = projection.GetProperty("revision"u8).GetInt64();
         if (projectedRevision < observedRevision || projectedRevision > 9007199254740991) throw new BootstrapException("rpc.busy");
@@ -153,10 +160,19 @@ internal sealed partial class HostApplication
         UpdateExecutableBindings(games);
         foreach (var key in changed)
         {
+            if (games.TryGetValue(key, out var game) && game is not null)
+            {
+                // Reopen the already published generation with the newly
+                // committed settings. Only an explicit command may publish.
+                await ReplaceSourceAsync(adapter, key, game, projectedRevision, publish: false, ct).ConfigureAwait(false);
+                continue;
+            }
+
             await RetireAsync(key).ConfigureAwait(false);
-            var enabled = games.TryGetValue(key, out var game);
-            var source = new SourceStart(enabled ? "unavailable" : "off", [], Fault: enabled && game is null ? "host.capability_missing" : null);
-            await InstallActivityAsync(key, game, source, NextGeneration(), activate: true, ct).ConfigureAwait(false);
+            var source = games.ContainsKey(key)
+                ? new SourceStart("unavailable", [], Fault: "host.capability_missing")
+                : new SourceStart("off", []);
+            await InstallActivityAsync(key, null, source, NextGeneration(), activate: true, ct).ConfigureAwait(false);
         }
         committed = projection;
         revision = projectedRevision;
@@ -194,22 +210,51 @@ internal sealed partial class HostApplication
         if (activities.TryRemove(key, out var old)) await old.DisposeAsync().ConfigureAwait(false);
     }
 
-    private async Task ReplaceSourceAsync(IPlatformGameAssets adapter, string key, GameSettings game, bool publish, CancellationToken ct)
+    private async Task<string?> ReplaceSourceAsync(IPlatformGameAssets adapter, string key, GameSettings game,
+        long settingsRevision, bool publish, CancellationToken ct)
     {
         var previous = activities.TryGetValue(key, out var prior) && prior.Source.Running is not null;
         await RetireAsync(key).ConfigureAwait(false);
         // Acknowledge the retired observation generation before changing any files.
         await ReportSourceAsync(key, game, new SourceStart("unavailable", []), NextGeneration(), ct).ConfigureAwait(false);
         var sourceGeneration = NextGeneration();
-        var source = await adapter.ReplaceAsync(game, sourceGeneration, revision, publish, rpc, ct).ConfigureAwait(false);
-        if (source.Fault is not null && publish && previous)
+        var source = await StartReplacementAsync(adapter, game, sourceGeneration, settingsRevision, publish, ct).ConfigureAwait(false);
+        var failure = source.Fault;
+        if (failure is not null && publish && previous)
+            source = await StartReplacementAsync(adapter, game, sourceGeneration, settingsRevision, publish: false, ct).ConfigureAwait(false);
+
+        try
         {
-            var recovered = await adapter.ReplaceAsync(game, sourceGeneration, revision, publish: false, rpc, ct).ConfigureAwait(false);
-            await InstallActivityAsync(key, game, recovered, sourceGeneration, activate: true, ct).ConfigureAwait(false);
-            throw new BootstrapException(source.Fault);
+            // The core can reject an older published generation when its file
+            // IDs no longer match the committed event bindings.
+            var reported = source.Fault?.StartsWith("rpc.", StringComparison.Ordinal) == true
+                ? source with { Fault = "host.capability_missing" }
+                : source;
+            await InstallActivityAsync(key, game, reported, sourceGeneration, activate: true, ct).ConfigureAwait(false);
         }
-        await InstallActivityAsync(key, game, source, sourceGeneration, activate: true, ct).ConfigureAwait(false);
-        if (source.Fault is { } fault) throw new BootstrapException(fault);
+        catch (BootstrapException ex) when (source.Running is not null && ex.Code == "rpc.invalid_params")
+        {
+            source = new SourceStart("unavailable", [], Fault: "host.capability_missing");
+            await InstallActivityAsync(key, game, source, NextGeneration(), activate: true, ct).ConfigureAwait(false);
+        }
+        return failure ?? source.Fault;
+    }
+
+    private async Task<SourceStart> StartReplacementAsync(IPlatformGameAssets adapter, GameSettings game,
+        ulong sourceGeneration, long settingsRevision, bool publish, CancellationToken ct)
+    {
+        try
+        {
+            var source = await adapter.ReplaceAsync(game, sourceGeneration, settingsRevision, publish, rpc, ct).ConfigureAwait(false);
+            if (source.Running is null && source.Detector != "off" && source.Fault is null)
+                return source with { Fault = "host.capability_missing" };
+            return source;
+        }
+        catch (Exception ex) when (PlatformCallbacks.CanIsolate(ex))
+        {
+            Trace.TraceError("FilterLight could not start a replacement source (host.capability_missing).");
+            return new SourceStart("unavailable", [], Fault: "host.capability_missing");
+        }
     }
 
     private async Task<object> RestoreAndRearmAsync(IPlatformGameAssets adapter, string key, GameSettings game,
