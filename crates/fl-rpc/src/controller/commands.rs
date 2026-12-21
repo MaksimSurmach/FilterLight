@@ -235,7 +235,16 @@ fn service_params(
     validator: &impl SchemaValidator,
 ) -> Result<(), RpcFault> {
     match method {
-        UiMethod::DiscoveryScan | UiMethod::GamesDiscover => empty(fields),
+        UiMethod::DiscoveryScan => {
+            shape(fields, &[], &["service"])?;
+            if fields.contains_key("service")
+                && !matches!(nonempty(fields, "service")?, "wled" | "hue")
+            {
+                return Err(RpcFault::invalid("/service"));
+            }
+            Ok(())
+        }
+        UiMethod::GamesDiscover => empty(fields),
         UiMethod::ProblemsList | UiMethod::HealthCheckAll | UiMethod::PluginsList => empty(fields),
         UiMethod::ProblemsAck => {
             shape(fields, &["problemId"], &[])?;

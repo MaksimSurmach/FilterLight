@@ -10,6 +10,8 @@ namespace FilterLight.Platform.Discovery;
 
 internal static partial class WindowsDnsSd
 {
+    internal const string WledService = "_wled._tcp.local";
+    internal const string HueService = "_hue._tcp.local";
     internal const string Service = "_home-assistant._tcp.local";
     private const int Pending = 9506;
     // WinDNS can invoke the same callback repeatedly, including after cancellation.
@@ -54,9 +56,12 @@ internal static partial class WindowsDnsSd
         }
     }
 
-    internal static async Task<Announcement[]> FindAsync(int index, Func<bool> current, CancellationToken ct)
+    internal static Task<Announcement[]> FindAsync(int index, Func<bool> current, CancellationToken ct) =>
+        FindAsync(index, current, Service, ct);
+
+    internal static async Task<Announcement[]> FindAsync(int index, Func<bool> current, string service, CancellationToken ct)
     {
-        var query = new Query(index, Service);
+        var query = new Query(index, service);
         if (ct.IsCancellationRequested || !query.Start()) return [];
         try
         {
@@ -103,7 +108,7 @@ internal static partial class WindowsDnsSd
         internal TaskCompletionSource<(IPAddress? Address, ushort Port)> Response { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private nint token;
-        private bool Browsing => name == Service;
+        private bool Browsing => name is Service or WledService or HueService;
 
         internal string[] Names() { lock (expires) return expires.Keys.ToArray(); }
         internal long Expires(string instance) { lock (expires) return expires.GetValueOrDefault(instance); }
@@ -111,8 +116,8 @@ internal static partial class WindowsDnsSd
         internal void Observe(string instance, uint ttl)
         {
             instance = instance.TrimEnd('.');
-            if (!instance.EndsWith("." + Service, StringComparison.OrdinalIgnoreCase)) return;
-            var label = instance.AsSpan(0, instance.Length - Service.Length - 1);
+            if (!Browsing || !instance.EndsWith("." + name, StringComparison.OrdinalIgnoreCase)) return;
+            var label = instance.AsSpan(0, instance.Length - name.Length - 1);
             if (label.Length is < 1 or > 63 || label.ContainsAny('.', '\\') || instance.Any(char.IsControl)) return;
             lock (expires)
             {

@@ -63,6 +63,18 @@ public sealed class HomeAssistantDiscoveryTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discovery.FindAsync(new CancellationToken(true)));
     }
 
+    [Theory]
+    [InlineData(WindowsDnsSd.WledService, WindowsDnsSd.HueService)]
+    [InlineData(WindowsDnsSd.HueService, WindowsDnsSd.WledService)]
+    public void LightingBrowsersOnlyReturnTheRequestedService(string service, string other)
+    {
+        var query = new WindowsDnsSd.Query(4, service);
+        query.Observe("Lamp." + other, 30);
+        query.Observe("Lamp." + WindowsDnsSd.Service, 30);
+        query.Observe("Lamp." + service, 30);
+        Assert.Equal("Lamp." + service, Assert.Single(query.Names()));
+    }
+
     [Fact]
     public void BrowseRejectsForeignNamesAndRetractsGoodbyes()
     {

@@ -153,6 +153,7 @@ fn safe_paths(paths: &[String]) -> Vec<String> {
         "secrets",
         "headers",
         "url",
+        "service",
         "healthUrl",
         "token",
         "password",

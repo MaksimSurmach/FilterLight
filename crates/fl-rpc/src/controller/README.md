@@ -21,7 +21,7 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | sounds.upload.chunk | uploadId, offset and base64 data |
 | sounds.upload.finish, sounds.upload.cancel | uploadId |
 | plugins.validate | target conforming to TargetConfig |
-| discovery.scan | Empty object. Returns bounded, unverified Home Assistant addresses through an operation receipt. |
+| discovery.scan | Empty object for Home Assistant, or optional `service` set to `wled` or `hue`. Returns bounded, unverified numeric HTTP suggestions through an operation receipt. |
 | plugins.discover | Saved Home Assistant targetId and current revision. Returns a read-only light and scene inventory through an operation receipt. |
 | plugins.testAction | targetId, action, params, confirmed and optional revision |
 | pipeline.dryRun | game, type and optional name |

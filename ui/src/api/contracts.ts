@@ -146,7 +146,7 @@ interface Params {
   "pipeline.dryRun": EventRequest;
   "pipeline.testEvent": EventRequest & { confirmed: true };
   "plugins.list": Empty;
-  "discovery.scan": Empty;
+  "discovery.scan": { service?: "wled" | "hue" };
   "plugins.discover": { targetId: string; revision: number };
   "plugins.testAction": {
     revision?: number;

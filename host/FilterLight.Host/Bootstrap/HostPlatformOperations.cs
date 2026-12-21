@@ -7,11 +7,14 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FilterLight.Platform.Audio;
+using FilterLight.Platform.Discovery;
 
 namespace FilterLight.Host.Bootstrap;
 
 internal sealed partial class HostApplication
 {
+    private readonly HomeAssistantDiscovery wledDiscovery = HomeAssistantDiscovery.ForLighting(hueBridge: false);
+    private readonly HomeAssistantDiscovery hueDiscovery = HomeAssistantDiscovery.ForLighting(hueBridge: true);
     private static readonly string[] GameSections = ["games", "sources", "filters", "sounds"];
 
     private ulong NextGeneration() => (ulong)Interlocked.Increment(ref generation);
@@ -77,7 +80,14 @@ internal sealed partial class HostApplication
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
-            return new { urls = await findHomeAssistant(timeout.Token).ConfigureAwait(false) };
+            Func<CancellationToken, Task<string[]>> scan = GameSettings.Text(fields, "service") switch
+            {
+                null => findHomeAssistant,
+                "wled" => wledDiscovery.FindAsync,
+                "hue" => hueDiscovery.FindAsync,
+                _ => throw new BootstrapException("rpc.invalid_params"),
+            };
+            return new { urls = await scan(timeout.Token).ConfigureAwait(false) };
         }
         if (method is not ("settings.changed" or "filters.inspect" or "filters.generate" or "filters.regenerate" or
             "sources.restart" or "sources.recheck" or "sounds.import" or "sounds.restore" or "sounds.preview" or "sounds.upload.finish"))

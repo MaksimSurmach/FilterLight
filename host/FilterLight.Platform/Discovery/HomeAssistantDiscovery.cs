@@ -19,8 +19,14 @@ public sealed class HomeAssistantDiscovery
     private readonly Func<int, IPAddress, bool> direct;
     private readonly Action<NetworkAddressChangedEventHandler, bool> watch;
     private int active;
+    private bool RequirePort80 { get; init; }
 
     public HomeAssistantDiscovery() : this(PrivateLinks.Read, WindowsDnsSd.FindAsync, PrivateLinks.IsDirect) { }
+
+    public static HomeAssistantDiscovery ForLighting(bool hueBridge) =>
+        new(PrivateLinks.Read, (index, current, ct) => WindowsDnsSd.FindAsync(index, current,
+            hueBridge ? WindowsDnsSd.HueService : WindowsDnsSd.WledService, ct), PrivateLinks.IsDirect)
+        { RequirePort80 = !hueBridge };
 
     internal HomeAssistantDiscovery(Func<Link[]> links, Browse browse,
         Func<int, IPAddress, bool> direct, Action<NetworkAddressChangedEventHandler, bool>? watch = null)
@@ -84,7 +90,7 @@ public sealed class HomeAssistantDiscovery
             foreach (var record in results.SelectMany(batch => batch))
             {
                 ct.ThrowIfCancellationRequested();
-                if (record.Port == 0 || record.ExpiresAt <= Environment.TickCount64 ||
+                if (record.Port == 0 || (RequirePort80 && record.Port != 80) || record.ExpiresAt <= Environment.TickCount64 ||
                     !after.Any(link => link.Eligible && link.Index == record.Index && link.Contains(record.Address)) ||
                     after.Any(link => link.Local.Equals(record.Address)) || !direct(record.Index, record.Address)) continue;
                 urls.Add(FormattableString.Invariant($"http://{record.Address}:{record.Port}"));
