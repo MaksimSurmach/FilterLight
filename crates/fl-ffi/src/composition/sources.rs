@@ -146,6 +146,10 @@ impl Sources {
             .is_some_and(|active| active.generation == candidate.generation)
     }
 
+    pub fn session_active(&self, session: VerifiedSession) -> bool {
+        self.sessions.session(session.id.pid) == Some(session)
+    }
+
     pub fn diagnostics(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.diagnostics.values().flatten().copied()
     }

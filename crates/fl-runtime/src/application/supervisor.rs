@@ -279,7 +279,7 @@ impl<C: Send + 'static> Application<C> {
     }
 
     pub fn game_started(&mut self, session: VerifiedSession) {
-        if self.stopping || self.health.suspended {
+        if self.stopping {
             return;
         }
         if self
@@ -288,9 +288,13 @@ impl<C: Send + 'static> Application<C> {
             .or_default()
             .insert(session.id)
         {
-            self.health
-                .manager
-                .game_started(session.game, &*self.clock, &mut self.health.jitter);
+            if !self.health.suspended {
+                self.health.manager.game_started(
+                    session.game,
+                    &*self.clock,
+                    &mut self.health.jitter,
+                );
+            }
             self.bump();
         }
     }

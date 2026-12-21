@@ -88,9 +88,12 @@ records its own coalesced count.
    at least two distinct armed sound IDs opens within 50 ms and no file ID repeats. Release
    incomplete scans at the window boundary and admit a one-sound set without a hold. Oplock
    origin confidence is low. Cloud Files accepts verified opens without this hold.
-4. **Enrich and route.** Emit verified drops and normalize supported lifecycle and context
-   events. The host tails approved `Client.txt` lines from the end of the file for a confirmed
-   lifetime, with bounded byte offsets and line buffers. Rotation, truncation or session change
+4. **Enrich and route.** Recheck that the attributed lifetime is still verified before routing
+   a drop. A Cloud Files lookup can establish that lifetime and route the first drop before the
+   first process poll. Normalize supported lifecycle and context events with their verified
+   lifetime. A known exit retains the verified identity of the lifetime that ended. The host
+   tails approved `Client.txt` lines from the end of the file for a confirmed lifetime, with
+   bounded byte offsets and line buffers. Rotation, truncation or session change
    resets context independently of detector generation. The parser extracts only approved facts,
    such as a zone change or death. The dashboard, traces and action payloads do not get raw logs
    or private chat.
@@ -118,6 +121,10 @@ references, condition depth, target resource relationships and each action's dec
 schema. Compile the result to an immutable revisioned pipeline set indexed by trigger. All
 matching pipelines can contribute intents. Within an event, process pipelines by descending
 priority and then stable ID, and preserve action order within a pipeline.
+
+A real game event must carry a verified session snapshot for its game before pipeline matching.
+This applies in Live and Log only even if the pipeline has no `require_game_session` stage.
+Dry Run, confirmed Test Event and Test Action use their explicit test paths.
 
 | Stage | Semantics |
 | --- | --- |

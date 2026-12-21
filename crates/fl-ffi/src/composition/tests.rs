@@ -447,6 +447,58 @@ fn storage_failure_preserves_previous_pipeline() {
 }
 
 #[test]
+fn first_cloud_files_open_can_establish_a_session_before_the_first_process_poll() {
+    let exe = r"C:\Fixture\Controlled.exe";
+    let start_time = "2026-01-01T01:00:00.1234567Z";
+    let mut document = config();
+    document["app"] = json!({"executionMode":"logOnly"});
+    document["targets"] = json!([{"id":"local","name":"Fixture","plugin":"webhook","config":{"url":"http://127.0.0.1:1/capture"}}]);
+    document["pipelines"] = json!([{"id":"notify","name":"Notify","trigger":{"type":"drop"},"stages":[],"actions":[{"target":"local","action":"post","params":{}}]}]);
+    let mut host = Host::new();
+    host.init();
+    host.load(document);
+    host.call("env.report",json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"detected","oplock":"pending"}));
+    host.call("sources.status",json!({"game":"poe1","running":true,"sourceGeneration":1,"detector":"cloudfiles","fileIds":["currency"],"executables":[exe]}));
+    host.call("targets.start", json!({}));
+    assert_eq!(
+        host.call("status.snapshot", json!({}))["runTraces"],
+        json!([])
+    );
+
+    host.push(exe);
+    let lookup_id = loop {
+        let packet = host.packets.recv_timeout(Duration::from_secs(8)).unwrap();
+        if packet["method"] == "process.lookup" {
+            break packet["params"]["operationId"].clone();
+        }
+        host.notifications.push(packet);
+    };
+    host.call("process.complete", json!({"operationId":lookup_id,"process":{"pid":37,"processStartTime":start_time,"exePath":exe}}));
+
+    let accepted = host.call("status.snapshot", json!({}));
+    assert_eq!(accepted["lastOrigin"], "high");
+    assert_eq!(
+        accepted["events"][0]["sessionId"]["processStartTime"],
+        start_time
+    );
+    assert_eq!(
+        accepted["runTraces"][0]["intents"][0]["reason"],
+        "runtime.log_only"
+    );
+
+    let exited_at =
+        fl_runtime::application::stamp(std::time::SystemTime::now() + Duration::from_secs(1));
+    host.call(
+        "process.snapshot",
+        json!({"startedAt":exited_at,"processes":[],"uninspected":[]}),
+    );
+    host.push(exe);
+    let retired = host.until("status.snapshot", |v| v["lastOrigin"] == "session_ended");
+    assert_eq!(retired["games"][0]["sessions"], json!([]));
+    assert_eq!(retired["runTraces"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn verified_open_reaches_webhook_and_foreign_open_never_reaches_plugin() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();

@@ -16,7 +16,7 @@ use fl_domain::{
 };
 use fl_engine::{
     config::{ConfigService, ConfigState},
-    sessions::{SessionEffect, VerifyDecision},
+    sessions::{SessionEffect, VerifyDecision, VerifyDrop},
 };
 use fl_plugin_home_assistant::{HomeAssistantPlugin, ReqwestHaTransport};
 use fl_plugin_webhook::{ReqwestTransport, WebhookPlugin, encode_invocation};
@@ -279,6 +279,11 @@ impl<C: Send + 'static> Bootstrap<C> {
                     payload,
                     confidence,
                 }) if !self.stopping && self.sources.current(&payload) => {
+                    if !self.sources.session_active(session) {
+                        self.rejected = self.rejected.saturating_add(1);
+                        self.last_origin = Some(VerifyDrop::ProcessInfoUnavailable.code());
+                        continue;
+                    }
                     self.last_origin = Some(match confidence {
                         fl_engine::sessions::AttributionConfidence::High => "high",
                         fl_engine::sessions::AttributionConfidence::Low => "low",

@@ -250,12 +250,11 @@ impl PipelineRuntime {
         now: MonoTime,
         ids: &mut impl IdSource,
     ) -> Vec<RunOutput> {
-        let mut outputs = self.advance(now, ids);
-        let snapshot = Arc::clone(&self.current);
         let (session_id, context) = match &session {
             SessionSnapshot::Verified { id, game, context } if *game == event.game => {
                 (Some(*id), context.clone())
             }
+            _ if !event.test => return Vec::new(),
             _ => (
                 None,
                 GameContext {
@@ -265,6 +264,8 @@ impl PipelineRuntime {
                 },
             ),
         };
+        let mut outputs = self.advance(now, ids);
+        let snapshot = Arc::clone(&self.current);
         for index in snapshot.matches(event.kind, event.game, event.name.as_ref()) {
             let pipeline = &snapshot.entries[index];
             let Some(run_id) = ids.next_id().map(RunId) else {

@@ -296,6 +296,7 @@ fn verified_open_reaches_the_registered_worker_and_records_a_terminal_run() {
         let mut harness = Harness::new(false);
         harness.configure(&document(7, false, false), 3);
         harness.drain().await;
+        harness.app.game_started(fixture_session());
         harness.verified(10);
         harness.drain().await;
 
@@ -324,10 +325,72 @@ fn verified_open_reaches_the_registered_worker_and_records_a_terminal_run() {
 }
 
 #[test]
+fn sound_open_cannot_establish_or_revive_a_game_session() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        let mut config = document(1, false, false);
+        config["pipelines"][0]["stages"] = json!([]);
+        harness.configure(&config, 1);
+        harness.drain().await;
+
+        let verified = fixture_session();
+        harness.verified(1);
+        assert_eq!(harness.app.snapshot()["events"], json!([]));
+        assert_eq!(harness.app.snapshot()["runTraces"], json!([]));
+
+        harness.app.game_started(verified);
+        harness.verified(2);
+        harness.drain().await;
+        assert_eq!(harness.app.snapshot()["events"][0]["eventId"], "2");
+        assert_eq!(
+            harness.app.snapshot()["runTraces"][0]["summary"]["outcome"],
+            "ok"
+        );
+
+        harness.app.ended(verified);
+        let mut replacement = verified;
+        replacement.id.process_start_time += Duration::from_secs(1);
+        harness.app.game_started(replacement);
+        harness.verified(3);
+        harness.drain().await;
+
+        let view = harness.app.snapshot();
+        assert_eq!(view["events"].as_array().unwrap().len(), 1);
+        assert_eq!(view["runTraces"].as_array().unwrap().len(), 1);
+        assert_eq!(view["games"][0]["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(harness.calls.lock().unwrap().payloads.len(), 1);
+    });
+}
+
+#[test]
+fn a_session_verified_during_suspend_accepts_observations_after_resume() {
+    use crate::health::SystemObservation;
+
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(1, true, false), 1);
+        harness.app.system(SystemObservation::Suspended);
+        harness.app.game_started(fixture_session());
+        harness.verified(1);
+        assert_eq!(harness.app.snapshot()["events"], json!([]));
+
+        harness.app.system(SystemObservation::Resumed);
+        harness.verified(2);
+        let view = harness.app.snapshot();
+        assert_eq!(view["events"][0]["eventId"], "2");
+        assert_eq!(
+            view["runTraces"][0]["intents"][0]["reason"],
+            "runtime.log_only"
+        );
+    });
+}
+
+#[test]
 fn log_only_keeps_the_trace_and_never_starts_an_external_worker() {
     pause(async {
         let mut harness = Harness::new(false);
         harness.configure(&document(5, true, false), 1);
+        harness.app.game_started(fixture_session());
         harness.verified(11);
         harness.drain().await;
         let view = harness.app.snapshot();
@@ -349,6 +412,7 @@ fn failed_plugin_setup_is_a_problem_while_verified_events_continue() {
         let mut harness = Harness::new(true);
         harness.configure(&document(1, false, false), 1);
         harness.drain().await;
+        harness.app.game_started(fixture_session());
         harness.verified(1);
         harness.drain().await;
         let view = harness.app.snapshot();
@@ -380,6 +444,7 @@ fn shutting_down_cancels_the_held_continuation_and_releases_the_target() {
         let mut harness = Harness::new(false);
         harness.configure(&document(2, false, true), 1);
         harness.drain().await;
+        harness.app.game_started(fixture_session());
         harness.verified(1);
         assert_eq!(harness.app.snapshot()["recentRuns"][0]["state"], "Held");
         assert!(harness.app.next_deadline().is_some());
@@ -399,6 +464,7 @@ fn trailing_burst_delivers_one_action_with_the_frozen_count() {
         let mut harness = Harness::new(false);
         harness.configure(&document(2, false, true), 1);
         harness.drain().await;
+        harness.app.game_started(fixture_session());
         harness.verified(10);
         harness.verified(11);
         assert!(harness.calls.lock().unwrap().payloads.is_empty());
@@ -425,6 +491,7 @@ fn stale_preflight_rejects_reinstallation_without_changing_the_active_binding() 
 
         let stale = harness.compile(&config, Generation(2));
         assert!(!harness.app.check_install(&stale));
+        harness.app.game_started(fixture_session());
         harness.verified(10);
         harness.drain().await;
 
@@ -794,6 +861,7 @@ fn resume_discards_elapsed_burst_without_blocking_a_fresh_action() {
         let mut harness = Harness::new(false);
         harness.configure(&document(2, false, true), 1);
         harness.drain().await;
+        harness.app.game_started(fixture_session());
         harness.verified(1);
 
         harness
@@ -873,6 +941,7 @@ fn direct_test_action_validates_parameters_and_uses_shared_worker_and_trace() {
         assert!(harness.app.feedback(run, intent, false));
         // A live event shares the same resource and must progress without
         // inheriting the direct test's trace, mode, or payload.
+        harness.app.game_started(fixture_session());
         harness.verified(200);
         harness.drain().await;
         let trace = harness.app.run(run).unwrap();
@@ -927,6 +996,7 @@ fn pipeline_and_test_action_share_effect_duration_and_keep_active_generation() {
         harness.app.configure(&document, pipelines, generation);
         harness.drain().await;
 
+        harness.app.game_started(fixture_session());
         let now = harness.clock.now();
         harness.verified(200);
         harness.drain().await;
@@ -1009,6 +1079,7 @@ fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
                 .test_event(ConfirmedTest::new(event.clone(), true).unwrap()),
             Err(ModeFault::ExecutionSuppressed)
         );
+        harness.app.game_started(fixture_session());
         harness.verified(200);
         harness.drain().await;
         assert!(harness.calls.lock().unwrap().payloads.is_empty());

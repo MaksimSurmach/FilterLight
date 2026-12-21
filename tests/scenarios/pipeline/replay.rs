@@ -131,6 +131,14 @@ fn session(game: Game, pid: u32) -> SessionSnapshot {
     }
 }
 
+fn session_with_unknown_town() -> SessionSnapshot {
+    let mut verified = session(Game::Poe1, 7);
+    if let SessionSnapshot::Verified { context, .. } = &mut verified {
+        context.is_town = Fact::Unknown;
+    }
+    verified
+}
+
 fn feed(runtime: &mut PipelineRuntime, ids: &mut Ids, at: u64, name: &str) -> Vec<RunOutput> {
     let id = ids.0.saturating_add(100);
     runtime.process_event(
@@ -349,7 +357,7 @@ fn unknown_town_does_not_pass_negation_and_policy_is_applied_after_evaluation() 
         PipelineRuntime::new(compile(&config, &Registry, CompileMode::LivePatch).unwrap());
     let outputs = pipeline.process_event(
         event(1, 0, Game::Poe1, "chaos"),
-        SessionSnapshot::NoSession,
+        session_with_unknown_town(),
         ms(0),
         &mut Ids::default(),
     );
@@ -367,28 +375,67 @@ fn unknown_town_does_not_pass_negation_and_policy_is_applied_after_evaluation() 
 }
 
 #[test]
-fn require_session_bypass_is_reserved_for_explicit_test_events() {
+fn real_game_events_require_a_matching_verified_session_before_creating_a_run() {
+    let mut pipeline = PipelineRuntime::new(fixture_set(1, Vec::new()));
+    let mut ids = Ids::default();
+    for rejected in [
+        SessionSnapshot::NoSession,
+        SessionSnapshot::Ambiguous,
+        SessionSnapshot::TestEvent,
+        session(Game::Poe2, 7),
+    ] {
+        assert!(
+            pipeline
+                .process_event(event(1, 0, Game::Poe1, "chaos"), rejected, ms(0), &mut ids)
+                .is_empty()
+        );
+    }
+    assert_eq!(ids.0, 0);
+    let accepted = pipeline.process_event(
+        event(2, 1, Game::Poe1, "chaos"),
+        session(Game::Poe1, 7),
+        ms(1),
+        &mut ids,
+    );
+    assert_eq!(scheduled(&accepted).len(), 1);
+}
+
+#[test]
+fn verified_lifecycle_events_are_eligible_for_pipeline_matching() {
+    for (wire_kind, kind) in [
+        ("game_started", EventKind::GameStarted),
+        ("game_exited", EventKind::GameExited),
+    ] {
+        let mut pipeline_config = entry("lifecycle", Vec::new());
+        pipeline_config["trigger"]["type"] = json!(wire_kind);
+        let compiled = compile(
+            &source_config(1, vec![pipeline_config]),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+        .unwrap();
+        let mut pipeline = PipelineRuntime::new(compiled);
+        let mut lifecycle = event(1, 0, Game::Poe1, "");
+        let event = Arc::get_mut(&mut lifecycle).unwrap();
+        event.kind = kind;
+        event.name = None;
+        let outputs = pipeline.process_event(
+            lifecycle,
+            session(Game::Poe1, 7),
+            ms(0),
+            &mut Ids::default(),
+        );
+        assert_eq!(scheduled(&outputs).len(), 1);
+    }
+}
+
+#[test]
+fn explicit_test_events_keep_the_require_session_stage_bypass() {
     let mut pipeline = PipelineRuntime::new(fixture_set(
         1,
         vec![json!({"stageId":"session","use":"require_game_session"})],
     ));
     let mut ids = Ids::default();
-    let regular = pipeline.process_event(
-        event(1, 0, Game::Poe1, "chaos"),
-        SessionSnapshot::NoSession,
-        ms(0),
-        &mut ids,
-    );
-    assert!(
-        matches!(regular.as_slice(), [RunOutput::Run(run)] if matches!(run.state, RunState::Dropped(DropReason::GameNotRunning)))
-    );
-    let fake_session = pipeline.process_event(
-        event(2, 1, Game::Poe1, "chaos"),
-        SessionSnapshot::TestEvent,
-        ms(1),
-        &mut ids,
-    );
-    assert!(scheduled(&fake_session).is_empty());
     let mut synthetic = event(3, 2, Game::Poe1, "chaos");
     Arc::get_mut(&mut synthetic).unwrap().test = true;
     let explicit = pipeline.process_event(synthetic, SessionSnapshot::TestEvent, ms(2), &mut ids);
@@ -817,7 +864,7 @@ fn known_condition_values_dominate_unknown_for_any_and_all() {
         PipelineRuntime::new(compile(&config, &Registry, CompileMode::LivePatch).unwrap());
     let out = pipeline.process_event(
         event(1, 0, Game::Poe1, "chaos"),
-        SessionSnapshot::NoSession,
+        session_with_unknown_town(),
         ms(0),
         &mut Ids::default(),
     );

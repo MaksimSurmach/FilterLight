@@ -340,11 +340,16 @@ impl<C: Send + 'static> Application<C> {
         verified: VerifiedSession,
         event_name: String,
     ) {
-        if self.stopping || self.health.suspended {
+        if self.stopping
+            || self.health.suspended
+            || !self
+                .sessions
+                .get(&verified.game)
+                .is_some_and(|sessions| sessions.contains(&verified.id))
+        {
             return;
         }
         let started_at = stamp(self.clock.utc_now());
-        self.game_started(verified);
         self.observed_sessions.insert(verified.id);
         self.source_observed(verified.game);
         self.observed.verified_open(verified.game);
