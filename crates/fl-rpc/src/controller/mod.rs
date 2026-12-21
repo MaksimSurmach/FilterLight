@@ -10,8 +10,7 @@ pub use operations::MAX_OPERATIONS;
 use crate::authorization::{Caller, HostMethod, Method, UI_METHODS, resolve};
 use crate::subscriptions::{CAPACITY, Subscriptions};
 use fl_contracts::generated::{
-    AppView, HelloResult, Jsonrpc, RpcRequest, RpcRequestId, RpcResponse, RpcResponseId,
-    StateDelta, UiMethod,
+    AppView, HelloResult, Jsonrpc, RpcRequest, RpcRequestId, RpcResponse, RpcResponseId, UiMethod,
 };
 use fl_contracts::{ContractValidator, SchemaSetupError, SchemaValidator, decode};
 use fl_domain::{ids::OperationId, time::MonoTime};
@@ -163,6 +162,10 @@ impl Controller {
         Ok(response)
     }
 
+    pub fn has_subscribers(&self) -> bool {
+        !self.subscriptions.is_empty()
+    }
+
     pub fn next_deadline(&self) -> Option<MonoTime> {
         self.operations.next_deadline()
     }
@@ -178,10 +181,6 @@ impl Controller {
         result: Result<Value, RpcFault>,
     ) -> bool {
         self.operations.complete(operation, result, &self.validator)
-    }
-
-    pub fn publish_delta(&mut self, delta: StateDelta) -> Result<(), RpcFault> {
-        self.publish_delta_value(wire(delta)?)
     }
 
     /// The producer can keep the schema's section-specific projection as

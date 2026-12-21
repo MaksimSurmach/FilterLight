@@ -3,7 +3,7 @@ use fl_domain::{diagnostics::Severity, ids::ProblemId, time::Clock};
 use fl_engine::{
     notifications::{NotificationEffect, NotificationPolicy, NotificationSettings},
     problems::{AckResult, ProblemRegistry, ResolutionEvidence},
-    projection::DependencyIndex,
+    projection::{DependencyIndex, TrayProblemView},
 };
 use fl_testkit::SequentialIds;
 use std::time::Duration;
@@ -43,8 +43,7 @@ fn ack_preserves_active_severity() {
         )
         .unwrap();
     let index = DependencyIndex::default();
-    let health = index.assess(&Default::default());
-    let before = index.project(&health, &registry);
+    let before = TrayProblemView::from_registry(&registry);
     let initial = policy.evaluate(&registry, false, settings, time.now());
     assert_eq!(modals(&initial), [vec![critical]]);
 
@@ -56,10 +55,9 @@ fn ack_preserves_active_severity() {
         registry.acknowledge(critical, time.utc_now()),
         AckResult::AlreadyAcknowledged
     );
-    let after = index.project(&health, &registry);
+    let after = index.project(&registry);
     assert_eq!(after.severity, Some(Severity::Critical));
-    assert_eq!(after.tray(), before.tray());
-    assert_eq!(after.state, before.state);
+    assert_eq!(TrayProblemView::from_registry(&registry), before);
     assert!(after.problems[0].acknowledged_at.is_some());
     assert!(
         policy

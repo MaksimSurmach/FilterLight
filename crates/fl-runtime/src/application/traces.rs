@@ -1,5 +1,6 @@
 use fl_domain::{
     action::{ActionResult, Delivery, ExecutionOutcome},
+    diagnostics::CORE_INVARIANT_FAILED,
     ids::{ExecutionId, Generation, IntentId, RunId, TargetId},
     pipeline::{DropReason, RunCtx, StageDecision},
     time::MonoTime,
@@ -38,6 +39,12 @@ struct IntentTrace {
     target: TargetId,
     view: Value,
     execution: Option<(ExecutionId, Generation)>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ScheduleFault {
+    MissingRun,
+    InvalidIntents,
 }
 
 impl Traces {
@@ -133,11 +140,27 @@ impl Traces {
         }
     }
 
-    pub fn schedule(&mut self, id: RunId, prepared: &[PreparedIntent], now: MonoTime) {
-        let Some(trace) = self.runs.get_mut(&id) else {
-            return;
+    pub fn schedule(
+        &mut self,
+        id: RunId,
+        prepared: &[PreparedIntent],
+        now: MonoTime,
+    ) -> Result<(), ScheduleFault> {
+        let trace = self.runs.get_mut(&id).ok_or(ScheduleFault::MissingRun)?;
+        // Validate the entire batch before exposing any queued action or dispatching work.
+        let aggregate = RunIntents::new(id, prepared.iter().map(|item| item.intent.id));
+        let Ok(aggregate) = aggregate else {
+            trace.summary["state"] = json!("Dropped");
+            trace.push(
+                json!({
+                    "phase":"Complete", "offsetMs":offset(trace.started, now), "state":"Dropped",
+                    "reason":CORE_INVARIANT_FAILED.0.0
+                }),
+                true,
+            );
+            return Err(ScheduleFault::InvalidIntents);
         };
-        trace.aggregate = RunIntents::new(id, prepared.iter().map(|item| item.intent.id)).ok();
+        trace.aggregate = Some(aggregate);
         for item in prepared {
             let intent = &item.intent;
             trace.intents.insert(intent.id, IntentTrace {
@@ -149,6 +172,7 @@ impl Traces {
                 "phase":"Arbitrate", "offsetMs":offset(trace.started, now), "intentId":intent.id.0.to_string()
             }), false);
         }
+        Ok(())
     }
 
     pub fn dispatched(&mut self, run: RunId, id: IntentId, key: ExecutionKey, now: MonoTime) {
@@ -217,14 +241,13 @@ impl Traces {
         }
     }
 
-    pub fn summaries(&self, limit: usize) -> Vec<Value> {
+    pub fn summaries(&self, limit: usize) -> impl Iterator<Item = &Value> {
         self.order
             .iter()
             .rev()
             .filter_map(|id| self.runs.get(id))
             .take(limit)
-            .map(|trace| trace.summary.clone())
-            .collect()
+            .map(|trace| &trace.summary)
     }
 
     pub fn snapshots(&self) -> Vec<Value> {
@@ -426,5 +449,59 @@ fn drop_reason(reason: DropReason) -> &'static str {
         DropReason::Coalesced => "pipeline.coalesced",
         DropReason::Throttled => "pipeline.throttled",
         DropReason::TooOld => "event.too_old",
+    }
+}
+
+#[test]
+fn real_history_evicts_oldest_runs_and_preserves_terminal_steps() {
+    let mut traces = Traces::default();
+    let mut run = fixture_run(RunState::Invalidated);
+    for id in 1..=MAX_RUNS as u64 + 1 {
+        run.context.run_id = RunId(id);
+        traces.record(&run, "2026-01-01T00:00:00Z", super::Mode::Live);
+    }
+    assert!(traces.get(RunId(1)).is_none());
+    assert!(traces.get(RunId(2)).is_some());
+    assert_eq!(traces.summaries(usize::MAX).count(), MAX_RUNS);
+    let trace = traces.runs.get_mut(&RunId(2)).unwrap();
+    for _ in 0..MAX_STEPS {
+        trace.push(json!({"phase":"Stage"}), false);
+    }
+    trace.push(json!({"phase":"Complete"}), true);
+    assert_eq!(trace.steps.len(), MAX_STEPS);
+    assert_eq!(trace.steps[0]["phase"], "Verify");
+    assert_eq!(trace.steps[1]["phase"], "Enrich");
+    assert_eq!(trace.steps[MAX_STEPS - 1]["phase"], "Complete");
+}
+
+#[cfg(test)]
+pub(super) fn fixture_run(state: RunState) -> RunRecord {
+    use fl_domain::{
+        ids::{EventId, Game, PipelineId, Revision},
+        pipeline::{Fact, GameContext},
+    };
+    use fl_engine::pipeline::EventKind;
+
+    RunRecord {
+        kind: EventKind::Death,
+        revision: Revision(1),
+        context: RunCtx {
+            run_id: RunId(0),
+            event_id: EventId(1),
+            game: Game::Poe1,
+            session: None,
+            pipeline: PipelineId("fixture".into()),
+            name: None,
+            seq: 1,
+            now: MonoTime::default(),
+            context: GameContext {
+                zone: Fact::Unknown,
+                is_town: Fact::Unknown,
+                is_hideout: Fact::Unknown,
+            },
+            count: 1,
+        },
+        steps: Vec::new(),
+        state,
     }
 }

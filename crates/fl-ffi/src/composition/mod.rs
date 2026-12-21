@@ -10,7 +10,7 @@ mod sources;
 mod storage;
 use fl_domain::{
     action::{ActionDescriptor, ActionPlugin},
-    diagnostics::{ProblemCode, Severity, Subject},
+    diagnostics::ProblemCode,
     ids::{EventId, Generation},
     time::{Clock, MonoTime},
 };
@@ -22,7 +22,7 @@ use fl_plugin_home_assistant::{HomeAssistantPlugin, ReqwestHaTransport};
 use fl_plugin_webhook::{ReqwestTransport, WebhookPlugin, encode_invocation};
 use fl_rpc::bootstrap::{Fault, Result, Transfers};
 use fl_runtime::{
-    application::{Application, Bindings, RegisteredPlugins, register_plugins},
+    application::{Application, Bindings, BootstrapProblems, RegisteredPlugins, register_plugins},
     host_dispatch::{Kind, Outbox},
     ingress::Ingress,
     plugins::{PluginRuntime, WorkerReport},
@@ -73,8 +73,7 @@ pub(crate) struct Bootstrap<C> {
     retry_storage: Option<MonoTime>,
     late_storage_replies: u64,
     operation: u64,
-    reported: BTreeSet<(ProblemCode, Subject)>,
-    problems: BTreeSet<&'static str>,
+    problems: BootstrapProblems,
     last_origin: Option<&'static str>,
     rejected: u64,
     ui: controller::Services,
@@ -129,7 +128,7 @@ impl<C: Send + 'static> Bootstrap<C> {
         secrets: Secrets,
     ) -> Result<Self> {
         let mut plugins = Vec::new();
-        let mut problems = BTreeSet::new();
+        let mut problems = BootstrapProblems::default();
         let secrets = Arc::new(secrets);
         match ReqwestTransport::new(Duration::from_secs(3)) {
             Ok(transport) => {
@@ -142,7 +141,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 plugins.push((manifest, plugin as Arc<dyn ActionPlugin>));
             }
             Err(_) => {
-                problems.insert("webhook.unavailable");
+                problems.plugin_unavailable(ProblemCode("webhook.unavailable"));
             }
         }
         let ha = match ReqwestHaTransport::new(Duration::from_secs(3)) {
@@ -156,7 +155,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 Some(plugin)
             }
             Err(_) => {
-                problems.insert("ha.unavailable");
+                problems.plugin_unavailable(ProblemCode("ha.unavailable"));
                 None
             }
         };
@@ -170,7 +169,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 Some(plugin)
             }
             Err(_) => {
-                problems.insert("wled.unavailable");
+                problems.plugin_unavailable(ProblemCode("wled.unavailable"));
                 None
             }
         };
@@ -208,7 +207,6 @@ impl<C: Send + 'static> Bootstrap<C> {
             retry_storage: None,
             late_storage_replies: 0,
             operation: 0,
-            reported: BTreeSet::new(),
             problems,
             last_origin: None,
             notifications: fl_engine::notifications::NotificationPolicy::default(),
@@ -220,42 +218,8 @@ impl<C: Send + 'static> Bootstrap<C> {
         self.app.worker(report);
     }
     fn reconcile(&mut self) {
-        let global = self.problems.iter().map(|&code| {
-            let subject = if code.starts_with("storage.") || code.starts_with("config.") {
-                Subject::Storage
-            } else if code.starts_with("host.") || code.starts_with("source.") {
-                Subject::Host
-            } else {
-                Subject::Core
-            };
-            (ProblemCode(code), subject)
-        });
-        let scoped = self
-            .sources
-            .issues()
-            .map(|(game, code)| (ProblemCode(code), Subject::Game(game)));
-        let current = global.chain(scoped).collect::<BTreeSet<_>>();
-        for (code, subject) in self.reported.difference(&current) {
-            self.app.recovered(*code, subject.clone());
-        }
-        for (code, subject) in current.difference(&self.reported) {
-            let severity = match code.0 {
-                "source.no_detector" => Severity::Critical,
-                "config.recovered"
-                | "source.clientlog.missing"
-                | "source.clientlog.invalid_line"
-                | "source.clientlog.line_too_long"
-                | "source.oplock.rearm_delayed"
-                | "source.fallback_oplock"
-                | "source.process_info_unavailable"
-                | "source.context_unknown"
-                | "sound.too_long_for_reliable_detection"
-                | "filter.source_changed" => Severity::Warning,
-                _ => Severity::Error,
-            };
-            self.app.report((*code, severity), subject.clone());
-        }
-        self.reported = current;
+        self.problems
+            .reconcile(&mut self.app, self.sources.issues());
     }
 
     pub(crate) fn stop(&mut self) {
@@ -274,6 +238,8 @@ impl<C: Send + 'static> Bootstrap<C> {
         let effects = self.sources.tick(now, &self.out);
         self.effects(effects);
         self.app.tick();
+        // Keep native problem reporting independent of UI subscriptions.
+        self.reconcile();
     }
     pub(crate) fn next_deadline(&self, fallback: MonoTime) -> MonoTime {
         [
@@ -303,10 +269,10 @@ impl<C: Send + 'static> Bootstrap<C> {
                 }
                 SessionEffect::Ended(session) => self.app.ended(session),
                 SessionEffect::Raise(problem) => {
-                    self.problems.insert(problem.diagnostic().0.0);
+                    self.problems.session(problem);
                 }
                 SessionEffect::Resolve(problem) => {
-                    self.problems.remove(problem.diagnostic().0.0);
+                    self.problems.clear(problem.diagnostic().0);
                 }
                 SessionEffect::Verification(VerifyDecision::Accepted {
                     session,
@@ -338,37 +304,6 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         }
     }
-    fn context(&mut self, p: &Value, received: MonoTime) -> Result<()> {
-        if p["kind"] == "iniObservation" {
-            self.app.ini(sources::game(p)?, sources::ini(p)?);
-            return Ok(());
-        }
-        let session = self.sources.confirmed(p)?;
-        let source = fl_engine::context::ContextSource {
-            game: session.game,
-            session: session.id,
-            generation: Generation(fl_rpc::bootstrap::number(p, "sourceGeneration")?),
-        };
-        if p["kind"] == "contextReset" {
-            self.app.context_reset(source);
-        } else {
-            let at = p
-                .get("observedAt")
-                .map(sources::instant)
-                .transpose()?
-                .unwrap_or_else(|| self.clock.utc_now());
-            let lines = p["lines"]
-                .as_array()
-                .ok_or(Fault::Invalid)?
-                .iter()
-                .map(|l| l.as_str().ok_or(Fault::Invalid))
-                .collect::<Result<Vec<_>>>()?;
-            self.app.context_lines(source, &lines, at, received);
-        }
-        self.sources.context_recovered(session.game);
-        Ok(())
-    }
-
     pub(crate) fn source(&mut self, seq: u64, id: EventId, received: MonoTime, p: &Value) {
         if self.stopping || self.state.is_none() {
             return;
@@ -377,8 +312,13 @@ impl<C: Send + 'static> Bootstrap<C> {
             p["kind"].as_str(),
             Some("iniObservation" | "logLines" | "contextReset")
         ) {
-            if self.context(p, received).is_err() {
-                self.rejected = self.rejected.saturating_add(1);
+            match self.sources.context(p) {
+                Ok(update) => {
+                    if let Some(game) = self.app.apply_context(update, received) {
+                        self.sources.context_recovered(game);
+                    }
+                }
+                Err(_) => self.rejected = self.rejected.saturating_add(1),
             }
             return;
         }
@@ -426,13 +366,13 @@ impl<C: Send + 'static> Bootstrap<C> {
                 let caps = p["capabilities"].as_array().ok_or(Fault::Invalid)?;
                 for needed in ["storage", "process", "src.filterSound"] {
                     if !caps.iter().any(|v| v == needed) {
-                        self.problems.insert("host.capability_missing");
+                        self.problems.missing_capability();
                     }
                 }
                 self.initialized = true;
                 self.ui.platform = caps.iter().any(|v| v == "platform");
                 Ok(
-                    json!({"rpcVersion":"1.0.0","capabilities":self.descriptors.keys().map(String::as_str).chain(["environment","filterSound"]).collect::<Vec<_>>(),"problems":self.problems}),
+                    json!({"rpcVersion":"1.0.0","capabilities":self.descriptors.keys().map(String::as_str).chain(["environment","filterSound"]).collect::<Vec<_>>(),"problems":self.problems.codes().collect::<Vec<_>>()}),
                 )
             }
             "config.chunk" if self.initialized => self.transfers.upload(p, now.0),
@@ -522,8 +462,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 self.sources.project(&mut view, &self.document);
                 view["bootstrapProblems"] = json!(
                     self.problems
-                        .iter()
-                        .copied()
+                        .codes()
                         .chain(self.sources.diagnostics())
                         .collect::<BTreeSet<_>>()
                 );

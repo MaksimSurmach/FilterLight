@@ -1,4 +1,5 @@
 use super::notify;
+use fl_contracts::generated::FilterSoundMode;
 use fl_domain::{
     host::{HostCommand, HostCompletion, HostFault, HostReply, ProcessFacts, SubmitFault},
     ids::{EventId, Game, OperationId, SessionId},
@@ -6,7 +7,7 @@ use fl_domain::{
 };
 use fl_engine::{sessions::*, sources::detector_policy::*};
 use fl_rpc::bootstrap::{Fault, Result, flag, number, text};
-use fl_runtime::host_dispatch::Outbox;
+use fl_runtime::{application::ContextCommand, host_dispatch::Outbox};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -51,7 +52,7 @@ impl Default for Sources {
         }
     }
 }
-pub(super) fn game(p: &Value) -> Result<Game> {
+fn game(p: &Value) -> Result<Game> {
     match text(p, "game")? {
         "poe1" => Ok(Game::Poe1),
         "poe2" => Ok(Game::Poe2),
@@ -77,7 +78,7 @@ fn pid(v: &Value) -> Result<NonZeroU32> {
         .and_then(NonZeroU32::new)
         .ok_or(Fault::Invalid)
 }
-pub(super) fn instant(v: &Value) -> Result<SystemTime> {
+fn instant(v: &Value) -> Result<SystemTime> {
     fl_runtime::application::parse_utc(v.as_str().ok_or(Fault::Invalid)?).ok_or(Fault::Invalid)
 }
 fn process(p: &Value) -> Result<ProcessFacts> {
@@ -200,6 +201,37 @@ impl Sources {
             });
         }
     }
+    pub fn context<'a>(&self, p: &'a Value) -> Result<ContextCommand<'a>> {
+        if p["kind"] == "iniObservation" {
+            return Ok(ContextCommand::Ini(game(p)?, ini(p)?));
+        }
+        let session = self.confirmed(p)?;
+        let source = fl_engine::context::ContextSource {
+            game: session.game,
+            session: session.id,
+            generation: fl_domain::ids::Generation(fl_rpc::bootstrap::number(
+                p,
+                "sourceGeneration",
+            )?),
+        };
+        if p["kind"] == "contextReset" {
+            Ok(ContextCommand::Reset(source))
+        } else {
+            let at = p.get("observedAt").map(instant).transpose()?;
+            let lines = p["lines"]
+                .as_array()
+                .ok_or(Fault::Invalid)?
+                .iter()
+                .map(|l| l.as_str().ok_or(Fault::Invalid))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(ContextCommand::Lines {
+                source,
+                lines,
+                observed_at: at,
+            })
+        }
+    }
+
     pub fn context_recovered(&mut self, g: Game) {
         if let Some(issues) = self.diagnostics.get_mut(&g) {
             issues.retain(|code| {
@@ -249,9 +281,10 @@ impl Sources {
     }
     pub fn environment(&mut self, p: &Value, document: &Value) -> Result<Value> {
         let g = game(p)?;
-        let requested = document["sources"][text(p, "game")?]["filterSound"]["mode"]
-            .as_str()
-            .unwrap_or("auto");
+        let requested = match &document["sources"][text(p, "game")?]["filterSound"]["mode"] {
+            Value::Null => FilterSoundMode::Auto,
+            value => serde_json::from_value(value.clone()).map_err(|_| Fault::Invalid)?,
+        };
         let facts = EnvironmentFacts {
             windows_supported: flag(p, "windowsSupported")?,
             cloud_library: flag(p, "cloudLibrary")?,
@@ -264,18 +297,7 @@ impl Sources {
             cloud: probe(&p["cloud"])?,
             oplock: probe(&p["oplock"])?,
         };
-        let choice = match requested {
-            "off" => DetectorDecision::Unavailable,
-            "oplock" => select_detector(&EnvironmentFacts {
-                cloud: Probe::Failed,
-                ..facts
-            }),
-            "cloudfiles" => select_detector(&EnvironmentFacts {
-                oplock: Probe::Failed,
-                ..facts
-            }),
-            _ => select_detector(&facts),
-        };
+        let (choice, problem) = configured_detector(&requested, facts);
         let mode = match choice {
             DetectorDecision::ProbeCloud => "probeCloud",
             DetectorDecision::ProbeOplock => "probeOplock",
@@ -284,11 +306,6 @@ impl Sources {
             DetectorDecision::Unavailable => "unavailable",
         };
         self.decisions.insert(g, mode);
-        let problem = if requested == "off" || (requested == "oplock" && mode == "oplock") {
-            None
-        } else {
-            choice.problem()
-        };
         if !matches!(
             choice,
             DetectorDecision::ProbeCloud | DetectorDecision::ProbeOplock
@@ -300,7 +317,7 @@ impl Sources {
         }
         let mut result = json!({"decision":mode,"problem":problem});
         if let DetectorDecision::Oplock { reason, remedy } = choice
-            && requested == "auto"
+            && matches!(requested, FilterSoundMode::Auto)
         {
             result["parameters"] = json!({"reason":reason,"remedy":remedy});
             self.fallback.insert(g, result["parameters"].clone());
@@ -398,7 +415,7 @@ impl Sources {
         Ok(self.sessions.reconfigure(confirmed))
     }
 
-    pub fn confirmed(&self, p: &Value) -> Result<VerifiedSession> {
+    fn confirmed(&self, p: &Value) -> Result<VerifiedSession> {
         let id = &p["sessionId"];
         let session = self
             .sessions

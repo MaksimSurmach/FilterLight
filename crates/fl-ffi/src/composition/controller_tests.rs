@@ -759,3 +759,39 @@ fn fallback_snapshot_carries_both_catalog_parameters() {
         );
     })
 }
+
+#[test]
+fn dashboard_preserves_pending_changes_across_intermediate_reads() {
+    Fixture::run(|f| {
+        let (initial, fields) = f.actor.projection();
+        assert!(fields.contains("targets") && fields.contains("recentRuns"));
+        let initial = initial.clone();
+        f.actor.projected();
+        let (same, fields) = f.actor.projection();
+        assert_eq!(same, &initial);
+        assert!(fields.is_empty());
+
+        f.actor
+            .problems
+            .configuration(fl_engine::config::ConfigProblem::Recovered);
+        let intermediate = f.actor.status().clone();
+        let (updated, fields) = f.actor.projection();
+        assert_eq!(updated, &intermediate);
+        assert_eq!(
+            updated["revision"],
+            initial["revision"].as_u64().unwrap() + 1
+        );
+        assert!(fields.contains("problems") && fields.contains("summary"));
+        assert!(!fields.contains("targets") && !fields.contains("recentRuns"));
+        let recovered = updated["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["code"] == "config.recovered")
+            .unwrap();
+        assert_eq!(recovered["severity"], "Warning");
+        assert_eq!(recovered["subject"]["kind"], "Storage");
+        f.actor.projected();
+        assert!(f.actor.projection().1.is_empty());
+    });
+}

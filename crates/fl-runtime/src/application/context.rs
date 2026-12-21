@@ -6,7 +6,7 @@ use fl_domain::{
 };
 use fl_engine::{context::*, problems::ResolutionEvidence};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::SystemTime};
 
 #[derive(Default)]
 pub(super) struct Observations {
@@ -14,7 +14,48 @@ pub(super) struct Observations {
     filters: BTreeMap<Game, FilterMonitor>,
 }
 
+/// Verified context updates decoded at the host boundary.
+pub enum ContextCommand<'a> {
+    Ini(Game, IniObservation<'a>),
+    Reset(ContextSource),
+    Lines {
+        source: ContextSource,
+        lines: Vec<&'a str>,
+        observed_at: Option<SystemTime>,
+    },
+}
+
 impl<C: Send + 'static> Application<C> {
+    pub fn apply_context(
+        &mut self,
+        update: ContextCommand<'_>,
+        received: fl_domain::time::MonoTime,
+    ) -> Option<Game> {
+        match update {
+            ContextCommand::Ini(game, observation) => {
+                self.ini(game, observation);
+                None
+            }
+            ContextCommand::Reset(source) => {
+                self.context_reset(source);
+                Some(source.game)
+            }
+            ContextCommand::Lines {
+                source,
+                lines,
+                observed_at,
+            } => {
+                self.context_lines(
+                    source,
+                    &lines,
+                    observed_at.unwrap_or_else(|| self.clock.utc_now()),
+                    received,
+                );
+                Some(source.game)
+            }
+        }
+    }
+
     pub fn recovered(&mut self, code: fl_domain::diagnostics::ProblemCode, subject: Subject) {
         self.resolve(code, subject, ResolutionEvidence::Recovered);
     }
@@ -28,7 +69,7 @@ impl<C: Send + 'static> Application<C> {
         }
     }
 
-    pub fn context_reset(&mut self, source: ContextSource) {
+    pub(super) fn context_reset(&mut self, source: ContextSource) {
         let key = (source.game, source.session);
         self.observed
             .logs
@@ -40,7 +81,7 @@ impl<C: Send + 'static> Application<C> {
         self.bump();
     }
 
-    pub fn context_lines(
+    pub(super) fn context_lines(
         &mut self,
         source: ContextSource,
         lines: &[&str],
@@ -74,7 +115,7 @@ impl<C: Send + 'static> Application<C> {
         self.bump();
     }
 
-    pub fn ini(&mut self, game: Game, observation: IniObservation<'_>) {
+    fn ini(&mut self, game: Game, observation: IniObservation<'_>) {
         let Some(monitor) = self.observed.filters.get_mut(&game) else {
             return;
         };

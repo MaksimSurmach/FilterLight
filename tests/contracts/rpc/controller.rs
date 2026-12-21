@@ -1,4 +1,4 @@
-use fl_contracts::{ContractValidator, SchemaValidator, generated::StateDelta};
+use fl_contracts::{ContractValidator, SchemaValidator};
 use fl_domain::{
     ids::{OperationId, Revision},
     time::MonoTime,
@@ -118,14 +118,14 @@ fn call(
     controller.receive(caller, &serde_json::to_vec(&packet).unwrap(), app)
 }
 
-fn delta(from: u64, to: u64) -> StateDelta {
+fn delta(from: u64, to: u64) -> Value {
     let mut value: Value = serde_json::from_str(include_str!(
         "../fixtures/domain/state-delta/valid/changed-summary-and-problems.json"
     ))
     .unwrap();
     value["fromRevision"] = json!(from);
     value["toRevision"] = json!(to);
-    serde_json::from_value(value).unwrap()
+    value
 }
 
 #[test]
@@ -427,7 +427,9 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
         assert_eq!(initial["result"]["revision"], 0);
     }
     for from in 0..=CAPACITY as u64 {
-        controller.publish_delta(delta(from, from + 1)).unwrap();
+        controller
+            .publish_delta_value(delta(from, from + 1))
+            .unwrap();
         let fast = controller.drain_notifications(ui(2), 8);
         assert_eq!(fast[0]["params"]["toRevision"], from + 1);
     }
@@ -435,7 +437,7 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
     assert_eq!(lagged.len(), 1);
     assert_eq!(lagged[0]["method"], "lagged");
     assert_eq!(lagged[0]["params"]["missed"], CAPACITY + 1);
-    controller.publish_delta(delta(257, 258)).unwrap();
+    controller.publish_delta_value(delta(257, 258)).unwrap();
     assert!(controller.drain_notifications(ui(1), 8).is_empty());
     let stale = call(
         &mut controller,
@@ -454,7 +456,7 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
         json!({}),
     );
     assert_eq!(snapshot["result"]["revision"], 258);
-    controller.publish_delta(delta(258, 259)).unwrap();
+    controller.publish_delta_value(delta(258, 259)).unwrap();
     assert_eq!(
         controller.drain_notifications(ui(1), 8)[0]["params"]["toRevision"],
         259
@@ -492,7 +494,7 @@ fn subscription_enrollment_is_bounded_and_disconnect_releases_capacity() {
         json!({}),
     );
     assert!(subscribed.get("result").is_some());
-    controller.publish_delta(delta(5, 6)).unwrap();
+    controller.publish_delta_value(delta(5, 6)).unwrap();
     assert_eq!(
         controller.drain_notifications(ui(20), 8)[0]["method"],
         "lagged"
