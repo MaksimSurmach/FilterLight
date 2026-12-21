@@ -103,6 +103,72 @@ test("zone lists and overnight hours save together and can be previewed at a cho
   );
 });
 
+test("the simulator submits an unsaved grouped branch as a dry run and never invokes real actions", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Simulated choices");
+  click("Add IF / ELSE");
+  enter("Condition", "all");
+  click("Add OR group");
+  expect(screen.getAllByLabelText("Condition").length).toBe(4);
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Add action");
+  enter("Target", "mqtt-fixture");
+  click("Apply to pipeline");
+  enter("Action 2 path", "else");
+  click("Simulator");
+  const simulator = within(
+    await screen.findByRole("region", { name: "Draft simulator" }),
+  );
+  fireEvent.change(simulator.getByLabelText("Events in burst"), {
+    target: { value: "3" },
+  });
+  fireEvent.change(simulator.getByLabelText("Spacing (ms)"), {
+    target: { value: "100" },
+  });
+  fireEvent.change(simulator.getByLabelText("Zone"), {
+    target: { value: "Highgate" },
+  });
+  fireEvent.change(simulator.getByLabelText("In town"), {
+    target: { value: "yes" },
+  });
+  fireEvent.click(simulator.getByRole("button", { name: "Run simulation" }));
+  await waitFor(() =>
+    expect(core.calls).toContainEqual({
+      method: "pipeline.dryRun",
+      params: expect.objectContaining({
+        burstCount: 3,
+        spacingMs: 100,
+        zone: "Highgate",
+        town: true,
+        draft: expect.objectContaining({
+          name: "Simulated choices",
+          branchIf: {
+            all: [
+              { "context.isTown": false },
+              { any: [{ "context.isTown": false }] },
+            ],
+          },
+          actions: [
+            expect.objectContaining({ target: "hook-fixture" }),
+            expect.objectContaining({ target: "mqtt-fixture", onElse: true }),
+          ],
+        }),
+      }),
+    }),
+  );
+  expect(
+    core.calls.some(({ method }) =>
+      ["pipeline.testEvent", "config.patch", "plugins.testAction"].includes(
+        method,
+      ),
+    ),
+  ).toBe(false);
+});
+
 test("a shared zone cooldown keeps its grouping and unknown-zone policy", async () => {
   const core = new MemoryCore(true);
   await setup(core);

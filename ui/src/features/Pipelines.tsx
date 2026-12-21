@@ -19,7 +19,7 @@ import { EventControls } from "./EventControls";
 import { ledAction } from "./LedEditor";
 import { isLightingPlugin, PipelineActionEditor } from "./PipelineActionEditor";
 import { PipelineProfiles, type ProfileMode } from "./PipelineProfiles";
-import { PipelineStageEditor } from "./PipelineStageEditor";
+import { ConditionEditor, PipelineStageEditor } from "./PipelineStageEditor";
 import { PipelineTriggerEditor } from "./PipelineTriggerEditor";
 import {
   actionIds,
@@ -127,6 +127,7 @@ function PipelineEditor({
   const [plan, setPlan] = useState(() => pipeline ?? starter(config));
   const [json, setJson] = useState<string>();
   const [dry, setDry] = useState<EventRequest>();
+  const [simulate, setSimulate] = useState(false);
   const [editing, setEditing] = useState<EditingAction>();
   const [suggested, setSuggested] = useState(
     !pipeline && plan.actions.length > 0,
@@ -193,8 +194,8 @@ function PipelineEditor({
     }
   }
 
-  function toggleDry() {
-    if (dry) {
+  function toggleDry(draft: boolean) {
+    if (dry && draft === simulate) {
       setDry(undefined);
       return;
     }
@@ -203,6 +204,7 @@ function PipelineEditor({
         json === undefined
           ? plan.trigger
           : readPipeline(parseJson(json)).trigger;
+      setSimulate(draft);
       setDry({
         game: trigger.game ?? "poe1",
         type: trigger.type,
@@ -368,9 +370,52 @@ function PipelineEditor({
                   </button>
                 </div>
               </div>
+              <div className="pipeline-section">
+                {plan.branchIf ? (
+                  <>
+                    <div className="pipeline-section-head">
+                      <h3>IF / ELSE</h3>
+                      <button
+                        type="button"
+                        disabled={plan.actions.some((action) => action.onElse)}
+                        onClick={() =>
+                          setPlan({ ...plan, branchIf: undefined })
+                        }
+                      >
+                        Remove IF / ELSE
+                      </button>
+                    </div>
+                    <ConditionEditor
+                      value={plan.branchIf}
+                      change={(branchIf) => setPlan({ ...plan, branchIf })}
+                    />
+                    <p className="muted">
+                      Assign at least one action to each path. Unknown context
+                      skips both. To remove the branch, first move or remove its
+                      ELSE actions.
+                    </p>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlan({
+                        ...plan,
+                        branchIf: { "context.isTown": false },
+                      })
+                    }
+                  >
+                    Add IF / ELSE
+                  </button>
+                )}
+              </div>
               <div className="pipeline-section pipeline-actions">
                 <div className="pipeline-section-head">
-                  <h3>Then run these actions</h3>
+                  <h3>
+                    {plan.branchIf
+                      ? "Actions by path"
+                      : "Then run these actions"}
+                  </h3>
                   {!editing && (
                     <div className="toolbar">
                       <button
@@ -432,6 +477,34 @@ function PipelineEditor({
                             <strong>{label}</strong>
                             <small>{target?.name ?? action.target}</small>
                           </div>
+                          {plan.branchIf && !editing && (
+                            <Field label={`Action ${index + 1} path`}>
+                              <select
+                                value={action.onElse ? "else" : "then"}
+                                onChange={(event) =>
+                                  setActions(
+                                    plan.actions.map((item, i) =>
+                                      index === i
+                                        ? {
+                                            ...item,
+                                            onElse:
+                                              event.currentTarget.value ===
+                                                "else" || undefined,
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                <option value="then">
+                                  THEN · Condition true
+                                </option>
+                                <option value="else">
+                                  ELSE · Condition false
+                                </option>
+                              </select>
+                            </Field>
+                          )}
                           {!editing && (
                             <div className="toolbar">
                               <button
@@ -505,7 +578,9 @@ function PipelineEditor({
                     onCancel={() => setEditing(undefined)}
                     onApply={(action) => {
                       const next = [...plan.actions];
-                      next[editing.index] = action;
+                      next[editing.index] = next[editing.index]?.onElse
+                        ? { ...action, onElse: true }
+                        : action;
                       setActions(next);
                       setEditing(undefined);
                     }}
@@ -555,16 +630,26 @@ function PipelineEditor({
           <button
             type="button"
             disabled={busy || !!editing || !actions.can("pipeline.dryRun")}
-            aria-expanded={!!dry}
-            onClick={toggleDry}
+            aria-expanded={!!dry && simulate}
+            onClick={() => toggleDry(true)}
+          >
+            Simulator
+          </button>
+          <button
+            type="button"
+            disabled={busy || !!editing || !actions.can("pipeline.dryRun")}
+            aria-expanded={!!dry && !simulate}
+            onClick={() => toggleDry(false)}
           >
             Dry Run
           </button>
         </div>
       </Panel>
-      {dry && (
-        <Panel title="Dry run">
+      {dry && !editing && (
+        <Panel title={simulate ? "Draft simulator" : "Dry run"}>
           <EventControls
+            key={simulate ? "simulator" : "saved"}
+            draft={simulate ? () => candidate().pipeline : undefined}
             actions={actions}
             kind="dry"
             mode={mode}

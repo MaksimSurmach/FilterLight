@@ -6,6 +6,7 @@ import type {
   EventType,
   FilterRulePage,
   Game,
+  PipelineConfig,
   PluginManifest,
   RunTrace,
   SchemaTypes,
@@ -189,7 +190,16 @@ interface Params {
   "problems.ack": { problemId: string };
   "health.check": { subject: { kind: "Target"; targetId: string } };
   "health.checkAll": Empty;
-  "pipeline.dryRun": EventRequest & { localDay?: number; localMinute?: number };
+  "pipeline.dryRun": EventRequest & {
+    localDay?: number;
+    localMinute?: number;
+    draft?: PipelineConfig;
+    burstCount?: number;
+    spacingMs?: number;
+    zone?: string;
+    town?: boolean;
+    hideout?: boolean;
+  };
   "pipeline.testEvent": EventRequest & { confirmed: true };
   "plugins.list": Empty;
   "discovery.scan": { service?: "wled" | "hue" };

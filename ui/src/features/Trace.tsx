@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { IntentTrace, RunTrace } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { renderCode } from "../shared/messages/catalog";
 import { ErrorNotice, Signal } from "../shared/ui";
 import { useTask } from "../shared/useTask";
@@ -14,6 +15,7 @@ const countSymbols: Readonly<Record<string, string>> = {
 };
 
 const explanations: Readonly<Record<string, string>> = {
+  dry_run: "Preview only. No command was sent.",
   coalesced: "Combined with other matching events.",
   coalescing: "Waiting for the coalescing window to close.",
   throttled: "Skipped by the pipeline throttle.",
@@ -45,6 +47,8 @@ function Intent({
   test: boolean;
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [recorded, setObserved] = useState<boolean>();
   const observed =
@@ -58,7 +62,9 @@ function Intent({
       <summary>
         <strong>{intent.targetId}</strong>
         <Signal
-          text={intent.state}
+          text={
+            intent.reason === "runtime.dry_run" ? tr("Planned") : intent.state
+          }
           tone={
             intent.state === "Failed"
               ? "error"
@@ -69,25 +75,28 @@ function Intent({
         />
       </summary>
       <div className="intent-body">
+        {intent.action && <strong>{intent.action}</strong>}
         {intent.reason && <p>{reasonText(intent.reason)}</p>}
         {fault && <p>{renderCode(fault.code, fault.details).text}</p>}
         <dl className="facts">
           {delivery && (
             <div>
-              <dt>Delivery</dt>
-              <dd>{delivery === "NotSent" ? "Not sent" : delivery}</dd>
+              <dt>{tr("Delivery")}</dt>
+              <dd>{delivery === "NotSent" ? tr("Not sent") : delivery}</dd>
             </div>
           )}
           {result && (
             <div>
-              <dt>Latency</dt>
-              <dd>{result.latencyMs} ms</dd>
+              <dt>{tr("Latency")}</dt>
+              <dd>
+                {result.latencyMs} {tr("ms")}
+              </dd>
             </div>
           )}
         </dl>
         {test && (
           <div className="observed">
-            <p>Did you observe the action?</p>
+            <p>{tr("Did you observe the action?")}</p>
             <div className="toolbar">
               {([true, false] as const).map((value) => (
                 <button
@@ -109,7 +118,7 @@ function Intent({
                     })
                   }
                 >
-                  {value ? "Observed" : "Not observed"}
+                  {value ? tr("Observed") : tr("Not observed")}
                 </button>
               ))}
             </div>
@@ -135,6 +144,8 @@ export function Trace({
   actions: ConfigActions;
   test?: boolean;
 }) {
+  const tr = useTranslate();
+
   const { summary, steps, intents } = trace;
   const count = summary.count;
   const occurrences = new Map<string, number>();
@@ -148,46 +159,60 @@ export function Trace({
     <div className="trace">
       <dl className="facts">
         <div>
-          <dt>Event</dt>
+          <dt>{tr("Event")}</dt>
           <dd>{summary.name ?? summary.type}</dd>
         </div>
         <div>
-          <dt>Pipeline</dt>
+          <dt>{tr("Pipeline")}</dt>
           <dd>{summary.pipelineId ?? "None"}</dd>
         </div>
         <div>
-          <dt>State</dt>
-          <dd>{summary.outcome ?? summary.state}</dd>
+          <dt>{tr("State")}</dt>
+          <dd>
+            {summary.mode === "DryRun" && intents.length
+              ? tr("Planned")
+              : (summary.outcome ?? summary.state)}
+          </dd>
         </div>
         <div>
-          <dt>Mode</dt>
+          <dt>{tr("Mode")}</dt>
           <dd>
             {summary.mode === "DryRun"
-              ? "Dry run"
+              ? tr("Dry run")
               : summary.mode === "TestEvent"
-                ? "Test event"
+                ? tr("Test event")
                 : summary.mode}
           </dd>
         </div>
       </dl>
       {count > 1 && (
-        <p className="trace-note">{count} events coalesced into one run.</p>
+        <p className="trace-note">
+          {count} {tr("events coalesced into one run.")}
+        </p>
       )}
       {steps.length > 0 && (
-        <details className="intent">
+        <details className="intent" open={summary.mode === "DryRun"}>
           <summary>
-            <strong>Pipeline decisions</strong>
+            <strong>{tr("Pipeline decisions")}</strong>
             <small>{steps.length}</small>
           </summary>
           <ol className="steps">
             {stepRows.map(({ step, key }) => (
               <li key={key}>
-                <small>+{step.offsetMs} ms</small>
+                <small>
+                  +{step.offsetMs} {tr("ms")}
+                </small>
                 <span>
-                  {step.stageId ?? step.phase}
+                  {step.branch
+                    ? `IF → ${step.branch.toUpperCase()}`
+                    : (step.stageId ?? step.phase)}
                   {step.decision && ` · ${step.decision}`}
                   {step.reason && ` · ${reasonText(step.reason)}`}
-                  {step.cooldown && <span>Cooldown: {step.cooldown}</span>}
+                  {step.cooldown && (
+                    <span>
+                      {tr("Cooldown:")} {step.cooldown}
+                    </span>
+                  )}
                   {step.countChecks?.length ? (
                     <small>
                       {step.countChecks
@@ -204,9 +229,9 @@ export function Trace({
           </ol>
         </details>
       )}
-      <h3>Action intents</h3>
+      <h3>{tr("Action intents")}</h3>
       {intents.length === 0 && (
-        <p className="muted">No action intents were created.</p>
+        <p className="muted">{tr("No action intents were created.")}</p>
       )}
       {intents.map((intent) => (
         <Intent

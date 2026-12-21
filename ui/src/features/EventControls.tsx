@@ -4,6 +4,7 @@ import type {
   EventType,
   Game,
   ModeEnum,
+  PipelineConfig,
   RunTrace,
 } from "../generated/contracts";
 import { ErrorNotice, Field, gameNames, Notice } from "../shared/ui";
@@ -25,12 +26,14 @@ export function EventControls({
   mode,
   kind,
   initial,
+  draft,
   onTraces,
 }: {
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   kind: "dry" | "test";
   initial: EventRequest;
+  draft?(): PipelineConfig;
   onTraces?(traces: RunTrace[]): void;
 }) {
   const [game, setGame] = useState<Game>(initial.game);
@@ -38,16 +41,29 @@ export function EventControls({
   const [name, setName] = useState(initial.name ?? "");
   const [localDay, setDay] = useState(0);
   const [localMinute, setMinute] = useState(720);
+  const [burstCount, setBurstCount] = useState(1);
+  const [spacingMs, setSpacing] = useState(100);
+  const [zone, setZone] = useState("");
+  const [town, setTown] = useState("");
+  const [hideout, setHideout] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [traces, setTraces] = useState<RunTrace[]>();
   const task = useTask();
   const dry = kind === "dry";
   const method: RpcMethod = dry ? "pipeline.dryRun" : "pipeline.testEvent";
-  const available = actions.can(method) && !task.busy;
-  const title = dry ? "Dry Run" : "Test Event";
+  const validBurst =
+    Number.isInteger(burstCount) &&
+    burstCount >= 1 &&
+    burstCount <= 16 &&
+    Number.isInteger(spacingMs) &&
+    spacingMs >= 0 &&
+    spacingMs <= 10000;
+  const available = actions.can(method) && !task.busy && (!draft || validBurst);
+  const title = draft ? "Run simulation" : dry ? "Dry Run" : "Test Event";
 
   function request(send: boolean) {
-    if (!available || (send && mode !== "Live")) return;
+    if (!available || (send && (mode !== "Live" || draft))) return;
+    setTraces(undefined);
     void task.run(async () => {
       const event = { game, type, name: name.trim() || undefined };
       setConfirm(false);
@@ -56,10 +72,20 @@ export function EventControls({
             ...event,
             confirmed: true,
           })
-        : await actions.client.call(
-            "pipeline.dryRun",
-            localDay ? { ...event, localDay, localMinute } : event,
-          );
+        : await actions.client.call("pipeline.dryRun", {
+            ...event,
+            ...(localDay ? { localDay, localMinute } : {}),
+            ...(draft
+              ? {
+                  draft: draft(),
+                  burstCount,
+                  spacingMs,
+                  zone: zone.trim() || undefined,
+                  town: town === "" ? undefined : town === "yes",
+                  hideout: hideout === "" ? undefined : hideout === "yes",
+                }
+              : {}),
+          });
       setTraces(result);
       onTraces?.(result);
       return result.length ? undefined : "No pipelines matched the event.";
@@ -69,10 +95,66 @@ export function EventControls({
   return (
     <div className="event-controls">
       <p className="muted">
-        {dry
-          ? "Simulate the event using saved pipelines. No actions are sent."
-          : "Send a synthetic event through the saved pipelines. Matching actions may reach your targets."}
+        {draft
+          ? "Replay this draft in isolation. Groups close in virtual time. Nothing is saved or sent. The event is marked as a test."
+          : dry
+            ? "Simulate the event using saved pipelines. No actions are sent."
+            : "Send a synthetic event through the saved pipelines. Matching actions may reach your targets."}
       </p>
+      {draft && (
+        <div className="toolbar event-fields">
+          <Field label="Events in burst">
+            <input
+              type="number"
+              min={1}
+              max={16}
+              value={Number.isFinite(burstCount) ? burstCount : ""}
+              onChange={(event) =>
+                setBurstCount(event.currentTarget.valueAsNumber)
+              }
+            />
+          </Field>
+          <Field label="Spacing (ms)">
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              value={Number.isFinite(spacingMs) ? spacingMs : ""}
+              onChange={(event) =>
+                setSpacing(event.currentTarget.valueAsNumber)
+              }
+            />
+          </Field>
+          <Field label="Zone">
+            <input
+              value={zone}
+              maxLength={128}
+              placeholder="Unknown"
+              onChange={(event) => setZone(event.currentTarget.value)}
+            />
+          </Field>
+          <Field label="In town">
+            <select
+              value={town}
+              onChange={(event) => setTown(event.currentTarget.value)}
+            >
+              <option value="">Unknown</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </Field>
+          <Field label="In hideout">
+            <select
+              value={hideout}
+              onChange={(event) => setHideout(event.currentTarget.value)}
+            >
+              <option value="">Unknown</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </Field>
+        </div>
+      )}
       <div className="toolbar event-fields">
         <Field label="Game">
           <select
@@ -182,9 +264,35 @@ export function EventControls({
         </p>
       )}
       {dry &&
-        traces?.map((trace) => (
-          <Trace key={trace.summary.runId} trace={trace} actions={actions} />
-        ))}
+        traces?.map((trace) => {
+          if (!draft)
+            return (
+              <Trace
+                key={trace.summary.runId}
+                trace={trace}
+                actions={actions}
+              />
+            );
+          const branch = trace.steps.find((step) => step.branch)?.branch;
+          return (
+            <details
+              key={trace.summary.runId}
+              open={traces.length === 1 || trace.intents.length > 0}
+              className="intent"
+            >
+              <summary>
+                <strong>Event {trace.summary.eventSeq}</strong>
+                <span>
+                  {branch && `${branch.toUpperCase()} · `}
+                  {trace.intents.length
+                    ? `${trace.intents.length} planned`
+                    : trace.summary.state}
+                </span>
+              </summary>
+              <Trace trace={trace} actions={actions} />
+            </details>
+          );
+        })}
     </div>
   );
 }

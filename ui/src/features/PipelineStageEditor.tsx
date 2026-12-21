@@ -37,8 +37,8 @@ const operators = [
   ["event.name", "Event name", { "event.name": "" }],
   ["event.test", "Test event", { "event.test": false }],
   ["event.count", "Event count", { "event.count": { op: "gte", value: 3 } }],
-  ["all", "All of these", { all: [{ "context.isTown": false }] }],
-  ["any", "Any of these", { any: [{ "context.isTown": false }] }],
+  ["all", "AND · All of these", { all: [{ "context.isTown": false }] }],
+  ["any", "OR · Any of these", { any: [{ "context.isTown": false }] }],
   ["not", "Negate", { not: { "context.isTown": true } }],
 ] as const satisfies readonly (readonly [
   keyof PipelineCondition,
@@ -77,7 +77,7 @@ function choicesFor(operator: Operator) {
   }
 }
 
-function ConditionEditor({
+export function ConditionEditor({
   value,
   change,
   depth = 1,
@@ -106,7 +106,13 @@ function ConditionEditor({
               const entry = operators.find(
                 ([key]) => key === event.currentTarget.value,
               );
-              if (entry) change(entry[2]);
+              if (!entry) return;
+              const selected = entry[0];
+              if (selected === "all" || selected === "any") {
+                change({ [selected]: grouping ? children : [value] });
+              } else if (selected === "not") {
+                change({ not: value });
+              } else change(entry[2]);
             }}
           >
             {operators.map(([key, label]) => (
@@ -299,6 +305,9 @@ function ConditionEditor({
             // Conditions have no configured identity. Rows represent expression positions.
             // biome-ignore lint/suspicious/noArrayIndexKey: The rows have no local state.
             <div className="pipeline-condition-child" key={index}>
+              {index > 0 && (
+                <strong>{operator === "all" ? "AND" : "OR"}</strong>
+              )}
               <ConditionEditor
                 value={child}
                 change={(next) =>
@@ -337,6 +346,25 @@ function ConditionEditor({
           >
             Add condition
           </button>
+          {depth + 1 < maxDepth && (
+            <button
+              type="button"
+              onClick={() =>
+                change({
+                  [operator]: [
+                    ...children,
+                    {
+                      [operator === "all" ? "any" : "all"]: [
+                        { "context.isTown": false },
+                      ],
+                    },
+                  ],
+                })
+              }
+            >
+              {operator === "all" ? "Add OR group" : "Add AND group"}
+            </button>
+          )}
         </div>
       )}
       {operator === "not" && value.not && (
