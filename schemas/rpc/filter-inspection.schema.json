@@ -120,6 +120,137 @@
     "nextBlockOffset": {
       "type": "integer",
       "minimum": 1
+    },
+    "coverage": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "title": "CoverageBranch",
+        "type": "object",
+        "properties": {
+          "blockId": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "tier": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "classes": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "unique": {
+            "type": "boolean"
+          },
+          "conditions": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "title": "CoverageMember",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "blockId": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "range": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "name",
+                "blockId",
+                "range",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "audio": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "audioKey": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "earlier": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "blockId",
+          "line",
+          "kind",
+          "category",
+          "tier",
+          "classes",
+          "unique",
+          "conditions",
+          "members",
+          "memberCount",
+          "audio",
+          "audioKey",
+          "reason",
+          "earlier"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[0-9A-F]{64}$"
+    },
+    "nextCoverageOffset": {
+      "type": "integer",
+      "minimum": 1
     }
   },
   "required": [

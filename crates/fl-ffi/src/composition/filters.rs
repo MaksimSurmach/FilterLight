@@ -39,6 +39,43 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
         local.as_deref().ok_or(Fault::Invalid)?
     };
     let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
+    if p.get("coverage").is_some_and(|v| !v.is_boolean())
+        || (p.get("coverageOffset").is_some() && p["coverage"] != true)
+    {
+        return Err(Fault::Invalid);
+    }
+    if p["coverage"] == true {
+        let offset = if p.get("coverageOffset").is_some() {
+            usize::try_from(number(p, "coverageOffset")?).map_err(|_| Fault::Invalid)?
+        } else {
+            0
+        };
+        let (mut rows, mut next) = document.coverage(query, kind, offset);
+        // Keep the inspection response below the host's inline payload limit, including imports.
+        let mut bytes = 0;
+        for (i, row) in rows.iter_mut().enumerate() {
+            let mut size = serde_json::to_vec(row).map_err(|_| Fault::Invalid)?.len();
+            if size > 36_000 {
+                row.reason = "limit".into();
+                row.members.clear();
+                size = serde_json::to_vec(row).map_err(|_| Fault::Invalid)?.len();
+            }
+            if bytes + size > 36_000 {
+                next = Some(offset + i);
+                rows.truncate(i);
+                break;
+            }
+            bytes += size;
+        }
+        let imports = document.import_lines();
+        let mut page = json!({"blocks":[], "coverage":rows,"importLines":&imports[..imports.len().min(PAGE)],
+            "importsTruncated":imports.len()>PAGE,
+            "sourceSha256":digest(input).iter().map(|b|format!("{b:02X}")).collect::<String>()});
+        if let Some(next) = next {
+            page["nextCoverageOffset"] = json!(next);
+        }
+        return Ok(page);
+    }
     let blocks=document.blocks().get(offset..).unwrap_or_default().iter().take(PAGE).map(|b|json!({
         "blockId":b.id(),"line":b.line(),"kind":format!("{:?}",b.kind()),"bindable":b.binding_fault().is_none()
     })).collect::<Vec<_>>();
@@ -194,6 +231,44 @@ mod tests {
     }
 
     #[test]
+    fn coverage_pages_fit_the_wire_and_preserve_the_snapshot_digest() {
+        let mut source = String::new();
+        for size in 1..=80 {
+            writeln!(
+                source,
+                "Show\n BaseType == Orb Other Neighbor Sibling\n StackSize = {size}"
+            )
+            .unwrap();
+        }
+        let mut request =
+            json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter","coverage":true});
+        let validator = fl_contracts::ContractValidator::new().unwrap();
+        let mut rows = 0;
+        let mut checksum = None;
+        loop {
+            let result = inspect(&config(), &request, Some(source.clone().into_bytes())).unwrap();
+            validator
+                .validate(
+                    "https://filterlight.local/schemas/rpc/filter-inspection.schema.json",
+                    &result,
+                )
+                .unwrap();
+            assert!(serde_json::to_vec(&result).unwrap().len() < 40960);
+            assert_eq!(
+                checksum.get_or_insert(result["sourceSha256"].clone()),
+                &result["sourceSha256"]
+            );
+            rows += result["coverage"].as_array().unwrap().len();
+            let Some(next) = result.get("nextCoverageOffset") else {
+                break;
+            };
+            assert_eq!(*next, rows);
+            request["coverageOffset"] = next.clone();
+        }
+        assert_eq!(rows, 80);
+    }
+
+    #[test]
     fn inspection_rejects_malformed_search_fields() {
         for (key, value) in [
             ("query", json!(null)),
@@ -202,6 +277,8 @@ mod tests {
             ("kind", json!("BaseType")),
             ("blockOffset", json!(-1)),
             ("blockOffset", json!(9007199254740992_u64)),
+            ("coverage", json!("yes")),
+            ("coverageOffset", json!(1)),
         ] {
             let mut request = json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter"});
             request[key] = value;

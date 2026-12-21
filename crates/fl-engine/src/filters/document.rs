@@ -1,5 +1,7 @@
 use super::{
-    FilterFault, UnsupportedSound, digest,
+    FilterFault, UnsupportedSound,
+    coverage::Criteria,
+    digest,
     suggestions::{Selector, SelectorKind, SelectorValue, WHOLE_PREFIX},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -41,6 +43,7 @@ pub struct FilterBlock<'input> {
     pub(super) start: usize,
     pub(super) selectors: [Option<Selector<'input>>; 2],
     pub(super) condition_count: usize,
+    pub(super) criteria: Criteria<'input>,
     kind: BlockKind,
     continues: bool,
 }
@@ -80,6 +83,7 @@ pub(super) struct Alert<'input> {
     pub gap: &'input str,
     pub original: Option<&'input str>,
     pub materialize_builtin_default: bool,
+    pub builtin: bool,
 }
 
 pub(super) struct Insertion<'input> {
@@ -111,6 +115,7 @@ impl<'input> BlockBuilder<'input> {
                 start,
                 selectors: [None, None],
                 condition_count: 0,
+                criteria: Criteria::default(),
                 kind,
                 continues: false,
             },
@@ -137,23 +142,33 @@ impl<'input> BlockBuilder<'input> {
     }
 
     fn observe_condition(&mut self, command: &str, args: &[Token<'input>], offset: usize) {
-        if self.block.kind != BlockKind::Show || command == "Continue" || is_action(command) {
+        if command == "Continue" || is_action(command) {
             return;
         }
         self.block.condition_count += 1;
         let kind = match command {
             "BaseType" => SelectorKind::Item,
             "Class" => SelectorKind::Class,
-            _ => return,
+            _ => {
+                self.block
+                    .criteria
+                    .observe(command, args.iter().map(|arg| arg.text));
+                return;
+            }
         };
         let index = kind.index();
-        self.block.selectors[index] = if self.seen_selectors[index] {
-            // Repeated predicates combine with AND. Avoid guessing how their lists intersect.
-            None
-        } else {
-            parse_selector(kind, args, offset)
-        };
+        if self.seen_selectors[index] {
+            // AND cannot widen the first predicate. Retain it for eliminating unrelated
+            // predecessors, but never offer an edit against a repeated selector.
+            self.block.criteria.repeated = true;
+            self.block.criteria.unsupported = true;
+            return;
+        }
+        self.block.selectors[index] = parse_selector(kind, args, offset);
         self.seen_selectors[index] = true;
+        if self.block.selectors[index].is_none() {
+            self.block.criteria.unsupported = true;
+        }
     }
 }
 
@@ -205,6 +220,7 @@ pub fn inspect_filter(input: &[u8]) -> Result<FilterDocument<'_>, FilterFault> {
                 newline,
             };
             let mut next = BlockBuilder::new(kind, line, start, insertion);
+            next.block.criteria.hints(&body[command.span.end..]);
             next.hash_line(&tokens);
             current = Some(next);
         } else if command.text == "Import" {
@@ -280,7 +296,7 @@ fn parse_selector<'input>(
             None => raw,
         };
         if name.is_empty()
-            || name.trim() != name
+            || (exact && name.trim() != name)
             || name.len() > 128
             || name.contains(['"', '\\'])
             || name.contains("://")
@@ -418,6 +434,7 @@ fn parse_alert<'input>(
         gap: &body[command.span.end..value.span.start],
         original,
         materialize_builtin_default: builtin && value.text != "None" && volume.is_none(),
+        builtin: builtin && value.text != "None",
     })
 }
 

@@ -1828,6 +1828,9 @@ pub enum PluginManifestKind {
 pub struct FilterRulePage {
     pub blocks: Vec<InspectedRule>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Vec<CoverageBranch>>,
+
     pub import_lines: Vec<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1835,6 +1838,12 @@ pub struct FilterRulePage {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_block_offset: Option<i64>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_coverage_offset: Option<i64>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<Vec<RuleSuggestion>>,
@@ -1853,6 +1862,50 @@ pub struct InspectedRule {
     pub kind: String,
 
     pub line: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageBranch {
+    pub audio: String,
+
+    pub audio_key: String,
+
+    pub block_id: String,
+
+    pub category: String,
+
+    pub classes: Vec<String>,
+
+    pub conditions: Vec<String>,
+
+    pub earlier: Vec<i64>,
+
+    pub kind: String,
+
+    pub line: i64,
+
+    pub member_count: i64,
+
+    pub members: Vec<CoverageMember>,
+
+    pub reason: String,
+
+    pub tier: String,
+
+    pub unique: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageMember {
+    pub block_id: String,
+
+    pub name: String,
+
+    pub range: String,
+
+    pub reason: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 //! Inspect a local filter snapshot and build deterministic edits for a separate output file.
 
+mod coverage;
 mod document;
 mod generation;
 mod paths;

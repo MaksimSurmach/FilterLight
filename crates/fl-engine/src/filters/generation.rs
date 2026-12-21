@@ -213,13 +213,7 @@ pub fn plan_generation(
     for block in &document.blocks {
         let parent = whole_parent(&block.id);
         let has_specific = parent.is_some_and(|parent| specific_parents.contains(parent));
-        if let Some(event) = pending.remove(block.id.as_str()) {
-            if let Some(fault) = block.binding_fault() {
-                return Err(fault);
-            }
-            let path = prepare_path(&mut preparations, sounds, block, event)?;
-            edits.push(rewrite(block, path, document.newline));
-        } else if has_specific {
+        if has_specific {
             if let Some(FilterFault::BindingAmbiguous) = block.binding_fault() {
                 return Err(FilterFault::BindingAmbiguous);
             }
@@ -248,6 +242,14 @@ pub fn plan_generation(
                     edits.push(inserted);
                 }
             }
+        }
+        // More specific rules run first. The original remains in place for all siblings.
+        if let Some(event) = pending.remove(block.id.as_str()) {
+            if let Some(fault) = block.binding_fault() {
+                return Err(fault);
+            }
+            let path = prepare_path(&mut preparations, sounds, block, event)?;
+            edits.push(rewrite(block, path, document.newline));
         }
     }
 

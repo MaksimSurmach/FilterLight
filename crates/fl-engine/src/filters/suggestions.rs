@@ -175,6 +175,7 @@ impl FilterDocument<'_> {
 
 pub(super) fn suggestible(block: &FilterBlock<'_>) -> bool {
     block.kind() == BlockKind::Show
+        && !block.criteria.repeated
         && block.binding_fault().is_none()
         && block.original_sound().is_none_or(valid_sound_reference)
 }
@@ -232,16 +233,12 @@ fn is_block_hash(hash: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-/// Bindings with different scopes on the same parent may both match the same item.
+/// A whole block is the fallback. Sibling Class and BaseType overrides can intersect.
 pub(crate) fn first_scope_overlap(bindings: &[FilterBinding]) -> Option<usize> {
     let mut scopes = BTreeMap::new();
     for (index, binding) in bindings.iter().enumerate() {
-        let (parent, kind) = match specific_selector(&binding.block_id) {
-            Some((parent, kind)) => (parent, Some(kind)),
-            None => match whole_parent(&binding.block_id) {
-                Some(parent) => (parent, None),
-                None => continue,
-            },
+        let Some((parent, kind)) = specific_selector(&binding.block_id) else {
+            continue;
         };
         if scopes
             .insert(parent, kind)

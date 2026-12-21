@@ -910,9 +910,12 @@ export type PluginManifestKind = "action" | "source";
 
 export interface FilterRulePage {
   blocks: InspectedRule[];
+  coverage?: CoverageBranch[];
   importLines: number[];
   importsTruncated?: boolean;
   nextBlockOffset?: number;
+  nextCoverageOffset?: number;
+  sourceSha256?: string;
   suggestions?: RuleSuggestion[];
   suggestionsTruncated?: boolean;
 }
@@ -922,6 +925,30 @@ export interface InspectedRule {
   blockId: string;
   kind: string;
   line: number;
+}
+
+export interface CoverageBranch {
+  audio: string;
+  audioKey: string;
+  blockId: string;
+  category: string;
+  classes: string[];
+  conditions: string[];
+  earlier: number[];
+  kind: string;
+  line: number;
+  memberCount: number;
+  members: CoverageMember[];
+  reason: string;
+  tier: string;
+  unique: boolean;
+}
+
+export interface CoverageMember {
+  blockId: string;
+  name: string;
+  range: string;
+  reason: string;
 }
 
 export interface RuleSuggestion {

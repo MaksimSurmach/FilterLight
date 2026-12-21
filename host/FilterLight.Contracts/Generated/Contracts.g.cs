@@ -1788,6 +1788,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("blocks")]
         public required InspectedRule[] Blocks { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("coverage")]
+        public CoverageBranch[]? Coverage { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("importLines")]
         public required long[] ImportLines { get; set; }
@@ -1799,6 +1803,14 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("nextBlockOffset")]
         public long? NextBlockOffset { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("nextCoverageOffset")]
+        public long? NextCoverageOffset { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("sourceSha256")]
+        public string? SourceSha256 { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("suggestions")]
@@ -1826,6 +1838,84 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("line")]
         public required long Line { get; set; }
+    }
+
+    public partial class CoverageBranch
+    {
+        [JsonRequired]
+        [JsonPropertyName("audio")]
+        public required string Audio { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("audioKey")]
+        public required string AudioKey { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("blockId")]
+        public required string BlockId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("category")]
+        public required string Category { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("classes")]
+        public required string[] Classes { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("conditions")]
+        public required string[] Conditions { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("earlier")]
+        public required long[] Earlier { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("kind")]
+        public required string Kind { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("line")]
+        public required long Line { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("memberCount")]
+        public required long MemberCount { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("members")]
+        public required CoverageMember[] Members { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("reason")]
+        public required string Reason { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("tier")]
+        public required string Tier { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("unique")]
+        public required bool Unique { get; set; }
+    }
+
+    public partial class CoverageMember
+    {
+        [JsonRequired]
+        [JsonPropertyName("blockId")]
+        public required string BlockId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("range")]
+        public required string Range { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("reason")]
+        public required string Reason { get; set; }
     }
 
     public partial class RuleSuggestion

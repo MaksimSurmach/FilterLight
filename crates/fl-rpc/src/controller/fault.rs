@@ -125,6 +125,8 @@ fn safe_paths(paths: &[String]) -> Vec<String> {
         "query",
         "kind",
         "blockOffset",
+        "coverage",
+        "coverageOffset",
         "eventName",
         "offset",
         "data",

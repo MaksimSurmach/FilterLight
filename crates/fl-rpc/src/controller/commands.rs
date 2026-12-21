@@ -256,7 +256,11 @@ fn service_params(
             field::<WireGame>(fields, "game").map(|_| ())
         }
         UiMethod::FiltersInspect => {
-            shape(fields, &["game", "path"], &["query", "kind", "blockOffset"])?;
+            shape(
+                fields,
+                &["game", "path"],
+                &["query", "kind", "blockOffset", "coverage", "coverageOffset"],
+            )?;
             field::<WireGame>(fields, "game")?;
             nonempty(fields, "path")?;
             if fields.contains_key("query") {
@@ -271,6 +275,15 @@ fn service_params(
             }
             if fields.contains_key("blockOffset") {
                 integer(fields, "blockOffset", 0..=MAX_SAFE_INTEGER)?;
+            }
+            if fields.contains_key("coverage") {
+                field::<bool>(fields, "coverage")?;
+            }
+            if fields.contains_key("coverageOffset") {
+                if fields.get("coverage") != Some(&Value::Bool(true)) {
+                    return Err(RpcFault::invalid("/coverage"));
+                }
+                integer(fields, "coverageOffset", 0..=MAX_SAFE_INTEGER)?;
             }
             Ok(())
         }

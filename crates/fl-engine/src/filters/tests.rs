@@ -181,18 +181,16 @@ fn specific_binding_ids_survive_formatting_and_fail_closed_when_rules_change() {
             Some(FilterFault::SourceChanged)
         );
     }
-    for conflict in [class, binding(&original.blocks()[0], "whole")] {
-        assert_eq!(
-            plan_generation(
-                &original,
-                &[item.clone(), conflict],
-                &manifest(),
-                &destination()
-            )
-            .err(),
-            Some(FilterFault::BindingAmbiguous)
-        );
-    }
+    assert_eq!(
+        plan_generation(
+            &original,
+            &[item.clone(), class],
+            &manifest(),
+            &destination()
+        )
+        .err(),
+        Some(FilterFault::BindingAmbiguous)
+    );
     let duplicates = b"Show\n  BaseType == Orb orb Shard\n";
     let duplicates = inspect_filter(duplicates).unwrap();
     assert!(
@@ -611,5 +609,148 @@ fn template_and_diagnostic_details_remain_usable() {
             FilterFault::SourceChanged.problem().1
         ),
         FILTER_SOURCE_CHANGED
+    );
+}
+#[test]
+fn coverage_splits_stacks_and_keeps_neighbors_and_source_styling() {
+    let source = b"\xef\xbb\xbfShow\r\n  SetFontSize 35\r\n  Continue\r\nShow # $type->currency $tier->b\r\n  BaseType == \"Chaos Orb\" \"Divine Orb\"\r\n  StackSize >= 6\r\n  SetFontSize 45\r\n  CustomAlertSound \"first.wav\" 270\r\nShow\r\n  StackSize >= 3\r\n  BaseType == \"Chaos Orb\"\r\n  PlayAlertSound 4 300\r\nHide\r\n  BaseType == \"Chaos Orb\"\r\nShow\r\n  BaseType == \"Tainted Chaos Orb\"\r\n";
+    let doc = inspect_filter(source).unwrap();
+    let (rows, next) = doc.coverage("Chaos Orb", Some(SelectorKind::Item), 0);
+    assert_eq!(next, None);
+    assert_eq!(rows.len(), 3);
+    for (row, expected) in rows.iter().zip(["×6+", "×3–5", "×1–2"]) {
+        assert_eq!(row.members.len(), 1);
+        assert_eq!(row.members[0].range, expected);
+        assert_eq!(row.members[0].reason, "");
+    }
+    assert_eq!(rows[0].earlier, [1]);
+    assert_eq!(rows[1].earlier, [1, 4]);
+    assert_eq!(rows[2].reason, "hidden");
+    assert_eq!(rows[0].audio, "custom");
+    assert_eq!(rows[1].audio, "builtin");
+    let group = binding(&doc.blocks()[1], "currency");
+    let special = FilterBinding {
+        block_id: rows[0].members[0].block_id.clone(),
+        event_name: "six".into(),
+    };
+    let forward = plan_generation(
+        &doc,
+        &[group.clone(), special.clone()],
+        &manifest(),
+        &destination(),
+    )
+    .unwrap();
+    let reverse = plan_generation(&doc, &[special, group], &manifest(), &destination()).unwrap();
+    let generated = forward.render(source).unwrap();
+    assert_eq!(generated, reverse.render(source).unwrap());
+    assert_eq!(forward.sounds().len(), 2);
+    assert!(
+        forward
+            .sounds()
+            .iter()
+            .all(|asset| asset.input == SoundInput::Original("first.wav".into()))
+    );
+    let text = std::str::from_utf8(&generated).unwrap();
+    assert!(text.contains("BaseType == \"Chaos Orb\"\r\n  StackSize >= 6\r\n  SetFontSize 45\r\n  CustomAlertSound \"C:\\FilterLight\\Owned Audio\\six.wav\" 270\r\nShow"));
+    assert!(text.contains("BaseType == \"Chaos Orb\" \"Divine Orb\"\r\n  StackSize >= 6\r\n  SetFontSize 45\r\n  CustomAlertSound \"C:\\FilterLight\\Owned Audio\\currency.wav\" 270"));
+    assert!(text.ends_with(
+        "Hide\r\n  BaseType == \"Chaos Orb\"\r\nShow\r\n  BaseType == \"Tainted Chaos Orb\"\r\n"
+    ));
+}
+
+#[test]
+fn coverage_keeps_area_and_class_intersections_distinct() {
+    let doc=inspect_filter(b"Show\n Class == Currency\n BaseType == Orb\n AreaLevel <= 64\nHide\n Class == Incubators Currency\n BaseType == Orb\nShow\n Class == Currency\n BaseType == Orb").unwrap();
+    let (rows, _) = doc.coverage("Orb", Some(SelectorKind::Item), 0);
+    assert_eq!(rows[0].members[0].range, "×1+ · Area 1–64");
+    assert_eq!(
+        rows[1].members[0].range,
+        "Incubators ×1+ / Currency ×1+ · Area 65+"
+    );
+    assert_eq!(rows[1].reason, "hidden");
+    assert_eq!(rows[2].members[0].reason, "shadowed");
+}
+
+#[test]
+fn coverage_is_conservative_about_unsupported_rules_and_imports() {
+    for (earlier, reason) in [
+        ("Hide\n BaseType == Orb", "shadowed"),
+        ("Minimal\n BaseType == Orb", "uncertain"),
+        (
+            "Show\n BaseType == Orb\n Continue\n PlayAlertSound 1",
+            "continue",
+        ),
+        ("Show\n BaseType \"Or\"", "uncertain"),
+        ("Show\n BaseType == Orb\n FutureCondition On", "uncertain"),
+        (
+            "Show\n BaseType == Orb\n BaseType == Orb Other",
+            "uncertain",
+        ),
+    ] {
+        let input = format!("{earlier}\nShow\n BaseType == Orb Neighbor");
+        let doc = inspect_filter(input.as_bytes()).unwrap();
+        let (rows, _) = doc.coverage("Orb", Some(SelectorKind::Item), 0);
+        assert_eq!(rows.last().unwrap().members[0].reason, reason, "{earlier}");
+    }
+    let doc=inspect_filter(b"Show\n BaseType == Orb\nShow\n BaseType == Orb\nImport \"other.filter\"\nShow\n BaseType == Neighbor").unwrap();
+    let (rows, _) = doc.coverage("", None, 0);
+    assert_eq!(rows[0].reason, "duplicate");
+    assert_eq!(rows[1].reason, "duplicate");
+    assert_eq!(rows[2].reason, "import");
+}
+
+#[test]
+fn tiers_follow_author_categories_but_visibility_depends_on_predicates() {
+    let doc = inspect_filter(
+        br#"Show # $type->currency $tier->b
+      Rarity Normal Magic Rare
+      BaseType == Ring
+    Hide
+      BaseType == Orb
+      BaseType == Orb
+    Show # $type->uniques $tier->b
+      Rarity Unique
+      BaseType == Ring Belt
+    Show # $type->uniques $tier->b2
+      Rarity Unique
+      BaseType == Jewel"#,
+    )
+    .unwrap();
+    let (rows, _) = doc.coverage("uniques/b", None, 0);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].unique);
+    assert_eq!(rows[0].member_count, 2);
+    assert!(
+        rows[0]
+            .members
+            .iter()
+            .all(|member| member.reason.is_empty())
+    );
+    assert_eq!(doc.coverage("unique", None, 0).0.len(), 2);
+}
+
+#[test]
+fn coverage_pages_ignore_legacy_search_limits_and_stop_at_analysis_budget() {
+    use std::fmt::Write as _;
+    let mut source = String::new();
+    for size in 1..=75 {
+        writeln!(source, "Show\n BaseType == Orb\n StackSize = {size}").unwrap();
+    }
+    let doc = inspect_filter(source.as_bytes()).unwrap();
+    let (first, next) = doc.coverage("Orb", Some(SelectorKind::Item), 0);
+    assert_eq!(first.len(), 64);
+    let (last, end) = doc.coverage("Orb", Some(SelectorKind::Item), next.unwrap());
+    assert_eq!(last.len(), 11);
+    assert_eq!(last[10].members[0].range, "×75");
+    assert_eq!(end, None);
+    let mut source = String::new();
+    for size in (2..=18).step_by(2) {
+        writeln!(source, "Hide\n BaseType == Orb\n StackSize = {size}").unwrap();
+    }
+    source.push_str("Show\n BaseType == Orb");
+    let doc = inspect_filter(source.as_bytes()).unwrap();
+    assert_eq!(
+        doc.coverage("Orb", None, 0).0.last().unwrap().members[0].reason,
+        "limit"
     );
 }
