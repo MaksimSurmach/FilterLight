@@ -83,6 +83,86 @@ function choices(branch: CoverageBranch, itemSearch: boolean): Choice[] {
   return [{ branch, id: branch.blockId }, ...members];
 }
 
+export interface BindingReview {
+  binding: FilterBinding;
+  detail: string;
+  issue?: string;
+}
+
+// Only the core's stable IDs authorize reuse. Matching display names may
+// explain a hidden item, but never confer eligibility on a changed rule.
+export function reviewBindings(
+  prior: FilterBinding[],
+  branches: CoverageBranch[],
+  previous: CoverageBranch[],
+  sounds?: Record<string, SoundConfig>,
+): BindingReview[] {
+  function index(rows: CoverageBranch[]) {
+    const rules = new Map<string, Choice>();
+    const repeated = new Set<string>();
+    for (const branch of rows) {
+      const byId = new Map<string, Choice>();
+      byId.set(branch.blockId, { branch, id: branch.blockId });
+      for (const member of branch.members) {
+        if (member.blockId !== branch.blockId || branch.memberCount === 1)
+          byId.set(member.blockId, { branch, member, id: member.blockId });
+      }
+      for (const [id, choice] of byId) {
+        if (rules.has(id)) repeated.add(id);
+        rules.set(id, choice);
+      }
+    }
+    return { rules, repeated };
+  }
+  const current = index(branches);
+  const old = index(previous);
+  const hidden = new Set(
+    branches
+      .filter((b) => b.kind === "Hide")
+      .flatMap((b) => b.members.map((m) => m.name)),
+  );
+  return prior.map((binding) => {
+    const id = binding.blockId;
+    const matched = current.rules.get(id);
+    const before = old.rules.get(id);
+    if (!matched) {
+      const hint = before?.member && hidden.has(before.member.name);
+      return {
+        binding,
+        detail: before ? label(before) : id,
+        issue: hint
+          ? "A hidden rule mentions this item"
+          : "Rule changed or missing",
+      };
+    }
+    const { branch } = matched;
+    const reason = current.repeated.has(id) ? "duplicate" : risk(matched);
+    const mode = sounds?.[binding.eventName]?.mode;
+    const issue = reason
+      ? (risks[reason] ?? "Unresolved")
+      : branch.kind !== "Show"
+        ? "Not a visible rule"
+        : mode === "original" && branch.audio !== "custom"
+          ? "Original audio unavailable"
+          : undefined;
+    const audio =
+      mode === "custom"
+        ? "Configured sound"
+        : mode === "default"
+          ? "Configured whistle"
+          : consequences[branch.audio];
+    const detail = [
+      label(matched),
+      scope(branch),
+      `Line ${branch.line}`,
+      !issue && audio,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return { binding, detail, issue };
+  });
+}
+
 export function CoverageWizard({
   page,
   disabled,

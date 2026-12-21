@@ -661,7 +661,7 @@ test("discovery is read only until confirmation and binds a single item in a sha
   ]);
   enter("Original filter path", "changed.filter");
   expect(
-    screen.getByRole("button", { name: "Save paths and inspect filter" }),
+    screen.getByRole("button", { name: "Preview filter switch" }),
   ).toHaveProperty("disabled", true);
   enter("Original filter path", game?.filterPath ?? "");
   click("Save paths and inspect filter");
@@ -758,11 +758,15 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
     screen.getByLabelText(/Repair missing or damaged gold audio/),
   );
   enter("Original filter path", `${folder}\\VeryStrict.filter`);
-  fireEvent.click(screen.getByLabelText(/Replace the saved bindings/));
-  click("Save paths and inspect filter");
+  fireEvent.click(
+    screen.getByLabelText(/Inspect this local filter before replacing/),
+  );
+  click("Preview filter switch");
   await screen.findByText("Compare with previous filter");
-  expect(core.config.filters?.poe1?.regeneration).toBe("automatic");
-  expect(core.config.sounds?.poe1?.gold.restoreMissing).toBe(false);
+  expect(core.config.filters?.poe1?.source.path).toBe(
+    `${folder}\\Strict.filter`,
+  );
+  expect(core.calls.some((c) => c.method === "config.patch")).toBe(false);
   expect(core.config.filters?.poe1?.bindings).toHaveLength(2);
   click("Compare with previous filter");
   await screen.findByText(/1 of 2 exact rule matches/);
@@ -772,13 +776,31 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
   expect(screen.getByLabelText("Remove gold binding")).toBeDefined();
   expect(screen.queryByLabelText("Remove green binding")).toBeNull();
   core.rules = { ...page, sourceSha256: "B".repeat(64) };
-  click("Generate filter copy");
+  click("Apply switch and generate copy");
   await screen.findByText(/This filter changed/);
   expect(core.calls.some((c) => c.method === "filters.generate")).toBe(false);
-  expect(screen.getByText("Generate filter copy")).toHaveProperty(
+  expect(core.calls.some((c) => c.method === "config.patch")).toBe(false);
+  expect(screen.getByText("Apply switch and generate copy")).toHaveProperty(
     "disabled",
     true,
   );
+  click("Preview filter switch");
+  await screen.findByText("Compare with previous filter");
+  expect(screen.queryByLabelText("Remove gold binding")).toBeNull();
+  click("Compare with previous filter");
+  await screen.findByText(/1 of 2 exact rule matches/);
+  fireEvent.click(screen.getByLabelText(/Reuse these exact bindings/));
+  click("Add matching bindings");
+  click("Apply switch and generate copy");
+  await screen.findByText(/Filter created/);
+  expect(core.config.filters?.poe1?.source.path).toBe(
+    `${folder}\\VeryStrict.filter`,
+  );
+  expect(core.config.filters?.poe1?.regeneration).toBe("automatic");
+  expect(core.config.sounds?.poe1?.gold.restoreMissing).toBe(false);
+  expect(core.config.filters?.poe1?.bindings).toEqual([
+    { blockId: "divine", eventName: "gold" },
+  ]);
 });
 
 test("manual rule pages stay reachable when item search has no suggestions", async () => {

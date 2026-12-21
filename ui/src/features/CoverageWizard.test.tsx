@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CoverageBranch } from "../generated/contracts";
+import { reviewBindings } from "./CoverageWizard";
 import { PatchSuggestions } from "./PatchSuggestions";
 
 afterEach(cleanup);
@@ -120,4 +121,31 @@ test("group searches include the author category, and item shortcuts request cov
     { coverage: true, kind: "item", query: "Divine Orb" },
     expect.any(Function),
   );
+});
+
+test("Very Strict keeps unique rules and explains hidden, ambiguous and incompatible matches", () => {
+  const prior = [
+    { blockId: "10-Divine Orb", eventName: "gold" },
+    { blockId: "20-Chaos Orb", eventName: "yellow" },
+    { blockId: "group-30", eventName: "silver" },
+    { blockId: "group-40", eventName: "original" },
+  ];
+  const former = [branch(10), branch(20), branch(30), branch(40)];
+  const current = [
+    branch(10),
+    branch(21, { kind: "Hide", reason: "hidden" }),
+    branch(30),
+    branch(30),
+    branch(40),
+  ];
+  const result = reviewBindings(prior, current, former, {
+    original: { mode: "original" },
+  });
+  expect(result.filter((row) => !row.issue).map((row) => row.binding)).toEqual([
+    prior[0],
+  ]);
+  expect(result[1].issue).toBe("A hidden rule mentions this item");
+  expect(result[1].detail).toContain("Chaos Orb");
+  expect(result[2].issue).toBe("Duplicate rule");
+  expect(result[3].issue).toBe("Original audio unavailable");
 });

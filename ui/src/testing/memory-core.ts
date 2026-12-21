@@ -242,11 +242,24 @@ export class MemoryCore implements CoreClient {
         if (params.game !== "poe1" && params.game !== "poe2")
           throw new RpcError("rpc.invalid_params", ["/game"]);
         {
-          const source = this.config.filters?.[params.game]?.source;
+          const filter = this.config.filters?.[params.game];
+          const source = filter?.source;
+          const path = String(params.path);
+          const split = path.lastIndexOf("\\");
+          const preview =
+            params.coverage === true &&
+            source?.kind === "local" &&
+            filter?.bindings.length &&
+            path.slice(0, split) ===
+              this.config.games[params.game]?.myGamesPath &&
+            /^[^/:\\]+\.filter$/i.test(path.slice(split + 1)) &&
+            path.slice(split + 1).toLowerCase() !==
+              filter.generatedName.toLowerCase();
           if (
             !source ||
-            (source.kind === "template" ? "template" : source.path) !==
-              params.path
+            (!preview &&
+              (source.kind === "template" ? "template" : source.path) !==
+                params.path)
           )
             throw new RpcError("rpc.invalid_params", ["/path"]);
           return this.rules;

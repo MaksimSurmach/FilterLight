@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FilterInspection } from "../api/contracts";
 import type {
   ConfigDocument,
+  CoverageBranch,
   FilterBinding,
   FilterConfig,
   Game,
@@ -15,6 +16,7 @@ import {
   validateConfig,
 } from "./configuration";
 
+import { reviewBindings, type BindingReview } from "./CoverageWizard";
 import { GameFinder, type GameChoice } from "./GameFinder";
 import { PatchSuggestions } from "./PatchSuggestions";
 
@@ -73,7 +75,8 @@ export function Setup({
   const [previous, setPrevious] = useState<
     Partial<Record<Game, FilterBinding[]>>
   >({});
-  const [matches, setMatches] = useState<FilterBinding[]>();
+  const [review, setReview] = useState<BindingReview[]>();
+  const matches = review?.filter((row) => !row.issue).map((row) => row.binding);
   const [reuse, setReuse] = useState(false);
   const prior = previous[game] ?? base.filters?.[game]?.bindings ?? [];
   const [soundOptions, setSoundOptions] = useState(config.sounds);
@@ -86,6 +89,11 @@ export function Setup({
     !!savedFilter?.bindings.length &&
     (savedFilter.source.kind !== filter.source.kind ||
       savedFilter.source.path !== filter.source.path);
+  const preview =
+    resetting &&
+    savedFilter?.source.kind === "local" &&
+    filter.source.kind === "local" &&
+    paths.myGamesPath === base.games[game]?.myGamesPath;
   const needsApproval = resetting && !resetApproved;
   const task = useTask();
   const canWrite =
@@ -105,7 +113,7 @@ export function Setup({
     filter.source.kind === "template" ? "template" : (filter.source.path ?? "");
 
   function selectGame(selected: Game) {
-    setMatches(undefined);
+    setReview(undefined);
     setReuse(false);
     setGame(selected);
     setPaths(base.games[selected] ?? { enabled: true });
@@ -119,7 +127,7 @@ export function Setup({
     current: FilterConfig,
     source: FilterConfig["source"],
   ) {
-    setMatches(undefined);
+    setReview(undefined);
     setReuse(false);
     const original = base.filters?.[selected];
     const bindings =
@@ -133,7 +141,7 @@ export function Setup({
   }
 
   function applyPaths(choice: GameChoice) {
-    setMatches(undefined);
+    setReview(undefined);
     setReuse(false);
     const previous = choice.game === game ? paths : base.games[choice.game];
     const current =
@@ -197,40 +205,45 @@ export function Setup({
   }
 
   async function compareBindings() {
-    const remaining = new Set(prior.map((entry) => entry.blockId));
-    const found = new Set<string>();
-    let offset = 0;
-    for (let count = 0; count < 64; count++) {
-      const current = await actions.client.call("filters.inspect", {
-        game,
-        path,
-        coverage: true,
-        coverageOffset: offset,
-      });
-      if (
-        !current.sourceSha256 ||
-        current.sourceSha256 !== inspection?.sourceSha256
-      )
-        return "The source changed. Inspect it again before comparing rules.";
-      for (const branch of current.coverage ?? []) {
-        if (branch.reason || branch.kind !== "Show") continue;
-        if (
-          branch.memberCount === branch.members.length &&
-          branch.members.every((member) => !member.reason)
-        )
-          found.add(branch.blockId);
-        for (const member of branch.members)
-          if (!member.reason) found.add(member.blockId);
+    setReuse(false);
+    async function read(selected: string, expected?: string) {
+      const rows: CoverageBranch[] = [];
+      let offset = 0;
+      let digest = expected;
+      for (let count = 0; count < 64; count++) {
+        const current = await actions.client.call("filters.inspect", {
+          game,
+          path: selected,
+          coverage: true,
+          coverageOffset: offset,
+        });
+        digest ??= current.sourceSha256;
+        if (!digest || current.sourceSha256 !== digest || !current.coverage)
+          return undefined;
+        rows.push(...current.coverage);
+        if (current.nextCoverageOffset === undefined) return rows;
+        if (current.nextCoverageOffset <= offset) break;
+        offset = current.nextCoverageOffset;
       }
-      for (const id of found) remaining.delete(id);
-      if (!current.nextCoverageOffset || !remaining.size) {
-        setMatches(prior.filter((binding) => found.has(binding.blockId)));
-        return "Comparison complete. Review the matching rules before reusing them.";
-      }
-      if (current.nextCoverageOffset <= offset) break;
-      offset = current.nextCoverageOffset;
+      return undefined;
     }
-    return "Comparison limit reached. Select rules manually.";
+    const rows = await read(path, inspection?.sourceSha256);
+    if (!rows)
+      return "The source changed or the comparison limit was reached. Inspect again or select rules manually.";
+    let original: CoverageBranch[] = [];
+    if (preview && savedFilter.source.path) {
+      // The former file supplies display hints only. It may have been removed.
+      const previousRows = await read(savedFilter.source.path).catch(
+        () => undefined,
+      );
+      if (!previousRows) {
+        setReview(reviewBindings(prior, rows, [], soundOptions?.[game]));
+        return "The previous filter could not be read. Review the saved identifiers against the new source.";
+      }
+      original = previousRows;
+    }
+    setReview(reviewBindings(prior, rows, original, soundOptions?.[game]));
+    return "Comparison complete. Review the matching rules before reusing them.";
   }
 
   return (
@@ -472,8 +485,9 @@ export function Setup({
                   setResetApproved(event.currentTarget.checked)
                 }
               />{" "}
-              Replace the saved bindings only after reviewing the new source.
-              Automatic recovery can reuse exact matches.
+              {preview
+                ? "Inspect this local filter before replacing the saved bindings. Your settings stay unchanged until you generate the copy."
+                : "Replace the saved bindings only after reviewing the new source. Automatic recovery can reuse exact matches."}
             </span>
           </label>
         )}
@@ -494,18 +508,20 @@ export function Setup({
             onClick={() =>
               void task.run(async () => {
                 setInspection(undefined);
-                setMatches(undefined);
+                setReview(undefined);
                 setReuse(false);
                 if (resetting && savedFilter)
                   setPrevious((old) => ({
                     ...old,
                     [game]: savedFilter.bindings,
                   }));
-                await save(
-                  resetting && savedFilter
-                    ? { ...filter, bindings: savedFilter.bindings }
-                    : filter,
-                );
+                if (preview) setFilter({ ...filter, bindings: [] });
+                else
+                  await save(
+                    resetting && savedFilter
+                      ? { ...filter, bindings: savedFilter.bindings }
+                      : filter,
+                  );
                 const result = await actions.client.call("filters.inspect", {
                   game,
                   path,
@@ -521,7 +537,9 @@ export function Setup({
               })
             }
           >
-            Save paths and inspect filter
+            {preview
+              ? "Preview filter switch"
+              : "Save paths and inspect filter"}
           </button>
         </div>
       </Panel>
@@ -545,6 +563,18 @@ export function Setup({
                   {matches.length} of {prior.length} exact rule matches. Select
                   changed or hidden branches manually where available.
                 </p>
+                <ul className="sub-list">
+                  {review?.map(({ binding, detail, issue }) => (
+                    <li key={binding.blockId}>
+                      <span>
+                        <strong>{binding.eventName}</strong> · {detail}
+                      </span>
+                      <span className={issue ? "coverage-risk" : "muted"}>
+                        {issue ?? "Exact match"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
                 {matches.length < prior.length && (
                   <p>
                     Needs review:{" "}
@@ -556,9 +586,6 @@ export function Setup({
                 )}
                 {matches.length > 0 && (
                   <>
-                    <p>
-                      {matches.map((binding) => binding.eventName).join(", ")}
-                    </p>
                     <label>
                       <input
                         type="checkbox"
@@ -608,7 +635,8 @@ export function Setup({
                   next.sourceSha256 !== inspection.sourceSha256
                 ) {
                   setInspection(undefined);
-                  setMatches(undefined);
+                  setReview(undefined);
+                  if (preview) setFilter({ ...filter, bindings: [] });
                   return "This filter changed. Inspect it again before choosing rules.";
                 }
                 setInspection(next);
@@ -675,18 +703,23 @@ export function Setup({
                   });
                   if (check.sourceSha256 !== inspection.sourceSha256) {
                     setInspection(undefined);
-                    setMatches(undefined);
+                    setReview(undefined);
+                    if (preview) setFilter({ ...filter, bindings: [] });
                     return "This filter changed. Inspect it again before generating a copy.";
                   }
                 }
                 await save(filter);
                 await actions.client.call("filters.generate", { game });
+                setPrevious((old) => ({ ...old, [game]: filter.bindings }));
+                setReview(undefined);
                 onGenerated(game, copy);
                 return `Filter created. Select ${filter.generatedName} in the game's Item Filter settings.`;
               })
             }
           >
-            Generate filter copy
+            {preview
+              ? "Apply switch and generate copy"
+              : "Generate filter copy"}
           </button>
           {generated && (
             <small className="muted">
