@@ -104,11 +104,8 @@ impl Controller {
     ) -> Value {
         let id = request_id(&request.id);
         match self.dispatch(caller, request, app) {
-            Ok(response) => match serde_json::to_value(response) {
-                Ok(packet) if fits_wire(&packet) => packet,
-                Ok(_) => wire_fault(id, &RpcFault::ResponseTooLarge),
-                Err(_) => wire_fault(id, &RpcFault::Internal),
-            },
+            Ok(response) => serde_json::to_value(response)
+                .unwrap_or_else(|_| wire_fault(id, &RpcFault::Internal)),
             Err(fault) => wire_fault(id, &fault),
         }
     }
@@ -156,12 +153,17 @@ impl Controller {
             }
             _ => self.application_call(caller, method, params, app)?,
         };
-        Ok(RpcResponse {
+        let response = RpcResponse {
             error: None,
             id: Some(id),
             jsonrpc: Jsonrpc::The20,
             result: Some(result),
-        })
+        };
+        // Bound the complete envelope for typed callers as well as serialized transports.
+        if !fits_wire(&response) {
+            return Err(RpcFault::ResponseTooLarge);
+        }
+        Ok(response)
     }
 
     pub fn next_deadline(&self) -> Option<MonoTime> {
@@ -341,7 +343,7 @@ impl Controller {
     }
 }
 
-fn fits_wire(packet: &Value) -> bool {
+fn fits_wire(packet: &impl Serialize) -> bool {
     serde_json::to_vec(packet).is_ok_and(|bytes| bytes.len() <= MAX_RPC_BYTES)
 }
 

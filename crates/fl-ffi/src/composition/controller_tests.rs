@@ -136,6 +136,47 @@ fn draft_simulator_validates_locally_and_never_promotes_a_draft_to_a_test_event(
             f.request(OWNER, "pipeline.dryRun", bad)["error"]["data"]["code"],
             "rpc.invalid_params"
         );
+        // Even when a held group has already filled the trace, its eventual
+        // branch decision must survive the incremental runtime projection.
+        let mut long = params.clone();
+        let mut stages: Vec<_> = (0..36)
+            .map(|id| json!({"stageId":format!("off-{id}"),"use":"throttle","throttleMs":0}))
+            .collect();
+        stages.push(params["draft"]["stages"][0].clone());
+        long["draft"]["stages"] = json!(stages);
+        let runs = f.call("pipeline.dryRun", long);
+        let steps = runs[0]["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 32);
+        assert!(
+            steps
+                .iter()
+                .any(|s| s["branch"] == "Then" && s["offsetMs"] == 200)
+        );
+
+        let mut large = params.clone();
+        large["draft"].as_object_mut().unwrap().remove("branchIf");
+        large["draft"]["stages"] = json!([]);
+        large["draft"]["actions"] = json!(vec![params["draft"]["actions"][0].clone(); 32]);
+        large["burstCount"] = json!(16);
+        let typed = serde_json::from_value(
+            json!({"jsonrpc":"2.0","id":9,"method":"pipeline.dryRun","params":large}),
+        )
+        .unwrap();
+        assert!(matches!(
+            f.rpc.dispatch(OWNER, typed, &mut f.actor),
+            Err(fl_rpc::RpcFault::ResponseTooLarge)
+        ));
+        let response = f.request(OWNER, "pipeline.dryRun", large.clone());
+        assert_eq!(response["error"]["data"]["code"], "rpc.response_too_large");
+        large["burstCount"] = json!(1);
+        assert_eq!(
+            f.call("pipeline.dryRun", large)[0]["intents"]
+                .as_array()
+                .unwrap()
+                .len(),
+            32
+        );
+
         let mut send = params;
         send["confirmed"] = json!(true);
         assert_eq!(

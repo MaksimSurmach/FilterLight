@@ -183,7 +183,10 @@ impl PendingRun {
         decision: Result<StageDecision, StageFault>,
         count_checks: Vec<CountCheck>,
     ) {
-        if self.trace.len() < MAX_TRACE_STEPS {
+        // Reserve the final slot before a held run publishes its partial trace.
+        // Replacing an already-published step would hide the branch on resume.
+        let reserved = usize::from(self.snapshot.entries[self.index].branch.is_some());
+        if self.trace.len() < MAX_TRACE_STEPS - reserved {
             self.trace.push(TraceStep {
                 stage: stage.id.clone(),
                 branch: None,
@@ -705,16 +708,14 @@ fn schedule(mut run: PendingRun, ids: &mut impl IdSource, outputs: &mut Vec<RunO
             Fact::Known(false) => ("Else", StageDecision::Continue),
             Fact::Unknown => ("Unknown", StageDecision::Drop(DropReason::UnknownContext)),
         };
-        if run.trace.len() < MAX_TRACE_STEPS {
-            run.trace.push(TraceStep {
-                stage: StageId("branch".into()),
-                at: run.context.now,
-                decision: Ok(decision),
-                count_checks,
-                cooldown: None,
-                branch: Some(branch),
-            });
-        }
+        run.trace.push(TraceStep {
+            stage: StageId("branch".into()),
+            at: run.context.now,
+            decision: Ok(decision),
+            count_checks,
+            cooldown: None,
+            branch: Some(branch),
+        });
         let Fact::Known(matches) = result else {
             outputs.push(run.record(RunState::Dropped(DropReason::UnknownContext)));
             return;
