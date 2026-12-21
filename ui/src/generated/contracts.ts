@@ -43,7 +43,18 @@ export interface AppConfig {
 
 export type ExecutionMode = "live" | "logOnly";
 
-export type Language = "auto" | "en";
+export type Language =
+  | "auto"
+  | "en"
+  | "zh-CN"
+  | "zh-TW"
+  | "ja"
+  | "es"
+  | "ru"
+  | "pt-BR"
+  | "ko"
+  | "de"
+  | "fr";
 
 export type LogLevel = "error" | "warn" | "info" | "debug" | "trace";
 
@@ -113,6 +124,7 @@ export interface NotificationConfig {
  */
 export interface PipelineConfig {
   actions: PipelineAction[];
+  branchIf?: PipelineCondition;
   enabled?: boolean;
   id: string;
   name: string;
@@ -124,35 +136,13 @@ export interface PipelineConfig {
 export interface PipelineAction {
   action: string;
   durationMs?: number;
+  onElse?: boolean;
   /**
    * Non-credential parameters validated against the selected action's paramsSchema.
    */
   params: { [key: string]: unknown };
   target: string;
 }
-
-export interface PipelineStage {
-  stageId: string;
-  use: Use;
-  edge?: Edge;
-  /**
-   * Omission groups by pipeline and game within each session. The name option partitions each
-   * session's group by event name.
-   */
-  groupBy?: GroupBy;
-  windowMs?: number;
-  if?: PipelineCondition;
-  unknownContext?: UnknownContext;
-  cooldownScope?: CooldownScope;
-  sharedCooldown?: string;
-  throttleMs?: number;
-}
-
-export type CooldownScope = "interval" | "zone" | "session";
-
-export type Edge = "leading" | "trailing";
-
-export type GroupBy = "name";
 
 /**
  * Exactly one logical operator or typed comparison per node. Missing or unknown context
@@ -197,6 +187,29 @@ export interface LocalHours {
   startMinute: number;
   weekdays?: number[];
 }
+
+export interface PipelineStage {
+  stageId: string;
+  use: Use;
+  edge?: Edge;
+  /**
+   * Omission groups by pipeline and game within each session. The name option partitions each
+   * session's group by event name.
+   */
+  groupBy?: GroupBy;
+  windowMs?: number;
+  if?: PipelineCondition;
+  unknownContext?: UnknownContext;
+  cooldownScope?: CooldownScope;
+  sharedCooldown?: string;
+  throttleMs?: number;
+}
+
+export type CooldownScope = "interval" | "zone" | "session";
+
+export type Edge = "leading" | "trailing";
+
+export type GroupBy = "name";
 
 export type UnknownContext = "skip" | "pass";
 
@@ -677,6 +690,7 @@ export interface RunTrace {
 }
 
 export interface IntentTrace {
+  action?: string;
   delivery?: Delivery;
   intentId: string;
   reason?: string;
@@ -737,6 +751,7 @@ export type State =
   | "Skipped";
 
 export interface RunTraceStep {
+  branch?: Branch;
   cooldown?: string;
   /**
    * First eight count comparisons evaluated at this stage, in evaluation order.
@@ -754,6 +769,8 @@ export interface RunTraceStep {
   state?: RunState;
   [property: string]: unknown;
 }
+
+export type Branch = "Then" | "Else" | "Unknown";
 
 export interface CountCheck {
   actual: number;
@@ -1056,6 +1073,7 @@ export interface LightInventory {
   entities: DiscoveredEntity[];
   obsScenes?: ObsScene[];
   truncated: boolean;
+  wled?: WledCapabilities;
 }
 
 export interface DiscoveredEntity {
@@ -1075,6 +1093,12 @@ export interface DiscoveredEntity {
 export interface ObsScene {
   name: string;
   sources: string[];
+}
+
+export interface WledCapabilities {
+  chase: boolean;
+  restore: boolean;
+  segments: number;
 }
 
 export interface RPCNotification {

@@ -83,7 +83,28 @@ pub enum ExecutionMode {
 pub enum Language {
     Auto,
 
+    De,
+
     En,
+
+    Es,
+
+    Fr,
+
+    Ja,
+
+    Ko,
+
+    #[serde(rename = "pt-BR")]
+    PtBr,
+
+    Ru,
+
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+
+    #[serde(rename = "zh-TW")]
+    ZhTw,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -227,8 +248,12 @@ pub struct NotificationConfig {
 /// A declarative pipeline. Cross-reference checks, identifier uniqueness, condition depth
 /// and plugin parameter validation are semantic checks.
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PipelineConfig {
     pub actions: Vec<PipelineAction>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_if: Box<Option<PipelineCondition>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
@@ -253,70 +278,13 @@ pub struct PipelineAction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<i64>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_else: Option<bool>,
+
     /// Non-credential parameters validated against the selected action's paramsSchema.
     pub params: HashMap<String, Option<serde_json::Value>>,
 
     pub target: String,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PipelineStage {
-    pub stage_id: String,
-
-    #[serde(rename = "use")]
-    pub pipeline_stage_use: Use,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub edge: Option<Edge>,
-
-    /// Omission groups by pipeline and game within each session. The name option partitions each
-    /// session's group by event name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub group_by: Option<GroupBy>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub window_ms: Option<i64>,
-
-    #[serde(rename = "if")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pipeline_stage_if: Box<Option<PipelineCondition>>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unknown_context: Option<UnknownContext>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cooldown_scope: Option<CooldownScope>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shared_cooldown: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub throttle_ms: Option<i64>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CooldownScope {
-    Interval,
-
-    Session,
-
-    Zone,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Edge {
-    Leading,
-
-    Trailing,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GroupBy {
-    Name,
 }
 
 /// Exactly one logical operator or typed comparison per node. Missing or unknown context
@@ -430,6 +398,66 @@ pub struct LocalHours {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weekdays: Option<Vec<i64>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineStage {
+    pub stage_id: String,
+
+    #[serde(rename = "use")]
+    pub pipeline_stage_use: Use,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Edge>,
+
+    /// Omission groups by pipeline and game within each session. The name option partitions each
+    /// session's group by event name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<GroupBy>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_ms: Option<i64>,
+
+    #[serde(rename = "if")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pipeline_stage_if: Box<Option<PipelineCondition>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown_context: Option<UnknownContext>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_scope: Option<CooldownScope>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_cooldown: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub throttle_ms: Option<i64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CooldownScope {
+    Interval,
+
+    Session,
+
+    Zone,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Leading,
+
+    Trailing,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupBy {
+    Name,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1365,6 +1393,9 @@ pub struct RunTrace {
 #[serde(rename_all = "camelCase")]
 pub struct IntentTrace {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
 
     pub intent_id: String,
@@ -1475,6 +1506,9 @@ pub enum State {
 #[serde(rename_all = "camelCase")]
 pub struct RunTraceStep {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Branch>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cooldown: Option<String>,
 
     /// First eight count comparisons evaluated at this stage, in evaluation order.
@@ -1500,6 +1534,15 @@ pub struct RunTraceStep {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<RunState>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Branch {
+    Else,
+
+    Then,
+
+    Unknown,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2120,6 +2163,9 @@ pub struct LightInventory {
     pub obs_scenes: Option<Vec<ObsScene>>,
 
     pub truncated: bool,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wled: Option<WledCapabilities>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2156,6 +2202,15 @@ pub struct ObsScene {
     pub name: String,
 
     pub sources: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct WledCapabilities {
+    pub chase: bool,
+
+    pub restore: bool,
+
+    pub segments: i64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

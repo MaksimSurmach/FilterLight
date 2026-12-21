@@ -252,6 +252,10 @@ namespace FilterLight.Contracts.Generated
         public required PipelineAction[] Actions { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("branchIf")]
+        public PipelineCondition? BranchIf { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("enabled")]
         public bool? Enabled { get; set; }
 
@@ -286,6 +290,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("durationMs")]
         public long? DurationMs { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("onElse")]
+        public bool? OnElse { get; set; }
+
         /// <summary>
         /// Non-credential parameters validated against the selected action's paramsSchema.
         /// </summary>
@@ -296,53 +304,6 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("target")]
         public required string Target { get; set; }
-    }
-
-    public partial class PipelineStage
-    {
-        [JsonRequired]
-        [JsonPropertyName("stageId")]
-        public required string StageId { get; set; }
-
-        [JsonRequired]
-        [JsonPropertyName("use")]
-        public required Use Use { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("edge")]
-        public Edge? Edge { get; set; }
-
-        /// <summary>
-        /// Omission groups by pipeline and game within each session. The name option partitions each
-        /// session's group by event name.
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("groupBy")]
-        public GroupBy? GroupBy { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("windowMs")]
-        public long? WindowMs { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("if")]
-        public PipelineCondition? If { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("unknownContext")]
-        public UnknownContext? UnknownContext { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("cooldownScope")]
-        public CooldownScope? CooldownScope { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("sharedCooldown")]
-        public string? SharedCooldown { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("throttleMs")]
-        public long? ThrottleMs { get; set; }
     }
 
     /// <summary>
@@ -434,6 +395,53 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("weekdays")]
         public long[]? Weekdays { get; set; }
+    }
+
+    public partial class PipelineStage
+    {
+        [JsonRequired]
+        [JsonPropertyName("stageId")]
+        public required string StageId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("use")]
+        public required Use Use { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("edge")]
+        public Edge? Edge { get; set; }
+
+        /// <summary>
+        /// Omission groups by pipeline and game within each session. The name option partitions each
+        /// session's group by event name.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("groupBy")]
+        public GroupBy? GroupBy { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("windowMs")]
+        public long? WindowMs { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("if")]
+        public PipelineCondition? If { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("unknownContext")]
+        public UnknownContext? UnknownContext { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("cooldownScope")]
+        public CooldownScope? CooldownScope { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("sharedCooldown")]
+        public string? SharedCooldown { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("throttleMs")]
+        public long? ThrottleMs { get; set; }
     }
 
     public partial class PipelineTrigger
@@ -1358,6 +1366,10 @@ namespace FilterLight.Contracts.Generated
     public partial class IntentTrace
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("action")]
+        public string? Action { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("delivery")]
         public Delivery? Delivery { get; set; }
 
@@ -1437,6 +1449,10 @@ namespace FilterLight.Contracts.Generated
 
     public partial class RunTraceStep
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("branch")]
+        public Branch? Branch { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("cooldown")]
         public string? Cooldown { get; set; }
@@ -2174,6 +2190,10 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("truncated")]
         public required bool Truncated { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("wled")]
+        public WledCapabilities? Wled { get; set; }
     }
 
     public partial class DiscoveredEntity
@@ -2232,6 +2252,21 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("sources")]
         public required string[] Sources { get; set; }
+    }
+
+    public partial class WledCapabilities
+    {
+        [JsonRequired]
+        [JsonPropertyName("chase")]
+        public required bool Chase { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("restore")]
+        public required bool Restore { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("segments")]
+        public required long Segments { get; set; }
     }
 
     public partial class RpcNotification
@@ -2318,7 +2353,7 @@ namespace FilterLight.Contracts.Generated
 
     public enum ExecutionMode { Live, LogOnly };
 
-    public enum Language { Auto, En };
+    public enum Language { Auto, De, En, Es, Fr, Ja, Ko, PtBr, Ru, ZhCn, ZhTw };
 
     public enum LogLevel { Debug, Error, Info, Trace, Warn };
 
@@ -2326,17 +2361,17 @@ namespace FilterLight.Contracts.Generated
 
     public enum FilterSourceKind { Local, Template };
 
-    public enum CooldownScope { Interval, Session, Zone };
-
-    public enum Edge { Leading, Trailing };
-
-    public enum GroupBy { Name };
-
     public enum CountOperator { Eq, Gt, Gte, Lt, Lte };
 
     public enum Game { Poe1, Poe2 };
 
     public enum EventType { Death, Drop, GameExited, GameStarted, ZoneChanged };
+
+    public enum CooldownScope { Interval, Session, Zone };
+
+    public enum Edge { Leading, Trailing };
+
+    public enum GroupBy { Name };
 
     public enum UnknownContext { Pass, Skip };
 
@@ -2401,6 +2436,8 @@ namespace FilterLight.Contracts.Generated
     public enum ActionOutcomeKind { Failure, Success };
 
     public enum State { Cancelled, Done, Expired, Failed, Preempted, Queued, Running, Skipped };
+
+    public enum Branch { Else, Then, Unknown };
 
     public enum Decision { Continue, Drop, Hold };
 
@@ -2507,12 +2544,12 @@ namespace FilterLight.Contracts.Generated
                 LogLevelConverter.Singleton,
                 RegenerationConverter.Singleton,
                 FilterSourceKindConverter.Singleton,
-                CooldownScopeConverter.Singleton,
-                EdgeConverter.Singleton,
-                GroupByConverter.Singleton,
                 CountOperatorConverter.Singleton,
                 GameConverter.Singleton,
                 EventTypeConverter.Singleton,
+                CooldownScopeConverter.Singleton,
+                EdgeConverter.Singleton,
+                GroupByConverter.Singleton,
                 UnknownContextConverter.Singleton,
                 UseConverter.Singleton,
                 Poe1ModeConverter.Singleton,
@@ -2541,6 +2578,7 @@ namespace FilterLight.Contracts.Generated
                 HealthEvidenceConverter.Singleton,
                 HealthStateConverter.Singleton,
                 StateConverter.Singleton,
+                BranchConverter.Singleton,
                 DecisionConverter.Singleton,
                 PhaseConverter.Singleton,
                 SourceObservationDetectorConverter.Singleton,
@@ -2609,8 +2647,26 @@ namespace FilterLight.Contracts.Generated
             {
                 case "auto":
                     return Language.Auto;
+                case "de":
+                    return Language.De;
                 case "en":
                     return Language.En;
+                case "es":
+                    return Language.Es;
+                case "fr":
+                    return Language.Fr;
+                case "ja":
+                    return Language.Ja;
+                case "ko":
+                    return Language.Ko;
+                case "pt-BR":
+                    return Language.PtBr;
+                case "ru":
+                    return Language.Ru;
+                case "zh-CN":
+                    return Language.ZhCn;
+                case "zh-TW":
+                    return Language.ZhTw;
             }
             throw new Exception("Cannot unmarshal type Language");
         }
@@ -2622,8 +2678,35 @@ namespace FilterLight.Contracts.Generated
                 case Language.Auto:
                     JsonSerializer.Serialize(writer, "auto", options);
                     return;
+                case Language.De:
+                    JsonSerializer.Serialize(writer, "de", options);
+                    return;
                 case Language.En:
                     JsonSerializer.Serialize(writer, "en", options);
+                    return;
+                case Language.Es:
+                    JsonSerializer.Serialize(writer, "es", options);
+                    return;
+                case Language.Fr:
+                    JsonSerializer.Serialize(writer, "fr", options);
+                    return;
+                case Language.Ja:
+                    JsonSerializer.Serialize(writer, "ja", options);
+                    return;
+                case Language.Ko:
+                    JsonSerializer.Serialize(writer, "ko", options);
+                    return;
+                case Language.PtBr:
+                    JsonSerializer.Serialize(writer, "pt-BR", options);
+                    return;
+                case Language.Ru:
+                    JsonSerializer.Serialize(writer, "ru", options);
+                    return;
+                case Language.ZhCn:
+                    JsonSerializer.Serialize(writer, "zh-CN", options);
+                    return;
+                case Language.ZhTw:
+                    JsonSerializer.Serialize(writer, "zh-TW", options);
                     return;
             }
             throw new Exception("Cannot marshal type Language");
@@ -2747,106 +2830,6 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly FilterSourceKindConverter Singleton = new FilterSourceKindConverter();
-    }
-
-    internal class CooldownScopeConverter : JsonConverter<CooldownScope>
-    {
-        public override bool CanConvert(Type t) => t == typeof(CooldownScope);
-
-        public override CooldownScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = reader.GetString() ?? throw new JsonException();
-            switch (value)
-            {
-                case "interval":
-                    return CooldownScope.Interval;
-                case "session":
-                    return CooldownScope.Session;
-                case "zone":
-                    return CooldownScope.Zone;
-            }
-            throw new Exception("Cannot unmarshal type CooldownScope");
-        }
-
-        public override void Write(Utf8JsonWriter writer, CooldownScope value, JsonSerializerOptions options)
-        {
-            switch (value)
-            {
-                case CooldownScope.Interval:
-                    JsonSerializer.Serialize(writer, "interval", options);
-                    return;
-                case CooldownScope.Session:
-                    JsonSerializer.Serialize(writer, "session", options);
-                    return;
-                case CooldownScope.Zone:
-                    JsonSerializer.Serialize(writer, "zone", options);
-                    return;
-            }
-            throw new Exception("Cannot marshal type CooldownScope");
-        }
-
-        public static readonly CooldownScopeConverter Singleton = new CooldownScopeConverter();
-    }
-
-    internal class EdgeConverter : JsonConverter<Edge>
-    {
-        public override bool CanConvert(Type t) => t == typeof(Edge);
-
-        public override Edge Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = reader.GetString() ?? throw new JsonException();
-            switch (value)
-            {
-                case "leading":
-                    return Edge.Leading;
-                case "trailing":
-                    return Edge.Trailing;
-            }
-            throw new Exception("Cannot unmarshal type Edge");
-        }
-
-        public override void Write(Utf8JsonWriter writer, Edge value, JsonSerializerOptions options)
-        {
-            switch (value)
-            {
-                case Edge.Leading:
-                    JsonSerializer.Serialize(writer, "leading", options);
-                    return;
-                case Edge.Trailing:
-                    JsonSerializer.Serialize(writer, "trailing", options);
-                    return;
-            }
-            throw new Exception("Cannot marshal type Edge");
-        }
-
-        public static readonly EdgeConverter Singleton = new EdgeConverter();
-    }
-
-    internal class GroupByConverter : JsonConverter<GroupBy>
-    {
-        public override bool CanConvert(Type t) => t == typeof(GroupBy);
-
-        public override GroupBy Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = reader.GetString() ?? throw new JsonException();
-            if (value == "name")
-            {
-                return GroupBy.Name;
-            }
-            throw new Exception("Cannot unmarshal type GroupBy");
-        }
-
-        public override void Write(Utf8JsonWriter writer, GroupBy value, JsonSerializerOptions options)
-        {
-            if (value == GroupBy.Name)
-            {
-                JsonSerializer.Serialize(writer, "name", options);
-                return;
-            }
-            throw new Exception("Cannot marshal type GroupBy");
-        }
-
-        public static readonly GroupByConverter Singleton = new GroupByConverter();
     }
 
     internal class CountOperatorConverter : JsonConverter<CountOperator>
@@ -2979,6 +2962,106 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly EventTypeConverter Singleton = new EventTypeConverter();
+    }
+
+    internal class CooldownScopeConverter : JsonConverter<CooldownScope>
+    {
+        public override bool CanConvert(Type t) => t == typeof(CooldownScope);
+
+        public override CooldownScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "interval":
+                    return CooldownScope.Interval;
+                case "session":
+                    return CooldownScope.Session;
+                case "zone":
+                    return CooldownScope.Zone;
+            }
+            throw new Exception("Cannot unmarshal type CooldownScope");
+        }
+
+        public override void Write(Utf8JsonWriter writer, CooldownScope value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case CooldownScope.Interval:
+                    JsonSerializer.Serialize(writer, "interval", options);
+                    return;
+                case CooldownScope.Session:
+                    JsonSerializer.Serialize(writer, "session", options);
+                    return;
+                case CooldownScope.Zone:
+                    JsonSerializer.Serialize(writer, "zone", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type CooldownScope");
+        }
+
+        public static readonly CooldownScopeConverter Singleton = new CooldownScopeConverter();
+    }
+
+    internal class EdgeConverter : JsonConverter<Edge>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Edge);
+
+        public override Edge Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "leading":
+                    return Edge.Leading;
+                case "trailing":
+                    return Edge.Trailing;
+            }
+            throw new Exception("Cannot unmarshal type Edge");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Edge value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Edge.Leading:
+                    JsonSerializer.Serialize(writer, "leading", options);
+                    return;
+                case Edge.Trailing:
+                    JsonSerializer.Serialize(writer, "trailing", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Edge");
+        }
+
+        public static readonly EdgeConverter Singleton = new EdgeConverter();
+    }
+
+    internal class GroupByConverter : JsonConverter<GroupBy>
+    {
+        public override bool CanConvert(Type t) => t == typeof(GroupBy);
+
+        public override GroupBy Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            if (value == "name")
+            {
+                return GroupBy.Name;
+            }
+            throw new Exception("Cannot unmarshal type GroupBy");
+        }
+
+        public override void Write(Utf8JsonWriter writer, GroupBy value, JsonSerializerOptions options)
+        {
+            if (value == GroupBy.Name)
+            {
+                JsonSerializer.Serialize(writer, "name", options);
+                return;
+            }
+            throw new Exception("Cannot marshal type GroupBy");
+        }
+
+        public static readonly GroupByConverter Singleton = new GroupByConverter();
     }
 
     internal class UnknownContextConverter : JsonConverter<UnknownContext>
@@ -4266,6 +4349,45 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly StateConverter Singleton = new StateConverter();
+    }
+
+    internal class BranchConverter : JsonConverter<Branch>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Branch);
+
+        public override Branch Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "Else":
+                    return Branch.Else;
+                case "Then":
+                    return Branch.Then;
+                case "Unknown":
+                    return Branch.Unknown;
+            }
+            throw new Exception("Cannot unmarshal type Branch");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Branch value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Branch.Else:
+                    JsonSerializer.Serialize(writer, "Else", options);
+                    return;
+                case Branch.Then:
+                    JsonSerializer.Serialize(writer, "Then", options);
+                    return;
+                case Branch.Unknown:
+                    JsonSerializer.Serialize(writer, "Unknown", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Branch");
+        }
+
+        public static readonly BranchConverter Singleton = new BranchConverter();
     }
 
     internal class DecisionConverter : JsonConverter<Decision>

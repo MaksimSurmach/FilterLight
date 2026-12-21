@@ -82,6 +82,7 @@
         "state": { "$ref": "#/definitions/runState" },
         "stageId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
         "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "branch": { "type": "string", "enum": ["Then", "Else", "Unknown"] },
         "cooldown": { "type": "string" },
         "countChecks": {
           "description": "First eight count comparisons evaluated at this stage, in evaluation order.",
@@ -115,6 +116,7 @@
       "then": { "required": ["delivery"], "properties": { "delivery": true, "result": false } },
       "properties": {
         "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "action": { "type": "string" },
         "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
         "state": {
           "type": "string",
