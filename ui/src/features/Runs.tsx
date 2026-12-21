@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { RpcError } from "../api/contracts";
 import type { AppView, ConfigDocument, RunTrace } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Panel, Signal, timeLabel } from "../shared/ui";
+import {
+  type ActivityFilter,
+  ActivitySummary,
+  activityWindow,
+  outcome,
+  RunDiagnosis,
+} from "./ActivitySummary";
 import type { ConfigActions } from "./configuration";
 import { EventControls } from "./EventControls";
 import { Trace } from "./Trace";
@@ -15,6 +23,8 @@ export function Runs({
   config?: ConfigDocument;
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const [selection, setSelection] = useState<string>();
   const [detail, setDetail] = useState<{
     runId: string;
@@ -23,6 +33,8 @@ export function Runs({
   }>();
   const [localTraces, setLocalTraces] = useState<RunTrace[]>([]);
   const [testing, setTesting] = useState(false);
+  const [filter, setFilter] = useState<ActivityFilter>("all");
+  const [includeTests, setIncludeTests] = useState(true);
   const recent = view.recentRuns;
   const summaries = [
     ...localTraces
@@ -32,8 +44,11 @@ export function Runs({
       .map(({ summary }) => summary),
     ...recent,
   ];
-  const runId = selection ?? summaries[0]?.runId;
-  const summary = summaries.find((entry) => entry.runId === runId);
+  const activity = activityWindow(summaries, filter, includeTests);
+  const summary =
+    activity.runs.find((entry) => entry.runId === selection) ??
+    activity.runs[0];
+  const runId = summary?.runId;
   const canRead = actions.can("runs.get");
   const { client } = actions;
   const [refresh, setRefresh] = useState(0);
@@ -68,10 +83,10 @@ export function Runs({
     <>
       {testing && (
         <Panel
-          title="Test event"
+          title={tr("Test event")}
           tools={
             <button type="button" onClick={() => setTesting(false)}>
-              Close
+              {tr("Close")}
             </button>
           }
         >
@@ -96,6 +111,8 @@ export function Runs({
                 ].slice(0, 20),
               );
               if (traces[0]) {
+                setFilter("all");
+                setIncludeTests(true);
                 setSelection(traces[0].summary.runId);
                 setTesting(false);
               }
@@ -103,9 +120,18 @@ export function Runs({
           />
         </Panel>
       )}
+      {summaries.length > 0 && (
+        <ActivitySummary
+          activity={activity}
+          filter={filter}
+          select={setFilter}
+          includeTests={includeTests}
+          toggleTests={setIncludeTests}
+        />
+      )}
       <div className="split runs-layout">
         <Panel
-          title="Recent runs"
+          title={tr("Recent runs")}
           tools={
             !testing && (
               <button
@@ -114,19 +140,22 @@ export function Runs({
                 disabled={!actions.can("pipeline.testEvent")}
                 onClick={() => setTesting(true)}
               >
-                Test Event
+                {tr("Test Event")}
               </button>
             )
           }
         >
           {summaries.length === 0 ? (
             <p className="empty">
-              No runs yet. Listen for a matching game event or send a test
-              event.
+              {tr(
+                "No runs yet. Listen for a matching game event or send a test event.",
+              )}
             </p>
+          ) : activity.runs.length === 0 ? (
+            <p className="empty">{tr("No runs match these filters.")}</p>
           ) : (
             <ul className="selection-list">
-              {summaries.map((run) => (
+              {activity.runs.map((run) => (
                 <li key={run.runId}>
                   <button
                     type="button"
@@ -139,15 +168,21 @@ export function Runs({
                     </time>
                     <small>{run.pipelineId ?? "No pipeline"}</small>
                     <Signal
-                      text={run.outcome ?? run.state}
+                      text={
+                        outcome(run) === "recorded"
+                          ? tr("Recorded only")
+                          : (run.outcome ?? run.state)
+                      }
                       tone={
-                        run.outcome === "failed"
-                          ? "error"
-                          : run.outcome === "ok"
-                            ? "good"
-                            : run.outcome === "partial"
-                              ? "warning"
-                              : "muted"
+                        outcome(run) === "recorded"
+                          ? "muted"
+                          : run.outcome === "failed"
+                            ? "error"
+                            : run.outcome === "ok"
+                              ? "good"
+                              : run.outcome === "partial"
+                                ? "warning"
+                                : "muted"
                       }
                     />
                   </button>
@@ -157,7 +192,7 @@ export function Runs({
           )}
         </Panel>
         <Panel
-          title="Run details"
+          title={tr("Run details")}
           tools={
             runId && (
               <button
@@ -165,7 +200,7 @@ export function Runs({
                 disabled={!canRead}
                 onClick={() => setRefresh(refresh + 1)}
               >
-                Refresh trace
+                {tr("Refresh trace")}
               </button>
             )
           }
@@ -174,12 +209,21 @@ export function Runs({
             error={detail?.runId === runId ? detail?.error : undefined}
           />
           {trace ? (
-            <Trace key={trace.summary.runId} trace={trace} actions={actions} />
+            <>
+              <RunDiagnosis trace={trace} />
+              <Trace
+                key={trace.summary.runId}
+                trace={trace}
+                actions={actions}
+              />
+            </>
           ) : (
             <p className="empty">
               {runId && canRead
-                ? "Loading run detail…"
-                : "Select a run to inspect its decisions and action intents."}
+                ? tr("Loading run detail…")
+                : tr(
+                    "Select a run to inspect its decisions and action intents.",
+                  )}
             </p>
           )}
         </Panel>

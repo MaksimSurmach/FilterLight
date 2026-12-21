@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { IntentTrace, RunTrace } from "../generated/contracts";
-import { useTranslate } from "../shared/language";
+import { useMessages, useTranslate } from "../shared/language";
 import { renderCode } from "../shared/messages/catalog";
 import { ErrorNotice, Signal } from "../shared/ui";
 import { useTask } from "../shared/useTask";
+import { outcome } from "./ActivitySummary";
 import type { ConfigActions } from "./configuration";
 
 const countSymbols: Readonly<Record<string, string>> = {
@@ -15,6 +16,7 @@ const countSymbols: Readonly<Record<string, string>> = {
 };
 
 const explanations: Readonly<Record<string, string>> = {
+  log_only: "Recorded only",
   dry_run: "Preview only. No command was sent.",
   coalesced: "Combined with other matching events.",
   coalescing: "Waiting for the coalescing window to close.",
@@ -48,6 +50,7 @@ function Intent({
   actions: ConfigActions;
 }) {
   const tr = useTranslate();
+  const translations = useMessages();
 
   const task = useTask();
   const [recorded, setObserved] = useState<boolean>();
@@ -76,8 +79,10 @@ function Intent({
       </summary>
       <div className="intent-body">
         {intent.action && <strong>{intent.action}</strong>}
-        {intent.reason && <p>{reasonText(intent.reason)}</p>}
-        {fault && <p>{renderCode(fault.code, fault.details).text}</p>}
+        {intent.reason && <p>{tr(reasonText(intent.reason))}</p>}
+        {fault && (
+          <p>{renderCode(fault.code, fault.details, translations).text}</p>
+        )}
         <dl className="facts">
           {delivery && (
             <div>
@@ -171,7 +176,9 @@ export function Trace({
           <dd>
             {summary.mode === "DryRun" && intents.length
               ? tr("Planned")
-              : (summary.outcome ?? summary.state)}
+              : outcome(summary) === "recorded"
+                ? tr("Recorded only")
+                : (summary.outcome ?? summary.state)}
           </dd>
         </div>
         <div>
@@ -207,7 +214,7 @@ export function Trace({
                     ? `IF → ${step.branch.toUpperCase()}`
                     : (step.stageId ?? step.phase)}
                   {step.decision && ` · ${step.decision}`}
-                  {step.reason && ` · ${reasonText(step.reason)}`}
+                  {step.reason && ` · ${tr(reasonText(step.reason))}`}
                   {step.cooldown && (
                     <span>
                       {tr("Cooldown:")} {step.cooldown}
