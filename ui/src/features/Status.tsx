@@ -206,6 +206,29 @@ export function Status({
                   <strong>
                     {config?.filters?.[game]?.generatedName ?? "Item filter"}
                   </strong>
+                  {filter.selection === "Other" && (
+                    <small>
+                      Another filter is selected. Open setup to review the
+                      source and transfer matching lighting rules.
+                    </small>
+                  )}
+                  {filter.selection === "Ours" && filter.loaded !== "Ours" && (
+                    <small>
+                      Generated copy selected. Reload in game to confirm
+                      loading.
+                    </small>
+                  )}
+                  {filter.selection === "None" && (
+                    <small>
+                      No filter selected. Choose the generated copy in game.
+                    </small>
+                  )}
+                  {config?.filters?.[game]?.source.path && (
+                    <small>
+                      Tracked original:{" "}
+                      {config.filters[game]?.source.path?.split("\\").pop()}
+                    </small>
+                  )}
                   <small>
                     Saved selection: {filter.selection} · Loaded:{" "}
                     {filter.loaded}

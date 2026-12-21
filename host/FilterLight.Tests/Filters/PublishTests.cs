@@ -41,6 +41,19 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task ReopenDistinguishesUnchangedReplacedAndMissingFilterWithoutRepublishing()
+    {
+        var plan = await Publish();
+        Assert.True((await Publisher.ReadActiveGenerationAsync(Token))!.FilterCurrent);
+        File.WriteAllText(Original, "Show\n    Rarity Unique");
+        Assert.False((await Publisher.ReadActiveGenerationAsync(Token))!.FilterCurrent);
+        Assert.Equal(plan.FilterBytes, File.ReadAllBytes(Destination));
+        File.Delete(Destination);
+        Assert.Null(await Publisher.ReadActiveGenerationAsync(Token));
+        Assert.False(File.Exists(Destination));
+    }
+
+    [Fact]
     public async Task MissingSoundIsRestoredAndDamagedBackupIsIsolated()
     {
         var plan = await Publish();

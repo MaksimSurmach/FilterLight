@@ -23,7 +23,7 @@ public sealed record EventCheck(string EventName, Integrity State)
     public string? Error => State == Integrity.Failed ? "sound.restore_failed" : null;
 }
 public sealed record IntegrityReport(bool FilterCurrent, IReadOnlyList<EventCheck> Sounds);
-public sealed record ActiveFilterGeneration(Guid Id, IReadOnlyList<string> EventNames, bool UsesCloudFiles);
+public sealed record ActiveFilterGeneration(Guid Id, IReadOnlyList<string> EventNames, bool UsesCloudFiles, bool FilterCurrent);
 public interface IFilterPublisher
 {
     Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct);
@@ -240,7 +240,7 @@ public sealed partial class FilterPublisher : IFilterPublisher
         var integrity = CheckCurrent(manifest, ct);
         if (integrity.Sounds.Any(check => check.State is Integrity.Failed or Integrity.Busy))
             throw new InvalidDataException("The active sound generation could not be verified.");
-        return new ActiveFilterGeneration(manifest.Generation, [.. manifest.Assets.Keys], manifest.Cloud);
+        return new ActiveFilterGeneration(manifest.Generation, [.. manifest.Assets.Keys], manifest.Cloud, integrity.FilterCurrent);
     }, ct);
 
     private IntegrityReport Check(GameId requested, CancellationToken ct)

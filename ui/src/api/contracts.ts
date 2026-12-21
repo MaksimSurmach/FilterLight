@@ -90,6 +90,8 @@ export interface EventRequest {
 
 export type FilterInspection = FilterRulePage;
 export interface InspectOptions {
+  coverage?: boolean;
+  coverageOffset?: number;
   kind?: "item" | "class";
   query?: string;
   blockOffset?: number;

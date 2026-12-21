@@ -70,6 +70,15 @@ export function Setup({
     config.filters?.[game] ?? defaultFilter,
   );
   const [inspection, setInspection] = useState<FilterInspection>();
+  const [previous, setPrevious] = useState<
+    Partial<Record<Game, FilterBinding[]>>
+  >({});
+  const [matches, setMatches] = useState<FilterBinding[]>();
+  const [reuse, setReuse] = useState(false);
+  const prior = previous[game] ?? [];
+  const previousEvents = [
+    ...new Set(prior.map((binding) => binding.eventName)),
+  ];
   const [resetApproved, setResetApproved] = useState(false);
   const savedFilter = base.filters?.[game];
   const resetting =
@@ -95,6 +104,8 @@ export function Setup({
     filter.source.kind === "template" ? "template" : (filter.source.path ?? "");
 
   function selectGame(selected: Game) {
+    setMatches(undefined);
+    setReuse(false);
     setGame(selected);
     setPaths(base.games[selected] ?? { enabled: true });
     setFilter(base.filters?.[selected] ?? defaultFilter);
@@ -107,6 +118,8 @@ export function Setup({
     current: FilterConfig,
     source: FilterConfig["source"],
   ) {
+    setMatches(undefined);
+    setReuse(false);
     const original = base.filters?.[selected];
     const bindings =
       original?.source.kind === source.kind &&
@@ -119,6 +132,8 @@ export function Setup({
   }
 
   function applyPaths(choice: GameChoice) {
+    setMatches(undefined);
+    setReuse(false);
     const previous = choice.game === game ? paths : base.games[choice.game];
     const current =
       choice.game === game
@@ -163,14 +178,52 @@ export function Setup({
     setBase(saved);
   }
 
-  function addBinding(binding: FilterBinding) {
+  function addBindings(bindings: FilterBinding[]) {
+    const changed = new Set(bindings.map((item) => item.blockId));
     editFilter({
       ...filter,
       bindings: [
-        ...filter.bindings.filter((entry) => entry.blockId !== binding.blockId),
-        binding,
+        ...filter.bindings.filter((entry) => !changed.has(entry.blockId)),
+        ...bindings,
       ],
     });
+  }
+
+  async function compareBindings() {
+    const remaining = new Set(prior.map((entry) => entry.blockId));
+    const found = new Set<string>();
+    let offset = 0;
+    for (let count = 0; count < 64; count++) {
+      const current = await actions.client.call("filters.inspect", {
+        game,
+        path,
+        coverage: true,
+        coverageOffset: offset,
+      });
+      if (
+        !current.sourceSha256 ||
+        current.sourceSha256 !== inspection?.sourceSha256
+      )
+        return "The source changed. Inspect it again before comparing rules.";
+      for (const branch of current.coverage ?? []) {
+        if (branch.reason || branch.kind !== "Show") continue;
+        if (
+          branch.memberCount === branch.members.length &&
+          branch.members.every((member) => !member.reason)
+        )
+          found.add(branch.blockId);
+        for (const member of branch.members)
+          if (!member.reason) found.add(member.blockId);
+      }
+      for (const id of found) remaining.delete(id);
+      if (!current.nextCoverageOffset || !remaining.size) {
+        setMatches(prior.filter((binding) => found.has(binding.blockId)));
+        return "Comparison complete. Review the matching rules before reusing them.";
+      }
+      if (current.nextCoverageOffset <= offset) break;
+      offset = current.nextCoverageOffset;
+    }
+    return "Comparison limit reached. Select rules manually.";
   }
 
   return (
@@ -387,13 +440,22 @@ export function Setup({
             onClick={() =>
               void task.run(async () => {
                 setInspection(undefined);
+                setMatches(undefined);
+                setReuse(false);
+                if (resetting && savedFilter)
+                  setPrevious((old) => ({
+                    ...old,
+                    [game]: savedFilter.bindings,
+                  }));
                 await save(filter);
                 const result = await actions.client.call("filters.inspect", {
                   game,
                   path,
+                  coverage: true,
                 });
                 setInspection(result);
-                return result.nextBlockOffset ||
+                return result.coverage?.length ||
+                  result.nextBlockOffset ||
                   result.suggestions?.length ||
                   result.blocks.some((block) => block.bindable)
                   ? "Filter inspected. Bind a rule to an event name."
@@ -406,20 +468,83 @@ export function Setup({
         </div>
       </Panel>
       <Panel title="Event bindings">
+        {inspection?.coverage && prior.length > 0 && (
+          <div className="panel-body">
+            <h3>Previous lighting rules</h3>
+            <p>{previousEvents.join(", ")}</p>
+            {matches === undefined ? (
+              <button
+                type="button"
+                className="outline"
+                disabled={busy || stale}
+                onClick={() => void task.run(compareBindings)}
+              >
+                Compare with previous filter
+              </button>
+            ) : (
+              <>
+                <p>
+                  {matches.length} of {prior.length} exact rule matches. Select
+                  changed or hidden branches manually where available.
+                </p>
+                {matches.length > 0 && (
+                  <>
+                    <p>
+                      {matches.map((binding) => binding.eventName).join(", ")}
+                    </p>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={reuse}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setReuse(event.currentTarget.checked)
+                        }
+                      />{" "}
+                      Reuse these exact bindings. Built-in or missing alerts may
+                      use the whistle. Earlier rules can still affect delivery.
+                    </label>
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={!reuse || busy || stale}
+                      onClick={() => {
+                        addBindings(matches);
+                        setReuse(false);
+                      }}
+                    >
+                      Add matching bindings
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {inspection ? (
           <PatchSuggestions
             page={inspection}
             disabled={busy || stale}
-            bind={addBinding}
+            bind={addBindings}
+            bindings={filter.bindings}
+            previousEvents={previousEvents}
+            sounds={config.sounds?.[game]}
             inspect={(options, done) =>
               void task.run(async () => {
-                setInspection(
-                  await actions.client.call("filters.inspect", {
-                    game,
-                    path,
-                    ...options,
-                  }),
-                );
+                const next = await actions.client.call("filters.inspect", {
+                  game,
+                  path,
+                  ...options,
+                });
+                if (
+                  inspection.sourceSha256 &&
+                  next.sourceSha256 !== inspection.sourceSha256
+                ) {
+                  setInspection(undefined);
+                  setMatches(undefined);
+                  return "This filter changed. Inspect it again before choosing rules.";
+                }
+                setInspection(next);
                 done();
                 return undefined;
               })
@@ -427,6 +552,13 @@ export function Setup({
           />
         ) : (
           <p className="empty">Inspect a filter to select rules.</p>
+        )}
+        {filter.bindings.length > 0 && (
+          <p className="trust-note">
+            Only the generated copy changes. Readable custom WAV files keep
+            their audio. A built-in game alert cannot be copied and uses the
+            bundled whistle unless replaced.
+          </p>
         )}
         {filter.bindings.length > 0 && (
           <ul className="sub-list">
@@ -461,12 +593,25 @@ export function Setup({
               stale ||
               !canWrite ||
               !actions.can("filters.generate") ||
+              !inspection ||
               needsApproval ||
               filter.bindings.length === 0 ||
               !path
             }
             onClick={() =>
               void task.run(async () => {
+                if (inspection?.sourceSha256) {
+                  const check = await actions.client.call("filters.inspect", {
+                    game,
+                    path,
+                    coverage: true,
+                  });
+                  if (check.sourceSha256 !== inspection.sourceSha256) {
+                    setInspection(undefined);
+                    setMatches(undefined);
+                    return "This filter changed. Inspect it again before generating a copy.";
+                  }
+                }
                 await save(filter);
                 await actions.client.call("filters.generate", { game });
                 onGenerated(game, copy);

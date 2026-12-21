@@ -71,14 +71,16 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
             var relay = new ObservationRelay(game, generation, detector, rpc);
             var publisher = Publisher(game, detector);
             var active = publish == true ? null : await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
-            if (active is null && publish != false)
+            // Startup and settings refresh may inspect an existing copy, never create one.
+            if (publish == true)
             {
                 string? error = await PublishAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
                 if (error is not null) return new SourceStart(detector, [], Fault: error);
                 if (game.Mode == "off") return new SourceStart("off", []);
                 active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
             }
-            if (active is null) return new SourceStart(detector, [], Fault: "filter.publish_failed");
+            if (active is null || !active.FilterCurrent)
+                return new SourceStart(detector, [], Fault: "filter.source_changed");
             var names = active.EventNames.Select(GameSettings.Filename).ToArray();
             if (names.Length == 0) return new SourceStart(detector, [], Fault: "host.capability_missing");
             return detector == "cloudfiles"
@@ -108,6 +110,8 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         if (options.TryGetProperty("query"u8, out var query)) request["query"] = query;
         if (options.TryGetProperty("kind"u8, out var kind)) request["kind"] = kind;
         if (options.TryGetProperty("blockOffset"u8, out var offset)) request["blockOffset"] = offset;
+        if (options.TryGetProperty("coverage"u8, out var coverage)) request["coverage"] = coverage;
+        if (options.TryGetProperty("coverageOffset"u8, out var start)) request["coverageOffset"] = start;
         return await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
     }
 

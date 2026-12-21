@@ -117,6 +117,22 @@ public sealed class NativeDashboardTests
         var suggestion = Assert.Single(inspection.GetProperty("suggestions"u8).EnumerateArray());
         Assert.Equal("Divine Orb", suggestion.GetProperty("value"u8).GetString());
         Assert.True(suggestion.TryGetProperty("specificBlockId"u8, out _));
+        var detailed = await CallAsync(socket, 7, "filters.inspect", new
+        {
+            game = "poe1",
+            path = "template",
+            kind = "item",
+            query = "Divine Orb",
+            coverage = true,
+            coverageOffset = 0,
+        }, ct);
+        var page = await WaitForOperationAsync(socket, detailed.GetProperty("operationId"u8).GetString()!, ct);
+        AssertValid(validator, "rpc/filter-inspection", page);
+        Assert.Equal(64, page.GetProperty("sourceSha256"u8).GetString()!.Length);
+        var branch = Assert.Single(page.GetProperty("coverage"u8).EnumerateArray());
+        var member = Assert.Single(branch.GetProperty("members"u8).EnumerateArray());
+        Assert.Equal("Divine Orb", member.GetProperty("name"u8).GetString());
+        Assert.Equal(suggestion.GetProperty("specificBlockId"u8).GetString(), member.GetProperty("blockId"u8).GetString());
 
         var scan = await CallAsync(socket, 6, "games.discover", new { }, ct);
         var discovery = await WaitForOperationAsync(socket, scan.GetProperty("operationId"u8).GetString()!, ct);
