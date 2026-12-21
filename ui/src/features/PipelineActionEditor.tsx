@@ -1,0 +1,339 @@
+import { useState } from "react";
+import { isRecord, RpcError } from "../api/contracts";
+import type {
+  ModeEnum,
+  PipelineAction,
+  PluginManifest,
+  TargetConfig,
+} from "../generated/contracts";
+import {
+  ErrorNotice,
+  Field,
+  parseJson,
+  pluginNames,
+  textValue,
+} from "../shared/ui";
+import { useTask } from "../shared/useTask";
+import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
+import type { ConfigActions } from "./configuration";
+import { LedEditor, ledAction } from "./LedEditor";
+import { actionIds, actionLabel } from "./pipeline-editor-model";
+
+type Params = PipelineAction["params"];
+
+const textFields: Record<string, readonly (readonly [string, string])[]> = {
+  publish: [["topic", "Topic"]],
+  fire_event: [["event", "Event name to fire"]],
+  call_service: [
+    ["domain", "Domain"],
+    ["service", "Service"],
+    ["entityId", "Entity ID (optional)"],
+  ],
+};
+
+const jsonFields: Record<string, readonly (readonly [string, string])[]> = {
+  post: [["template", "Custom payload template (optional JSON)"]],
+  fire_event: [["data", "Event data (optional JSON object)"]],
+  call_service: [["data", "Service data (optional JSON object)"]],
+};
+
+function initialJsonFields(action: string, params: Params) {
+  return Object.fromEntries(
+    (jsonFields[action] ?? []).map(([key]) => [
+      key,
+      params[key] === undefined ? "" : textValue(params[key]),
+    ]),
+  );
+}
+
+function stringParam(value: unknown) {
+  return typeof value === "string" ? value : "";
+}
+
+export function PipelineActionEditor({
+  targets,
+  manifests,
+  revision,
+  actions,
+  mode,
+  initial,
+  led,
+  onApply,
+  onCancel,
+}: {
+  targets: TargetConfig[];
+  manifests: PluginManifest[];
+  revision: number;
+  actions: ConfigActions;
+  mode: ModeEnum | undefined;
+  initial?: PipelineAction;
+  led?: boolean;
+  onApply(value: PipelineAction): void;
+  onCancel(): void;
+}) {
+  const available = targets.filter(({ enabled }) => enabled !== false);
+  const first = available[0];
+  const initialTarget =
+    targets.find(({ id }) => id === initial?.target) ?? first;
+  const [targetId, setTargetId] = useState(initial?.target ?? first?.id ?? "");
+  const target = targets.find(({ id }) => id === targetId);
+  const [action, setAction] = useState(
+    initial?.action ??
+      (initialTarget ? actionIds(initialTarget, manifests)[0] : undefined) ??
+      "",
+  );
+  const [params, setParams] = useState<Params>(
+    () =>
+      initial?.params ??
+      (initialTarget ? defaultParams(initialTarget.plugin, action) : {}),
+  );
+  const [json, setJson] = useState(() => initialJsonFields(action, params));
+  const [raw, setRaw] = useState(() => textValue(params));
+  const [payloadAsJson, setPayloadAsJson] = useState(
+    () => typeof params.payload !== "string",
+  );
+  const [payload, setPayload] = useState(() => {
+    return typeof params.payload === "string"
+      ? params.payload
+      : textValue(params.payload ?? null);
+  });
+  const task = useTask();
+  const ids = target ? actionIds(target, manifests) : [];
+  const strip = target ? miBoxerAction(target.plugin, action) : undefined;
+  const fields = strip
+    ? [[strip.key, strip.label] as const]
+    : (textFields[action] ?? []);
+  const known = action in textFields || action in jsonFields || Boolean(strip);
+
+  function chooseAction(next: string, selected: TargetConfig) {
+    const nextParams: Params = defaultParams(selected.plugin, next);
+    setAction(next);
+    setParams(nextParams);
+    setRaw(textValue(nextParams));
+    setJson(initialJsonFields(next, nextParams));
+    setPayload(stringParam(nextParams.payload));
+    setPayloadAsJson(false);
+  }
+
+  if (led || (action === ledAction && target?.plugin === "home-assistant")) {
+    return (
+      <LedEditor
+        targets={available.filter((t) => t.plugin === "home-assistant")}
+        revision={revision}
+        initial={
+          initial?.action === ledAction
+            ? initial
+            : target?.plugin === "home-assistant"
+              ? { target: target.id, action: ledAction, params: {} }
+              : undefined
+        }
+        mode={mode}
+        actions={actions}
+        onCancel={onCancel}
+        onApply={onApply}
+      />
+    );
+  }
+
+  function apply() {
+    void task.run(async () => {
+      let next = { ...params };
+      if (known) {
+        for (const [key] of jsonFields[action] ?? []) {
+          const value = json[key]?.trim();
+          if (!value) {
+            delete next[key];
+            continue;
+          }
+          const parsed = parseJson(value);
+          if (key === "data" && !isRecord(parsed)) {
+            throw new RpcError("rpc.invalid_params", [`/params/${key}`]);
+          }
+          next[key] = parsed;
+        }
+        if (action === "publish") {
+          next.payload = payloadAsJson ? parseJson(payload) : payload;
+        }
+      } else {
+        const parsed = parseJson(raw);
+        if (!isRecord(parsed)) {
+          throw new RpcError("rpc.invalid_params", ["/params"]);
+        }
+        next = parsed;
+      }
+      onApply({
+        ...initial,
+        target: targetId,
+        action,
+        params: next,
+      });
+    });
+  }
+
+  return (
+    <div className="pipeline-action-form">
+      <div className="pipeline-fields">
+        <Field label="Target">
+          <select
+            value={targetId}
+            onChange={(event) => {
+              const selected = available.find(
+                ({ id }) => id === event.currentTarget.value,
+              );
+              if (!selected) return;
+              setTargetId(selected.id);
+              if (selected.plugin !== target?.plugin) {
+                const choices = actionIds(selected, manifests);
+                const preferred = defaultAction(selected.plugin).id;
+                chooseAction(
+                  choices.includes(preferred) ? preferred : (choices[0] ?? ""),
+                  selected,
+                );
+              }
+            }}
+          >
+            {!available.some(({ id }) => id === targetId) && (
+              <option value={targetId}>
+                {target
+                  ? `${target.name} (disabled)`
+                  : targetId || "Choose a target"}
+              </option>
+            )}
+            {available.map(({ id, name, plugin }) => (
+              <option value={id} key={id}>
+                {name} · {pluginNames[plugin]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Action">
+          <select
+            value={action}
+            disabled={!target}
+            onChange={(event) => {
+              if (target) chooseAction(event.currentTarget.value, target);
+            }}
+          >
+            {!ids.includes(action) && (
+              <option value={action}>
+                {actionLabel(action) || "Choose an action"}
+              </option>
+            )}
+            {ids.map((id) => (
+              <option key={id} value={id}>
+                {actionLabel(id)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {fields.map(([key, label]) => (
+        <Field label={label} key={key}>
+          <input
+            value={stringParam(params[key])}
+            spellCheck={false}
+            placeholder={strip?.example}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              const next = { ...params, [key]: value };
+              if (key === "entityId" && action === "call_service" && !value)
+                delete next[key];
+              setParams(next);
+            }}
+          />
+        </Field>
+      ))}
+      {strip && <p className="muted">{strip.hint}</p>}
+      {action === "post" && (
+        <p className="muted">
+          Leave the template empty to send the event data.
+        </p>
+      )}
+      {(jsonFields[action] ?? []).map(([key, label]) => (
+        <Field label={label} key={key}>
+          <textarea
+            className="small-code"
+            value={json[key]}
+            spellCheck={false}
+            onChange={(event) =>
+              setJson({ ...json, [key]: event.currentTarget.value })
+            }
+          />
+        </Field>
+      ))}
+      {action === "publish" && (
+        <>
+          <div className="pipeline-fields">
+            <Field label="Payload format">
+              <select
+                value={payloadAsJson ? "json" : "text"}
+                onChange={(event) =>
+                  setPayloadAsJson(event.currentTarget.value === "json")
+                }
+              >
+                <option value="text">Text</option>
+                <option value="json">JSON</option>
+              </select>
+            </Field>
+            <Field label="Delivery">
+              <select
+                value={params.qos === 1 ? "1" : "0"}
+                onChange={(event) =>
+                  setParams({
+                    ...params,
+                    qos: Number(event.currentTarget.value),
+                  })
+                }
+              >
+                <option value="0">At most once (QoS 0)</option>
+                <option value="1">At least once (QoS 1)</option>
+              </select>
+            </Field>
+          </div>
+          <Field label="Payload">
+            <textarea
+              className="small-code"
+              value={payload}
+              spellCheck={false}
+              onChange={(event) => setPayload(event.currentTarget.value)}
+            />
+          </Field>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={params.retain === true}
+              onChange={(event) =>
+                setParams({ ...params, retain: event.currentTarget.checked })
+              }
+            />
+            Retain message on broker
+          </label>
+        </>
+      )}
+      {!known && action && (
+        <Field label="Action parameters (JSON)">
+          <textarea
+            className="small-code"
+            value={raw}
+            spellCheck={false}
+            onChange={(event) => setRaw(event.currentTarget.value)}
+          />
+        </Field>
+      )}
+      <ErrorNotice error={task.error} />
+      <div className="toolbar">
+        <button
+          type="button"
+          className="primary"
+          disabled={!target || !action || task.busy}
+          onClick={apply}
+        >
+          Apply to pipeline
+        </button>
+        <button type="button" onClick={onCancel}>
+          Discard changes
+        </button>
+      </div>
+    </div>
+  );
+}

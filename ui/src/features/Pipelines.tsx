@@ -1,56 +1,125 @@
-import { useRef, useState } from "react";
-import { RpcError, schema, strictValidator } from "../api/contracts";
+import { useId, useRef, useState } from "react";
+import {
+  type EventRequest,
+  RpcError,
+  schema,
+  strictValidator,
+} from "../api/contracts";
 import type {
   ConfigDocument,
   ModeEnum,
+  PipelineAction,
   PipelineConfig,
+  PluginManifest,
 } from "../generated/contracts";
 import { ErrorNotice, Field, Panel, parseJson, textValue } from "../shared/ui";
 import { useTask } from "../shared/useTask";
-import { defaultAction } from "./action-defaults";
 import {
   type ConfigActions,
   patchConfig,
   validateConfig,
 } from "./configuration";
 import { EventControls } from "./EventControls";
-import { LedEditor, ledAction } from "./LedEditor";
+import { ledAction } from "./LedEditor";
+import { PipelineActionEditor } from "./PipelineActionEditor";
+import {
+  actionIds,
+  actionLabel,
+  moveEntry,
+  newStage,
+  stageLabels,
+  starter,
+} from "./pipeline-editor-model";
+import { PipelineStageEditor } from "./PipelineStageEditor";
+import { PipelineTriggerEditor } from "./PipelineTriggerEditor";
+import "./pipelines.css";
 
-function starter(config: ConfigDocument): PipelineConfig {
-  const game = config.games.poe2 && !config.games.poe1 ? "poe2" : "poe1";
-  const event = config.filters?.[game]?.bindings[0]?.eventName ?? "drop-alert";
-  const target = config.targets.find(
-    (candidate) => candidate.enabled !== false,
-  );
-  const action = target
-    ? defaultAction(target.plugin)
-    : { id: "post", params: {} };
-  let id = "drop-alert";
-  for (
-    let suffix = 2;
-    config.pipelines.some((pipeline) => pipeline.id === id);
-    suffix++
-  ) {
-    id = `drop-alert-${suffix}`;
+function readPipeline(value: unknown): PipelineConfig {
+  const validator = strictValidator();
+  if (!validator.isValid(schema.pipeline, value)) {
+    throw new RpcError(
+      "rpc.invalid_params",
+      validator
+        .validate(schema.pipeline, value)
+        .violations.map(({ path }) => path),
+    );
   }
-  return {
-    id,
-    name: "Drop alert",
-    enabled: true,
-    trigger: { game, type: "drop", name: [event] },
-    stages: [],
-    actions: [
-      {
-        target: target?.id ?? "target-id",
-        action: action.id,
-        params: action.params,
-      },
-    ],
-  };
+  return value;
+}
+
+function PipelineJson({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange(value: string): void;
+}) {
+  const gutter = useRef<HTMLDivElement>(null);
+  const id = useId();
+  return (
+    <div className="editor">
+      <label htmlFor={id} className="visually-hidden">
+        Pipeline JSON
+      </label>
+      <div className="line-numbers" ref={gutter} aria-hidden="true">
+        {Array.from(
+          { length: value.split("\n").length },
+          (_, index) => index + 1,
+        ).join("\n")}
+      </div>
+      <textarea
+        id={id}
+        wrap="off"
+        onScroll={(event) => {
+          if (gutter.current)
+            gutter.current.scrollTop = event.currentTarget.scrollTop;
+        }}
+        spellCheck={false}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+    </div>
+  );
+}
+
+function EntryButtons({
+  label,
+  up,
+  down,
+  remove,
+}: {
+  label: string;
+  up?: () => void;
+  down?: () => void;
+  remove(): void;
+}) {
+  return (
+    <div className="toolbar">
+      {up && (
+        <button type="button" aria-label={`Move ${label} up`} onClick={up}>
+          Move up
+        </button>
+      )}
+      {down && (
+        <button type="button" aria-label={`Move ${label} down`} onClick={down}>
+          Move down
+        </button>
+      )}
+      <button type="button" aria-label={`Remove ${label}`} onClick={remove}>
+        Remove
+      </button>
+    </div>
+  );
+}
+
+interface EditingAction {
+  index: number;
+  add: boolean;
+  led?: boolean;
 }
 
 function PipelineEditor({
-  ledAvailable,
+  manifests,
   config,
   pipeline,
   actions,
@@ -62,30 +131,16 @@ function PipelineEditor({
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   onSave(pipeline: PipelineConfig): void;
-  ledAvailable: boolean;
+  manifests: PluginManifest[];
 }) {
   const [base, setBase] = useState(config);
-  const gutter = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState(() =>
-    textValue(pipeline ?? starter(config)),
+  const [plan, setPlan] = useState(() => pipeline ?? starter(config));
+  const [json, setJson] = useState<string>();
+  const [dry, setDry] = useState<EventRequest>();
+  const [editing, setEditing] = useState<EditingAction>();
+  const [suggested, setSuggested] = useState(
+    !pipeline && plan.actions.length > 0,
   );
-  const [dry, setDry] = useState(false);
-  const [editing, setEditing] = useState<number>();
-  const lights = ledAvailable
-    ? base.targets.filter(
-        (t) => t.enabled !== false && t.plugin === "home-assistant",
-      )
-    : [];
-  function parsedDraft() {
-    if (!lights.length) return;
-    try {
-      const value = parseJson(draft);
-      if (strictValidator().isValid(schema.pipeline, value)) return value;
-    } catch (error) {
-      if (!(error instanceof RpcError)) throw error;
-    }
-  }
-  const plan = parsedDraft();
   const task = useTask();
   const conflict =
     task.error?.code === "config.revision_conflict" ||
@@ -93,19 +148,32 @@ function PipelineEditor({
   const busy = task.busy || !actions.enabled;
   const valid =
     actions.can("config.validate") && !busy && editing === undefined;
-  const event = pipeline?.trigger ?? starter(config).trigger;
+  const hasActions = base.targets.some(
+    (target) =>
+      target.enabled !== false && actionIds(target, manifests).length > 0,
+  );
+  const canAddLed = base.targets.some(
+    (target) =>
+      target.enabled !== false &&
+      target.plugin === "home-assistant" &&
+      actionIds(target, manifests).includes(ledAction),
+  );
+  const canAddAction = plan.actions.length < 32 || suggested;
+  const visibleStages = plan.stages.flatMap((stage, index) =>
+    stage.use === "require_game_session"
+      ? []
+      : [{ stage, index, use: stage.use }],
+  );
+  const setStages = (stages: PipelineConfig["stages"]) =>
+    setPlan({ ...plan, stages });
+
+  function setActions(next: PipelineAction[]) {
+    setSuggested(false);
+    setPlan({ ...plan, actions: next });
+  }
 
   function candidate() {
-    const value = parseJson(draft);
-    const validator = strictValidator();
-    if (!validator.isValid(schema.pipeline, value)) {
-      throw new RpcError(
-        "rpc.invalid_params",
-        validator
-          .validate(schema.pipeline, value)
-          .violations.map(({ path }) => path),
-      );
-    }
+    const value = readPipeline(json === undefined ? plan : parseJson(json));
     const pipelines = [...base.pipelines];
     if (pipeline) {
       const index = pipelines.findIndex(({ id }) => id === pipeline.id);
@@ -115,6 +183,36 @@ function PipelineEditor({
       pipelines.push(value);
     }
     return { document: { ...base, pipelines }, pipeline: value };
+  }
+
+  function toggleEditor() {
+    if (json === undefined) {
+      setJson(textValue(plan));
+    } else {
+      void task.run(async () => {
+        setPlan(readPipeline(parseJson(json)));
+        setJson(undefined);
+        setSuggested(false);
+      });
+    }
+  }
+
+  function toggleDry() {
+    if (dry) {
+      setDry(undefined);
+      return;
+    }
+    void task.run(async () => {
+      const trigger =
+        json === undefined
+          ? plan.trigger
+          : readPipeline(parseJson(json)).trigger;
+      setDry({
+        game: trigger.game ?? "poe1",
+        type: trigger.type,
+        name: trigger.name?.[0],
+      });
+    });
   }
 
   return (
@@ -131,7 +229,6 @@ function PipelineEditor({
             onClick={() =>
               void task.run(async () => {
                 const latest = await actions.refresh();
-                setEditing(undefined);
                 setBase(latest);
                 return `Revision ${latest.revision} loaded. Your draft is still open.`;
               })
@@ -149,74 +246,270 @@ function PipelineEditor({
       )}
       <Panel
         title={pipeline ? pipeline.name : "New pipeline"}
-        tools={<span className="muted">Revision {base.revision}</span>}
+        tools={
+          <div className="toolbar pipeline-panel-tools">
+            <span className="muted">Revision {base.revision}</span>
+            <button
+              type="button"
+              disabled={busy || !!editing}
+              onClick={toggleEditor}
+            >
+              {json === undefined ? "Advanced JSON" : "Visual editor"}
+            </button>
+          </div>
+        }
       >
-        {plan &&
-          !conflict &&
-          (editing === undefined ? (
-            <div className="panel-toolbar">
-              <button
-                type="button"
-                className="outline"
-                disabled={busy}
-                onClick={() => setEditing(plan.actions.length)}
-              >
-                Add LED flash
-              </button>
-              {Array.from(
-                plan.actions.entries(),
-                ([index, a]) =>
-                  a.action === ledAction && (
-                    <button
-                      type="button"
-                      key={`${a.target}-${index}`}
-                      disabled={busy}
-                      onClick={() => setEditing(index)}
-                    >
-                      Edit LED flash · {index + 1}
-                    </button>
-                  ),
-              )}
-            </div>
+        <fieldset className="pipeline-form" disabled={busy}>
+          {json !== undefined ? (
+            <PipelineJson value={json} onChange={setJson} />
           ) : (
-            <LedEditor
-              targets={lights}
-              revision={base.revision}
-              initial={plan.actions[editing]}
-              mode={mode}
-              actions={actions}
-              onCancel={() => setEditing(undefined)}
-              onApply={(value) => {
-                const next = [...plan.actions];
-                if (!pipeline && draft === textValue(starter(base)))
-                  next[0] = value;
-                else next[editing] = value;
-                setDraft(textValue({ ...plan, actions: next }));
-                setEditing(undefined);
-              }}
-            />
-          ))}
-        <div className="panel-toolbar">
-          <button
-            type="button"
-            disabled={!valid}
-            onClick={() =>
-              void task.run(async () => {
-                await validateConfig(actions, candidate().document);
-                return "Pipeline validation passed.";
-              })
-            }
-          >
-            Validate
-          </button>
-          <button
-            type="button"
-            disabled={editing !== undefined || !actions.can("pipeline.dryRun")}
-            aria-expanded={dry}
-            onClick={() => setDry(!dry)}
-          >
-            Dry Run
-          </button>
+            <>
+              <div className="pipeline-section pipeline-metadata">
+                <Field label="Pipeline name">
+                  <input
+                    value={plan.name}
+                    maxLength={100}
+                    onChange={(event) =>
+                      setPlan({ ...plan, name: event.currentTarget.value })
+                    }
+                  />
+                </Field>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={plan.enabled !== false}
+                    onChange={(event) =>
+                      setPlan({ ...plan, enabled: event.currentTarget.checked })
+                    }
+                  />
+                  Enabled
+                </label>
+              </div>
+              <PipelineTriggerEditor
+                value={plan.trigger}
+                config={base}
+                onChange={(trigger) => setPlan({ ...plan, trigger })}
+              />
+              <div className="pipeline-stages">
+                {visibleStages.map(({ stage, index, use }, position) => {
+                  const before = visibleStages[position - 1];
+                  const after = visibleStages[position + 1];
+                  const label = stageLabels[use];
+                  return (
+                    <div className="pipeline-section" key={stage.stageId}>
+                      <div className="pipeline-section-head">
+                        <h3>{label}</h3>
+                        <EntryButtons
+                          label={label}
+                          up={
+                            before
+                              ? () =>
+                                  setStages(
+                                    moveEntry(plan.stages, index, before.index),
+                                  )
+                              : undefined
+                          }
+                          down={
+                            after
+                              ? () =>
+                                  setStages(
+                                    moveEntry(plan.stages, index, after.index),
+                                  )
+                              : undefined
+                          }
+                          remove={() =>
+                            setStages(plan.stages.filter((_, i) => i !== index))
+                          }
+                        />
+                      </div>
+                      <PipelineStageEditor
+                        stage={stage}
+                        onChange={(next) =>
+                          setStages(
+                            plan.stages.map((item, i) =>
+                              i === index ? next : item,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                  );
+                })}
+                <div className="pipeline-add-stage toolbar">
+                  <span className="muted">Optional stages</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStages([
+                        ...plan.stages,
+                        newStage(plan.stages, "condition"),
+                      ])
+                    }
+                  >
+                    Add IF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStages([
+                        ...plan.stages,
+                        newStage(plan.stages, "coalesce"),
+                      ])
+                    }
+                  >
+                    Group events
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStages([
+                        ...plan.stages,
+                        newStage(plan.stages, "throttle"),
+                      ])
+                    }
+                  >
+                    Add throttle
+                  </button>
+                </div>
+              </div>
+              <div className="pipeline-section pipeline-actions">
+                <div className="pipeline-section-head">
+                  <h3>Then run these actions</h3>
+                  {!editing && (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="outline"
+                        disabled={!canAddAction || !hasActions}
+                        onClick={() =>
+                          setEditing({
+                            index: suggested ? 0 : plan.actions.length,
+                            add: true,
+                          })
+                        }
+                      >
+                        Add action
+                      </button>
+                      {canAddLed && (
+                        <button
+                          type="button"
+                          disabled={!canAddAction}
+                          onClick={() =>
+                            setEditing({
+                              index: suggested ? 0 : plan.actions.length,
+                              add: true,
+                              led: true,
+                            })
+                          }
+                        >
+                          Add LED flash
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {!hasActions && (
+                  <p className="muted">
+                    Add an enabled target in Targets to configure an action.
+                  </p>
+                )}
+                {hasActions && !plan.actions.length && !editing && (
+                  <p className="muted">Add an action to finish the pipeline.</p>
+                )}
+                {suggested && !editing && (
+                  <p className="muted">
+                    Adding an action replaces the suggested action below.
+                  </p>
+                )}
+                {plan.actions.length > 0 && (
+                  <ol className="pipeline-action-list">
+                    {plan.actions.map((action, index) => {
+                      const label = actionLabel(action.action);
+                      const target = base.targets.find(
+                        ({ id }) => id === action.target,
+                      );
+                      return (
+                        // Actions have no identity in the contract. Rows represent execution positions.
+                        // biome-ignore lint/suspicious/noArrayIndexKey: The rows have no local state.
+                        <li key={index}>
+                          <div>
+                            <strong>{label}</strong>
+                            <small>{target?.name ?? action.target}</small>
+                          </div>
+                          {!editing && (
+                            <div className="toolbar">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditing({ index, add: false })
+                                }
+                              >
+                                Edit {label}
+                              </button>
+                              <EntryButtons
+                                label={label}
+                                up={
+                                  index > 0
+                                    ? () =>
+                                        setActions(
+                                          moveEntry(
+                                            plan.actions,
+                                            index,
+                                            index - 1,
+                                          ),
+                                        )
+                                    : undefined
+                                }
+                                down={
+                                  index + 1 < plan.actions.length
+                                    ? () =>
+                                        setActions(
+                                          moveEntry(
+                                            plan.actions,
+                                            index,
+                                            index + 1,
+                                          ),
+                                        )
+                                    : undefined
+                                }
+                                remove={() =>
+                                  setActions(
+                                    plan.actions.filter((_, i) => i !== index),
+                                  )
+                                }
+                              />
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+                {editing && (
+                  <PipelineActionEditor
+                    targets={base.targets}
+                    manifests={manifests}
+                    revision={base.revision}
+                    initial={
+                      editing.add ? undefined : plan.actions[editing.index]
+                    }
+                    led={editing.led}
+                    mode={mode}
+                    actions={actions}
+                    onCancel={() => setEditing(undefined)}
+                    onApply={(action) => {
+                      const next = [...plan.actions];
+                      next[editing.index] = action;
+                      setActions(next);
+                      setEditing(undefined);
+                    }}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </fieldset>
+        <div className="panel-footer">
           <button
             type="button"
             className="primary"
@@ -233,36 +526,34 @@ function PipelineEditor({
                   },
                 ]);
                 setBase(saved);
+                setPlan(next.pipeline);
+                setSuggested(false);
                 onSave(next.pipeline);
-                return undefined;
               })
             }
           >
             Save pipeline
           </button>
-        </div>
-        <div className="editor">
-          <label htmlFor="pipeline-json" className="visually-hidden">
-            Pipeline JSON
-          </label>
-          <div className="line-numbers" ref={gutter} aria-hidden="true">
-            {Array.from(
-              { length: draft.split("\n").length },
-              (_, index) => index + 1,
-            ).join("\n")}
-          </div>
-          <textarea
-            id="pipeline-json"
-            wrap="off"
-            onScroll={(event) => {
-              if (gutter.current)
-                gutter.current.scrollTop = event.currentTarget.scrollTop;
-            }}
-            disabled={task.busy || editing !== undefined}
-            spellCheck={false}
-            value={draft}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-          />
+          <button
+            type="button"
+            disabled={!valid}
+            onClick={() =>
+              void task.run(async () => {
+                await validateConfig(actions, candidate().document);
+                return "Pipeline validation passed.";
+              })
+            }
+          >
+            Validate
+          </button>
+          <button
+            type="button"
+            disabled={busy || !!editing || !actions.can("pipeline.dryRun")}
+            aria-expanded={!!dry}
+            onClick={toggleDry}
+          >
+            Dry Run
+          </button>
         </div>
       </Panel>
       {dry && (
@@ -271,11 +562,7 @@ function PipelineEditor({
             actions={actions}
             kind="dry"
             mode={mode}
-            initial={{
-              game: event.game ?? "poe1",
-              type: event.type,
-              name: event.name?.[0],
-            }}
+            initial={dry}
           />
         </Panel>
       )}
@@ -284,37 +571,36 @@ function PipelineEditor({
 }
 
 export function Pipelines({
-  ledAvailable,
+  manifests,
   config,
   actions,
   mode,
 }: {
   config: ConfigDocument;
-  ledAvailable: boolean;
+  manifests: PluginManifest[];
   actions: ConfigActions;
   mode: ModeEnum | undefined;
 }) {
   const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
-  // Retain the editor's original identity if another session removes the pipeline
-  // while it is being edited, so a save cannot silently become an insertion.
+  // Retain the original identity if another session removes the open pipeline.
   const [original, setOriginal] = useState(() =>
     config.pipelines.find((pipeline) => pipeline.id === id),
   );
   const [saved, setSaved] = useState(false);
+
+  function choosePipeline(id: string) {
+    setId(id);
+    setOriginal(config.pipelines.find((pipeline) => pipeline.id === id));
+    setSaved(false);
+  }
+
   return (
     <>
       <div className="toolbar picker">
         <Field label="Pipeline">
           <select
             value={id}
-            onChange={(event) => {
-              const chosen = event.currentTarget.value;
-              setId(chosen);
-              setOriginal(
-                config.pipelines.find((pipeline) => pipeline.id === chosen),
-              );
-              setSaved(false);
-            }}
+            onChange={(event) => choosePipeline(event.currentTarget.value)}
           >
             <option value="">New pipeline</option>
             {config.pipelines.map((pipeline) => (
@@ -328,14 +614,7 @@ export function Pipelines({
           </select>
         </Field>
         {id && (
-          <button
-            type="button"
-            onClick={() => {
-              setId("");
-              setOriginal(undefined);
-              setSaved(false);
-            }}
-          >
+          <button type="button" onClick={() => choosePipeline("")}>
             Add pipeline
           </button>
         )}
@@ -346,7 +625,7 @@ export function Pipelines({
         </p>
       )}
       <PipelineEditor
-        ledAvailable={ledAvailable}
+        manifests={manifests}
         key={id}
         config={config}
         pipeline={original}

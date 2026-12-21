@@ -307,7 +307,12 @@ export function LedEditor({
               disabled={!valid}
               className="primary"
               onClick={() =>
-                onApply({ target: targetId, action: ledAction, params })
+                onApply({
+                  ...initial,
+                  target: targetId,
+                  action: ledAction,
+                  params,
+                })
               }
             >
               Apply to pipeline

@@ -1,0 +1,148 @@
+.pipeline-form,
+.pipeline-events {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.pipeline-section {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pipeline-section h3 {
+  font-size: 15px;
+}
+
+.pipeline-section-head,
+.pipeline-action-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.pipeline-panel-tools {
+  justify-content: end;
+}
+
+.pipeline-fields,
+.pipeline-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+.pipeline-metadata {
+  align-items: end;
+}
+
+.pipeline-metadata .check {
+  min-height: 36px;
+}
+
+.pipeline-events {
+  display: grid;
+  gap: 8px;
+}
+
+.pipeline-events legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.pipeline-event-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 2px 8px;
+  max-height: 180px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #151816;
+}
+
+.pipeline-event-list label {
+  align-items: baseline;
+  padding: 4px;
+}
+
+.pipeline-name-entry {
+  align-items: end;
+}
+
+.pipeline-name-entry .field {
+  flex: 1 1 170px;
+}
+
+.pipeline-add-stage {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.pipeline-add-stage > span {
+  margin-right: 4px;
+}
+
+.pipeline-subconditions {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-left: 9px;
+  border-left: 2px solid #426353;
+}
+
+.pipeline-subconditions > button,
+.pipeline-condition-child > button {
+  justify-self: start;
+}
+
+.pipeline-condition-child {
+  display: grid;
+  gap: 5px;
+}
+
+.pipeline-actions {
+  border-bottom: 0;
+}
+
+.pipeline-action-list {
+  list-style: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #161a17;
+}
+
+.pipeline-action-list li {
+  padding: 10px 11px;
+}
+
+.pipeline-action-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.pipeline-action-list small {
+  display: block;
+}
+
+.pipeline-action-form {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pipeline-actions .led-editor {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
