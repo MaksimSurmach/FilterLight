@@ -269,11 +269,7 @@ export function App({ client }: { client: CoreClient }) {
               />
             )}
             {section === "Settings" && (
-              <div
-                className="event-controls"
-                role="group"
-                aria-label="Settings pages"
-              >
+              <nav className="event-controls" aria-label="Settings pages">
                 {(["Targets", "Activity", "Updates"] as const).map((page) => (
                   <button
                     type="button"
@@ -288,7 +284,7 @@ export function App({ client }: { client: CoreClient }) {
                     {page}
                   </button>
                 ))}
-              </div>
+              </nav>
             )}
             {section === "Settings" && settings === "Updates" && (
               <section className="panel">
