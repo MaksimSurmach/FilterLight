@@ -44,6 +44,7 @@ async fn saved_target_inventory_reads_only_and_projects_safe_entity_facts() {
     assert!(services.body.is_empty() && states.body.is_empty());
     assert!(!result.to_string().contains("private-state-marker"));
     assert_eq!(result["truncated"], false);
+    assert_eq!(result["registryUnavailable"], true);
     fl_contracts::ContractValidator::new()
         .unwrap()
         .validate(INVENTORY_SCHEMA, &result)
@@ -254,4 +255,153 @@ fn script_inventory_requires_an_individual_available_script_and_turn_on_service(
     assert!(validator.validate(INVENTORY_SCHEMA, &result).is_err());
     let missing = crate::inventory::project(b"[]", states).unwrap();
     assert_eq!(missing["entities"][0]["reason"], "services");
+}
+
+#[test]
+fn action_inventory_checks_services_and_projects_identifiers_only() {
+    let states = br#"[
+        {"entity_id":"automation.drop","state":"on"},
+        {"entity_id":"automation.disabled","state":"off"},
+        {"entity_id":"input_boolean.drop","state":"off"},
+        {"entity_id":"input_boolean.all","state":"on"}
+    ]"#;
+    let services = br#"[
+        {"domain":"automation","services":{"trigger":{}}},
+        {"domain":"input_boolean","services":{"turn_on":{}}},
+        {"domain":"custom","services":{"run":{"private":"hidden"},"bad/name":{}}}
+    ]"#;
+    let result = crate::inventory::project(services, states).unwrap();
+    let validator = fl_contracts::ContractValidator::new().unwrap();
+    validator.validate(INVENTORY_SCHEMA, &result).unwrap();
+    assert_eq!(
+        result["services"],
+        json!(["automation.trigger", "custom.run", "input_boolean.turn_on"])
+    );
+    assert_eq!(result["servicesTruncated"], false);
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["reason"], "automation");
+    assert_eq!(rows[1]["reason"], "input_boolean");
+    assert_eq!(rows[2]["reason"], "disabled");
+    assert!(
+        rows.iter()
+            .all(|row| row["power"] == false && row["restore"] == false)
+    );
+    let missing = crate::inventory::project(b"[]", states).unwrap();
+    assert!(
+        missing["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["reason"] != row["kind"])
+    );
+}
+
+#[test]
+fn service_inventory_is_bounded_even_for_long_names() {
+    for size in [1, 120] {
+        let names = (0..300)
+            .map(|id| (format!("{}{id}", "a".repeat(size)), json!({})))
+            .collect::<serde_json::Map<_, _>>();
+        let services = json!([{"domain":"example","services":names}]);
+        let result =
+            crate::inventory::project(&serde_json::to_vec(&services).unwrap(), b"[]").unwrap();
+        assert_eq!(result["servicesTruncated"], true);
+        assert!(result["services"].as_array().unwrap().len() <= 256);
+        assert!(serde_json::to_vec(&result["services"]).unwrap().len() <= 12 * 1024 + 1);
+    }
+}
+
+#[tokio::test]
+async fn websocket_registry_returns_only_safe_labels_after_rest_inventory() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        accept_ok_with(&listener, SERVICES).await;
+        accept_ok_with(&listener,br#"[{"entity_id":"light.desk","state":"off"},{"entity_id":"light.wall","state":"on"}]"#).await;
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::text(r#"{"type":"auth_required"}"#))
+            .await
+            .unwrap();
+        let auth: Value =
+            serde_json::from_slice(&ws.next().await.unwrap().unwrap().into_data()).unwrap();
+        assert!(
+            auth["type"] == "auth"
+                && auth["access_token"].as_str().unwrap().as_bytes() == FIXTURE_TOKEN
+        );
+        ws.send(Message::text(r#"{"type":"auth_ok"}"#))
+            .await
+            .unwrap();
+        for (id, kind, result) in [
+            (
+                1,
+                "config/entity_registry/list",
+                json!([
+                {"entity_id":"light.desk","area_id":"a","device_id":"private-id"},
+                {"entity_id":"light.wall","device_id":"private-id"}]),
+            ),
+            (
+                2,
+                "config/device_registry/list",
+                json!([
+                {"id":"private-id","area_id":"b","name":"original","name_by_user":"Backlight","model":"X","manufacturer":"https://private","serial_number":"hidden"}]),
+            ),
+            (
+                3,
+                "config/area_registry/list",
+                json!([{"area_id":"a","name":"Office"},{"area_id":"b","name":"Hall"}]),
+            ),
+        ] {
+            let query: Value =
+                serde_json::from_slice(&ws.next().await.unwrap().unwrap().into_data()).unwrap();
+            assert_eq!(query, json!({"type":kind,"id":id}));
+            ws.send(Message::text(
+                json!({"type":"result","id":id,"success":true,"result":result}).to_string(),
+            ))
+            .await
+            .unwrap();
+        }
+    });
+    let plugin = HomeAssistantPlugin::new(
+        ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
+        Arc::new(FixtureSecret),
+        ManualClock::new(),
+    );
+    let result = plugin.inventory(settings(&url), DEADLINE).await.unwrap();
+    server.await.unwrap();
+    fl_contracts::ContractValidator::new()
+        .unwrap()
+        .validate(INVENTORY_SCHEMA, &result)
+        .unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows[0]["area"], "Office");
+    assert_eq!(rows[1]["area"], "Hall");
+    for row in rows {
+        assert_eq!(row["deviceName"], "Backlight");
+        assert_eq!(row["model"], "X");
+        assert!(row.get("manufacturer").is_none());
+    }
+    for denied in ["private", "hidden", "original"] {
+        assert!(!result.to_string().contains(denied));
+    }
+}
+
+#[test]
+fn automation_count_does_not_crowd_out_scripts_or_lights() {
+    let mut states: Vec<_> = (0..120)
+        .map(|id| json!({"entity_id":format!("automation.a{id}"),"state":"on"}))
+        .collect();
+    states.push(json!({"entity_id":"script.alert","state":"off"}));
+    states.push(json!({"entity_id":"light.desk","state":"off","attributes":{"supported_color_modes":["onoff"]}}));
+    let services = br#"[{"domain":"automation","services":{"trigger":{}}},{"domain":"script","services":{"turn_on":{}}},{"domain":"light","services":{"turn_on":{},"turn_off":{}}}]"#;
+    let result =
+        crate::inventory::project(services, &serde_json::to_vec(&states).unwrap()).unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 100);
+    assert!(rows.iter().any(|row| row["kind"] == "script"));
+    assert!(rows.iter().any(|row| row["kind"] == "light"));
 }

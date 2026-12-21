@@ -28,9 +28,16 @@ import {
   patchConfig,
   validateConfig,
 } from "./configuration";
+import {
+  ConnectionWizard,
+  LightSteps,
+  targetCredentialId,
+  SignIn,
+  validAddress,
+} from "./ConnectionWizard";
 import { DeviceAlert } from "./DeviceAlert";
 import { LedEditor, ledAction } from "./LedEditor";
-import { LightDiscovery, ServerSearch, scriptParams } from "./LightDiscovery";
+import { LightDiscovery, ServerSearch, serviceParams } from "./LightDiscovery";
 import { ObsAction, readyObs } from "./ObsAction";
 import { actionLabel } from "./pipeline-editor-model";
 import { Trace } from "./Trace";
@@ -42,20 +49,6 @@ const pluginKeys = [
   "wled",
   "obs",
 ] as const;
-function LightSteps({ step }: { step: number }) {
-  const tr = useTranslate();
-
-  return (
-    <ol className="light-steps" aria-label={tr("Lighting setup")}>
-      {["Connect", "Check lights", "Preview"].map((label, index) => (
-        <li key={label} aria-current={step === index ? "step" : undefined}>
-          <span>{step > index ? "✓" : index + 1}</span> {label}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 const credential = {
   obs: { key: "password", label: "OBS WebSocket password" },
   webhook: { key: "url", label: "Private webhook URL" },
@@ -68,6 +61,7 @@ function TargetTest({
   onAlert,
   target,
   guided,
+  autoDiscover,
   revision,
   mode,
   manifest,
@@ -75,6 +69,7 @@ function TargetTest({
 }: {
   target: TargetConfig;
   guided: boolean;
+  autoDiscover: boolean;
   config: ConfigDocument;
   onAlert(): void;
   revision: number;
@@ -135,10 +130,11 @@ function TargetTest({
     );
   return (
     <Panel title={discover ? tr("Home Assistant lighting") : tr("Test action")}>
-      {discover && <LightSteps step={action === ledAction || strip ? 2 : 1} />}
+      {discover && <LightSteps step={manual ? 3 : 2} />}
       <div className="event-controls">
         {target.plugin === "home-assistant" && (
           <LightDiscovery
+            autoDiscover={autoDiscover}
             targetId={target.id}
             revision={revision}
             actions={actions}
@@ -150,7 +146,7 @@ function TargetTest({
               setLight(route === ledAction ? item : undefined);
               edit(
                 route === "call_service"
-                  ? textValue(scriptParams(item.entityId))
+                  ? textValue(serviceParams(item))
                   : item.entityId,
               );
             }}
@@ -355,6 +351,7 @@ function TargetForm({
   health,
   actions,
   onSaved,
+  reconnect,
 }: {
   config: ConfigDocument;
   original?: TargetConfig;
@@ -363,6 +360,7 @@ function TargetForm({
   health?: TargetView["health"];
   actions: ConfigActions;
   onSaved(target: TargetConfig, revision: number): void;
+  reconnect(target: TargetConfig): void;
 }) {
   const tr = useTranslate();
 
@@ -370,8 +368,8 @@ function TargetForm({
   // The form is keyed by selection. Refreshing must never turn an edit into an insert.
   const [editing] = useState(!!original);
   const [draft, setDraft] = useState<TargetConfig>(
-    original ??
-      duplicate ??
+    duplicate ??
+      original ??
       (lighting
         ? {
             id: config.targets.some((t) => t.id === "ha") ? "" : "ha",
@@ -497,12 +495,8 @@ function TargetForm({
             if (replacement && input && secret) {
               if (!actions.can("secrets.set"))
                 throw new RpcError("rpc.forbidden");
-              const logicalId = btoa(draft.id)
-                .replaceAll("+", "-")
-                .replaceAll("/", "_")
-                .replace(/=+$/, "");
               const response = actions.client.call("secrets.set", {
-                id: `targets/id-${logicalId}/${secret.key}`,
+                id: targetCredentialId(draft.id, secret.key),
                 value: input.value,
               });
               input.value = "";
@@ -756,15 +750,19 @@ function TargetForm({
                   spellCheck={false}
                   value={draft.config.url ?? ""}
                   disabled={busy}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const ha = draft.plugin === "home-assistant";
+                    if (ha && secretInput.current)
+                      secretInput.current.value = "";
                     setDraft({
                       ...draft,
+                      secrets: ha ? undefined : draft.secrets,
                       config: {
                         ...draft.config,
                         url: event.currentTarget.value,
                       },
-                    })
-                  }
+                    });
+                  }}
                 />
               </Field>
             )
@@ -810,6 +808,21 @@ function TargetForm({
           </label>
         </div>
         <div className="panel-footer">
+          {editing &&
+            draft.plugin === "home-assistant" &&
+            actions.can("ha.login") && (
+              <button
+                type="button"
+                disabled={
+                  !canSave ||
+                  !draft.name.trim() ||
+                  !validAddress(draft.config.url?.trim() ?? "")
+                }
+                onClick={() => reconnect(draft)}
+              >
+                {tr("Sign in with Home Assistant")}
+              </button>
+            )}
           <button type="submit" className="primary" disabled={!canSave}>
             {tr("Save target")}
           </button>
@@ -852,6 +865,8 @@ function TargetForm({
 export function Targets({
   config,
   lighting = false,
+  startNew = false,
+  reconnectId,
   mode,
   targets,
   manifests,
@@ -861,24 +876,36 @@ export function Targets({
   mode: ModeEnum | undefined;
   targets: TargetView[];
   lighting?: boolean;
+  startNew?: boolean;
+  reconnectId?: string;
   manifests: PluginManifest[];
   actions: ConfigActions;
 }) {
   const tr = useTranslate();
 
   const [id, setId] = useState(
-    (lighting
-      ? config.targets.find(
-          (t) =>
-            (t.plugin === "home-assistant" || t.plugin === "wled") &&
-            t.enabled !== false,
-        )
-      : config.targets[0]
-    )?.id ?? "",
+    reconnectId ??
+      (startNew
+        ? ""
+        : ((lighting
+            ? config.targets.find(
+                (t) =>
+                  (t.plugin === "home-assistant" || t.plugin === "wled") &&
+                  t.enabled !== false,
+              )
+            : config.targets[0]
+          )?.id ?? "")),
   );
+  const [relogin, setRelogin] = useState(() => {
+    const target = config.targets.find(
+      (t) => t.id === reconnectId && t.plugin === "home-assistant",
+    );
+    return target ? { target, base: config } : undefined;
+  });
   const [dirty, setDirty] = useState(false);
   const [version, setVersion] = useState(0);
   const [duplicate, setDuplicate] = useState<TargetConfig>();
+  const [prefill, setPrefill] = useState<TargetConfig>();
   const [alertSaved, setAlertSaved] = useState(false);
   const [newLighting, setNewLighting] = useState(lighting);
   const [savedRevision, setSavedRevision] = useState<number>();
@@ -895,13 +922,73 @@ export function Targets({
     setId(next);
     setDirty(false);
     setVersion((old) => old + 1);
+    setPrefill(undefined);
     setDuplicate(copy);
     setSavedRevision(undefined);
   }
+
+  function saved(target: TargetConfig, revision: number) {
+    setDirty(false);
+    setDuplicate(undefined);
+    setPrefill(undefined);
+    setId(target.id);
+    setSavedRevision(revision);
+  }
+  if (relogin?.target.config.url)
+    return (
+      <Panel title={tr("Connect devices")}>
+        <LightSteps step={1} />
+        <div className="connection-wizard">
+          <SignIn
+            existing={relogin.target}
+            config={relogin.base}
+            actions={actions}
+            url={relogin.target.config.url.trim()}
+            name={relogin.target.name}
+            back={() => {
+              if (config.revision === relogin.base.revision)
+                setPrefill(relogin.target);
+              setRelogin(undefined);
+            }}
+            saved={(target, revision) => {
+              setRelogin(undefined);
+              setNewLighting(true);
+              setVersion((old) => old + 1);
+              saved(target, revision);
+            }}
+          />
+        </div>
+      </Panel>
+    );
+  if (newLighting && !id && !duplicate)
+    return (
+      <ConnectionWizard
+        config={config}
+        actions={actions}
+        saved={saved}
+        advanced={(target) => {
+          setPrefill(target);
+          setNewLighting(false);
+        }}
+      />
+    );
   const selected = config.targets.find((target) => target.id === id);
   const health = targets.find(
     (target) => target.targetId === selected?.id,
   )?.health;
+  const details = (
+    <TargetForm
+      duplicate={duplicate ?? prefill}
+      key={`form-${newLighting}-${id}-${version}`}
+      lighting={newLighting}
+      config={config}
+      original={selected}
+      health={health}
+      actions={actions}
+      reconnect={(target) => setRelogin({ target, base: config })}
+      onSaved={saved}
+    />
+  );
   return (
     <div className="split targets-layout">
       <Panel
@@ -911,8 +998,7 @@ export function Targets({
             type="button"
             onClick={() => {
               select("", config);
-              setNewLighting(false);
-              setSavedRevision(undefined);
+              setNewLighting(lighting);
             }}
           >
             {tr("Add target")}
@@ -948,6 +1034,7 @@ export function Targets({
             key={`test-${selected.id}-${config.revision}`}
             revision={config.revision}
             guided={newLighting}
+            autoDiscover={newLighting && savedRevision === config.revision}
             config={config}
             onAlert={() => setAlertSaved(true)}
             target={selected}
@@ -967,21 +1054,14 @@ export function Targets({
                 )}
               </p>
             )}
-            <TargetForm
-              duplicate={duplicate}
-              key={`form-${newLighting}-${id}-${version}`}
-              lighting={newLighting}
-              config={config}
-              original={selected}
-              health={health}
-              actions={actions}
-              onSaved={(target, revision) => {
-                setDirty(false);
-                setDuplicate(undefined);
-                setId(target.id);
-                setSavedRevision(revision);
-              }}
-            />
+            {newLighting && selected ? (
+              <details className="light-setup">
+                <summary>{tr("Target details")}</summary>
+                {details}
+              </details>
+            ) : (
+              details
+            )}
           </div>
         )}
       </div>

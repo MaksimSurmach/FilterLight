@@ -295,11 +295,14 @@ public sealed class NativeDashboardTests
             secrets = new { token = "secret://targets/ha/synthetic" }
         };
         using var store = WindowsConfigStore.ForProfile(profile.Root);
+        using var secretDirectory = new FilterLight.Tests.Storage.StorageTestDirectory();
+        using var vault = new WindowsSecretStore(secretDirectory.Path);
+        var browser = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), profile.Root);
         await using var application = new HostApplication(
-            callback => new CoreClient(callback), store, new TestSecrets("fixture"u8.ToArray()),
+            callback => new CoreClient(callback), store, supportsFlash ? vault : new TestSecrets("fixture"u8.ToArray()),
             sources, profile.Root, _ => new NoProcesses(),
-            findHomeAssistant: _ => Task.FromResult(new[] { target.config.url }));
+            findHomeAssistant: _ => Task.FromResult(new[] { target.config.url }), authorize: uri => browser.TrySetResult(uri));
         var requests = new ConcurrentQueue<(string Route, string Body)>();
         var server = ServeHomeAssistantAsync(listener, supportsFlash, requests, ct);
         try
@@ -321,6 +324,26 @@ public sealed class NativeDashboardTests
             var scan = await Complete("discovery.scan", new { });
             Assert.Equal(target.config.url, Assert.Single(scan.GetProperty("urls"u8).EnumerateArray()).GetString());
             Assert.Empty(requests);
+            if (supportsFlash)
+            {
+                var signIn = Complete("ha.login", new { target.config.url });
+                var prompt = await browser.Task.WaitAsync(ct);
+                Assert.Equal("/auth/authorize", prompt.AbsolutePath);
+                Assert.Equal(listener.LocalEndpoint.ToString(), prompt.Authority);
+                var auth = System.Web.HttpUtility.ParseQueryString(prompt.Query);
+                Assert.Equal("S256", auth["code_challenge_method"]);
+                Assert.NotNull(auth["state"]);
+                using var callback = new HttpClient(new HttpClientHandler { UseProxy = false });
+                var location = new Uri(auth["redirect_uri"] + "?code=fixture-code&state=" + auth["state"]);
+                Assert.True(location.IsLoopback);
+                using var confirmation = await callback.GetAsync(location, ct);
+                confirmation.EnsureSuccessStatusCode();
+                var signedIn = await signIn;
+                var reference = signedIn.GetProperty("reference"u8).GetString()!;
+                Assert.StartsWith("secret://targets/ha-oauth/", reference, StringComparison.Ordinal);
+                Assert.Single(signedIn.EnumerateObject());
+                target = target with { secrets = new { token = reference } };
+            }
             var first = await Call("config.get", new { });
             Assert.Empty(first.GetProperty("targets"u8).EnumerateArray());
             var commit = await Complete("config.patch", new
@@ -405,10 +428,35 @@ public sealed class NativeDashboardTests
                 if (header.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
                     authorized = header["Authorization:".Length..].Trim() == "Bearer fixture";
             }
-            Assert.True(authorized);
+            if (route == "GET /api/websocket HTTP/1.1")
+            {
+                await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), ct);
+                continue;
+            }
             Assert.InRange(length, 0, 4096);
             char[] body = new char[length];
             if (length > 0) Assert.Equal(length, await input.ReadBlockAsync(body, ct));
+            if (route == "POST /auth/token HTTP/1.1")
+            {
+                Assert.False(authorized);
+                var form = System.Web.HttpUtility.ParseQueryString(new string(body));
+                string tokens;
+                if (form["grant_type"] == "authorization_code")
+                {
+                    Assert.Equal("fixture-code", form["code"]);
+                    Assert.Equal(43, form["code_verifier"]?.Length);
+                    tokens = """{"access_token":"expiring","expires_in":1,"refresh_token":"fake-refresh"}""";
+                }
+                else
+                {
+                    Assert.Equal("refresh_token", form["grant_type"]);
+                    Assert.Equal("fake-refresh", form["refresh_token"]);
+                    tokens = """{"access_token":"fixture","expires_in":1800}""";
+                }
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {tokens.Length}\r\n\r\n{tokens}"), ct);
+                continue;
+            }
+            Assert.True(authorized);
             if (route != "GET /api/ HTTP/1.1") requests.Enqueue((route, new string(body)));
             string json = route switch
             {

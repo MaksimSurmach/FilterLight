@@ -2,17 +2,38 @@
 
 ## Current desktop behavior
 
-**Set up lights** and **Targets** support explicit searches for Home Assistant, WLED and Hue bridges. On Windows,
-`discovery.scan` asks the platform worker for a single bounded DNS-SD snapshot of
-`_home-assistant._tcp.local` by default. The optional service selector accepts only
-`wled` ([WLED DNS-SD](https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/components/wled/manifest.json), port 80) or
-`hue` ([Hue DNS-SD](https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/components/hue/manifest.json), setup through Home Assistant). Windows supplies discovery and routing APIs. The provider
-selects at most four active, private physical Ethernet or Wi-Fi interfaces and checks
-direct routes to private IPv4 addresses. The platform returns up to twelve numeric
-HTTP suggestions. Scans have a ten-second start interval. There is no background polling,
-port sweep, automatic connection, credential transfer or persistent device registry.
-A suggestion is untrusted. Users verify the endpoint and can enter HTTPS manually.
-Manual setup also remains available for MQTT and webhooks.
+The Windows wizard starts an explicit `discovery.scan` with `service: "all"`.
+The host searches Home Assistant, WLED and Philips Hue concurrently. Individual
+calls remain available for older clients. Search is limited to four private
+physical Ethernet or Wi-Fi interfaces and twelve directly routed private IPv4
+suggestions per service. Scans are spaced ten seconds apart. No port sweeps,
+automatic connections, credential transfers or device writes occur during a scan.
+
+Windows DNS-SD can fail before browsing starts (observed error 1222). The
+alternative sends a service-specific multicast PTR question from an ephemeral
+port on the eligible interface. Windows parses DNS records. Only correlated
+PTR, SRV and IPv4 answers on the permitted network can provide a suggestion.
+Split replies may require manual setup. Names, UUIDs and HTTPS hints are
+untrusted metadata. An advertised URL never authorizes a credential transfer.
+Use the known HTTPS hostname for certificates that do not cover numeric IPs.
+Scan states distinguish no eligible link, provider failure, no responses and
+results. A server may also be entered manually with its port or proxy path.
+
+## Browser sign-in
+
+After explicit address confirmation, `ha.login` opens Home Assistant in the
+system browser. A short-lived loopback listener uses a random port, a matching
+client origin, unpredictable state and PKCE S256. Only the host exchanges the
+authorization code. It rejects redirects during token exchange, keeps normal
+certificate validation and stores the refresh grant with Windows user protection.
+HTTP is unencrypted. Prefer HTTPS. A manual long-lived token is still supported.
+Only a versioned reference returns to the initiating dashboard. The core checks
+that the reference matches both the HA plugin and the exact confirmed URL.
+The dedicated credential queue refreshes on demand, separate from process and
+storage callbacks. A revoked grant requires a new login. A transient failure
+keeps the normal retry path. Revoke unused authorizations in Home Assistant.
+
+## Inventory
 
 The WinDNS adapter limits outstanding callback registrations to sixteen. Opaque
 tokens are never reused. Late callbacks release native data without delivering
@@ -26,7 +47,7 @@ The core resolves the enabled Home Assistant target, leases its credential throu
 the existing plugin and runs the service and state reads off the actor. The worker
 deadline is five seconds. At most four lookups can run, one per target.
 The result goes only to the requesting session. It contains at most 100 bounded
-light, switch, scene and script summaries. MiBoxer, Hue, WLED and OpenRGB name matches affect ordering only. Light
+light, switch, scene, script, automation and input boolean summaries. The optional service picker is bounded to 256 names and 12 KiB. A short-lived authenticated WebSocket reads entity, device and area registries for labels. If unavailable, the REST entity list remains usable. Automation triggers retain conditions and helpers use input_boolean.turn_on. MiBoxer, Hue, WLED and OpenRGB name matches affect ordering only. Light
 compatibility uses the execution checks for groups, availability, color, brightness, transition support, restore
 and native flash. Scenes and scripts run as a whole, without a per-device restore guarantee. A script uses the existing call_service action with script.turn_on and no inputs. Direct WLED checks use the same bounded worker and return only the segment count, snapshot readiness and Chase readiness. Results remain
 temporary. A changed revision invalidates the selection. Preview requests from
@@ -35,7 +56,7 @@ the editor include the configuration revision and require explicit confirmation.
 The [setup guide](../testing/miboxer.md) describes the user flow. Direct Tuya is a
 separate [experiment](../testing/tuya-spike.md). The desktop wizard finds MiBoxer
 through Home Assistant. Tests exercise injected announcements, simulated server
-responses and the authenticated dashboard. Real network and device acceptance is pending.
+responses and the authenticated dashboard. The Windows fallback was checked against a live HA announcement. Live login and device acceptance remain pending.
 
 ## Broader discovery design
 

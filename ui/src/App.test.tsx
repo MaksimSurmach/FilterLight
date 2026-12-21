@@ -501,23 +501,23 @@ test("fresh lighting setup selects a server explicitly and checks compatibility 
   click("Set up FilterLight");
   click("Set up lights");
   expect(core.calls.some((c) => c.method === "discovery.scan")).toBe(false);
-  enter("Access token", "old-credential");
+  expect(screen.queryByLabelText("Access token")).toBeNull();
   click("Scan network");
   await screen.findByText("http://192.168.10.8:8123");
-  expect(screen.getByLabelText("Home Assistant endpoint")).toHaveProperty(
-    "value",
-    "",
-  );
+  expect(screen.queryByLabelText("Target ID")).toBeNull();
   expect(screen.getByRole("button", { name: "Scan again" })).toHaveProperty(
     "disabled",
     true,
   );
-  click("Use address");
-  expect(screen.getByLabelText("Access token")).toHaveProperty("value", "");
-  enter("Access token", "mock-credential");
-  click("Save target");
+  click("Connect");
+  expect(core.calls.some((c) => c.method === "ha.login")).toBe(false);
+  click("Sign in with Home Assistant");
   await screen.findByText("Target saved.");
-  click("Find lights");
+  expect(core.calls.find((c) => c.method === "ha.login")?.params).toEqual({
+    url: "http://192.168.10.8:8123",
+  });
+  expect(core.calls.some((c) => c.method === "secrets.set")).toBe(false);
+  expect(core.config.targets[0]?.secrets?.token).toBe(core.loginReference);
   await screen.findByText("MiBoxer Desk");
   expect(
     core.calls.find((c) => c.method === "plugins.discover")?.params,
@@ -835,4 +835,104 @@ test("manual rule pages stay reachable when item search has no suggestions", asy
     core.calls.filter(({ method }) => method === "filters.inspect").at(-1)
       ?.params,
   ).toMatchObject({ blockOffset: 0 });
+});
+
+test("Devices opens scan-first setup and adds a second server with a distinct ID", async () => {
+  const core = new MemoryCore();
+  await setup(core);
+  click("Devices");
+  expect(screen.queryByLabelText("Target ID")).toBeNull();
+  click("Enter address manually");
+  enter("Address", "192.168.10.25");
+  click("Review address");
+  click("Sign in with Home Assistant");
+  await screen.findByText("MiBoxer Desk");
+  click("Add target");
+  click("Enter address manually");
+  enter("Address", "192.168.10.26");
+  click("Review address");
+  click("Sign in with Home Assistant");
+  await screen.findByText("MiBoxer Desk");
+  expect(core.config.targets.map((t) => t.id)).toEqual(["ha", "ha-2"]);
+  expect(
+    core.calls.filter((c) => c.method === "plugins.discover"),
+  ).toHaveLength(2);
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
+test("Devices offers one network search and keeps saved connections untouched when returning from a scan", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  const targets = structuredClone(core.config.targets);
+  click("Devices");
+  expect(screen.queryByText("Local service")).toBeNull();
+  click("Connect devices");
+  click("Scan network");
+  await screen.findByText(core.servers[0]);
+  click("Devices");
+  expect(core.config.targets).toEqual(targets);
+  expect(core.calls.filter((c) => c.method === "discovery.scan")).toEqual([
+    { method: "discovery.scan", params: { service: "all" } },
+  ]);
+  expect(
+    core.calls.some(
+      (c) => c.method === "secrets.set" || c.method === "ha.login",
+    ),
+  ).toBe(false);
+});
+
+test("saved Home Assistant sign-in preserves identity, ordering, settings and pipeline bindings", async () => {
+  const core = new MemoryCore(true);
+  const targets = structuredClone(core.config.targets);
+  const pipelines = structuredClone(core.config.pipelines);
+  await setup(core);
+  click("Devices");
+  click("Sign in with Home Assistant");
+  expect(core.calls.some((c) => c.method === "ha.login")).toBe(false);
+  core.loginError = "cancelled";
+  click("Sign in with Home Assistant");
+  await screen.findByText("Sign-in cancelled. Try again with the same server.");
+  expect(core.config.targets).toEqual(targets);
+  core.loginError = undefined;
+  click("Sign in with Home Assistant");
+  await screen.findByText("MiBoxer Desk");
+  expect(
+    core.calls.filter((c) => c.method === "ha.login").map((c) => c.params),
+  ).toEqual([{ url: targets[0].config.url }, { url: targets[0].config.url }]);
+  targets[0].secrets = { token: core.loginReference };
+  expect(core.config.targets).toEqual(targets);
+  expect(core.config.pipelines).toEqual(pipelines);
+  expect(
+    core.calls.some(
+      (c) => c.method === "secrets.set" || c.method === "plugins.testAction",
+    ),
+  ).toBe(false);
+});
+
+test("editing a saved server clears the token and signs in only at the confirmed new address", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Settings");
+  enter("Replace access token (optional)", "discarded-value");
+  enter("Home Assistant endpoint", "https://new.example.test/");
+  expect(screen.getByLabelText("Access token")).toHaveProperty("value", "");
+  click("Sign in with Home Assistant");
+  expect(screen.getByText("https://new.example.test/")).toBeDefined();
+  click("Back");
+  expect(screen.getByLabelText("Home Assistant endpoint")).toHaveProperty(
+    "value",
+    "https://new.example.test/",
+  );
+  expect(screen.getByLabelText("Access token")).toHaveProperty("value", "");
+  click("Sign in with Home Assistant");
+  click("Sign in with Home Assistant");
+  await screen.findByText("MiBoxer Desk");
+  expect(core.calls.find((c) => c.method === "ha.login")?.params).toEqual({
+    url: "https://new.example.test/",
+  });
+  expect(core.calls.some((c) => c.method === "secrets.set")).toBe(false);
+  expect(core.config.targets[0]).toMatchObject({
+    id: "ha-fixture",
+    config: { url: "https://new.example.test/" },
+    secrets: { token: core.loginReference },
+  });
 });

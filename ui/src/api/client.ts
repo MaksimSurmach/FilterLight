@@ -2,12 +2,12 @@ import type { AppView, StateDelta } from "../generated/contracts";
 import {
   decodeResult,
   isRecord,
-  readOutput,
-  responseError,
   RpcError,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
+  readOutput,
+  responseError,
   schema,
   strictValidator,
 } from "./contracts";
@@ -178,7 +178,12 @@ export class SocketClient implements CoreClient {
     }
   }
 
-  private waitFor(inbox: Map<string, Reply>, id: string, send?: () => void) {
+  private waitFor(
+    inbox: Map<string, Reply>,
+    id: string,
+    send?: () => void,
+    timeout = REQUEST_TIMEOUT,
+  ) {
     return new Promise<unknown>((resolve, reject) => {
       if (this.requests.size + this.operations.size >= MAX_PENDING) {
         reject(new RpcError("rpc.busy"));
@@ -187,7 +192,7 @@ export class SocketClient implements CoreClient {
       const timer = setTimeout(() => {
         inbox.delete(id);
         reject(new RpcError("rpc.timeout"));
-      }, REQUEST_TIMEOUT);
+      }, timeout);
       inbox.set(id, { resolve, reject, timer });
       send?.();
     });
@@ -215,7 +220,12 @@ export class SocketClient implements CoreClient {
     );
     if (this.socket !== socket) throw new RpcError("ui.connection_lost");
     const result = strictValidator().isValid(schema.operation, immediate)
-      ? await this.waitFor(this.operations, immediate.operationId)
+      ? await this.waitFor(
+          this.operations,
+          immediate.operationId,
+          undefined,
+          method === "ha.login" ? 145_000 : REQUEST_TIMEOUT,
+        )
       : immediate;
     return decodeResult(method, result);
   }

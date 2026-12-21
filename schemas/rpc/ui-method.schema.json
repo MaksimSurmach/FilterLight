@@ -34,6 +34,7 @@
     "sounds.restore",
     "plugins.list",
     "discovery.scan",
+    "ha.login",
     "plugins.discover",
     "plugins.validate",
     "plugins.testAction",

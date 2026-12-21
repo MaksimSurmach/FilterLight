@@ -16,7 +16,6 @@ import { DeviceAlert } from "./DeviceAlert";
 import { routes } from "./LightDiscovery";
 import { effectPresets, effectSupport, isPreset } from "./light-effects";
 
-type Service = "home-assistant" | "hue" | "wled";
 type Support = "Supported" | "Via Home Assistant" | "Unsupported" | "Unknown";
 interface Device {
   key: string;
@@ -28,6 +27,7 @@ interface Device {
   effects: string[];
   target?: TargetConfig;
   entity?: DiscoveredEntity;
+  details?: string;
   scene?: string;
   wled?: WledCapabilities;
 }
@@ -36,6 +36,7 @@ interface Result {
   error?: RpcError;
   time: string;
   truncated?: boolean;
+  registryUnavailable?: boolean;
   missing: string[];
   wled?: WledCapabilities;
 }
@@ -44,6 +45,7 @@ interface Props {
   view: AppView;
   actions: ConfigActions;
   manifests: PluginManifest[];
+  connect(id?: string): void;
   openTargets(): void;
   openPipelines(): void;
 }
@@ -57,6 +59,10 @@ function entityDevice(target: TargetConfig, entity: DiscoveredEntity): Device {
   if (entity.kind === "scene" && supported.length) effects.push("Scene");
   if (entity.kind === "script" && supported.length)
     effects.push("Start script");
+  if (entity.kind === "automation" && supported.length)
+    effects.push("Trigger automation");
+  if (entity.kind === "input_boolean" && supported.length)
+    effects.push("Turn on helper");
   return {
     target,
     entity,
@@ -64,6 +70,9 @@ function entityDevice(target: TargetConfig, entity: DiscoveredEntity): Device {
     name: entity.name,
     source: target.name,
     type: entity.kind,
+    details: [entity.area, entity.deviceName, entity.manufacturer, entity.model]
+      .filter(Boolean)
+      .join(" · "),
     status: supported.length
       ? "Via Home Assistant"
       : entity.available
@@ -82,12 +91,12 @@ function Inventory({
   view,
   actions,
   openTargets,
+  connect,
   openPipelines,
 }: Props) {
   const tr = useTranslate();
 
   const [results, setResults] = useState<Record<string, Result>>({});
-  const [service, setService] = useState<Service>("home-assistant");
   const [ignored, setIgnored] = useState<string[]>([]);
   const [showIgnored, setShowIgnored] = useState(false);
   const [search, setSearch] = useState("");
@@ -138,7 +147,7 @@ function Inventory({
       (showIgnored || !ignored.includes(d.key)) &&
       (!kind || d.type === kind) &&
       (!status || d.status === status) &&
-      [d.name, d.type, d.source, d.entity?.entityId]
+      [d.name, d.type, d.source, d.details, d.entity?.entityId]
         .join(" ")
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -149,6 +158,7 @@ function Inventory({
     query: () => Promise<{
       devices: Device[];
       truncated?: boolean;
+      registryUnavailable?: boolean;
       wled?: WledCapabilities;
     }>,
   ) {
@@ -187,7 +197,7 @@ function Inventory({
     for (const target of servers) {
       if (!live.current) break;
       await run(`saved/${target.id}`, target.name, async () => {
-        const { entities, truncated, obsScenes, wled } =
+        const { entities, truncated, registryUnavailable, obsScenes, wled } =
           await actions.client.call("plugins.discover", {
             targetId: target.id,
             revision: config.revision,
@@ -214,264 +224,247 @@ function Inventory({
                 )
               : entities.map((entity) => entityDevice(target, entity)),
           truncated,
+          registryUnavailable,
         };
       });
     }
     return undefined;
   }
-  async function local() {
-    setActive(undefined);
-    const label = service === "hue" ? "Hue bridge" : pluginNames[service];
-    await run(service, label, async () => {
-      const { urls } = await actions.client.call(
-        "discovery.scan",
-        service === "home-assistant" ? {} : { service },
-      );
-      return {
-        devices: urls.map(
-          (url): Device => ({
-            key: `${service}/${url}`,
-            name: url,
-            type: label,
-            source: "Local search",
-            availability: "Unverified",
-            status: service === "hue" ? "Via Home Assistant" : "Unknown",
-            effects: [],
-          }),
-        ),
-      };
-    });
-    return undefined;
-  }
   const current = devices.find((d) => d.key === active);
   return (
-    <Panel title={tr("Devices")}>
-      <p>
-        {tr(
-          "Saved connections are shown below. Search reads device lists from your enabled Home Assistant, OBS and WLED targets. No effects are sent. Searches and ignored entries reset when you leave or save changes.",
-        )}
-      </p>
-      <div className="toolbar">
-        <button
-          type="button"
-          className="primary"
-          disabled={
-            !servers.length || task.busy || !actions.can("plugins.discover")
-          }
-          onClick={() => void task.run(refresh)}
-        >
-          {tr("Search again")}
+    <Panel
+      title={tr("Devices")}
+      tools={
+        <button type="button" className="primary" onClick={() => connect()}>
+          {tr("Connect devices")}
         </button>
-        <button type="button" onClick={openTargets}>
-          {tr("Manage targets")}
-        </button>
-      </div>
-      <div className="toolbar">
-        <Field label={tr("Local service")}>
-          <select
-            value={service}
-            onChange={(e) => {
-              const s = e.target.value;
-              if (s === "hue" || s === "home-assistant" || s === "wled")
-                setService(s);
-            }}
-          >
-            <option value="home-assistant">Home Assistant</option>
-            <option value="wled">WLED</option>
-            <option value="hue">{tr("Hue bridge")}</option>
-          </select>
-        </Field>
-        <button
-          type="button"
-          disabled={task.busy || !actions.can("discovery.scan")}
-          onClick={() => void task.run(local)}
-        >
-          {tr("Search local network")}
-        </button>
-      </div>
-      <small>
-        {tr(
-          "Allow ten seconds between local searches. Verify addresses before adding targets. A device can appear through more than one connection.",
-        )}
-      </small>
-      {task.busy && (
-        <p role="status">
-          {tr("Searching")} {progress}…
-        </p>
-      )}
-      {Object.entries(results).map(([key, r]) => (
-        <div key={key} role="status">
-          {key.startsWith("saved/")
-            ? servers.find((t) => `saved/${t.id}` === key)?.name
-            : key}{" "}
-          · {r.time} ·{" "}
-          {r.error
-            ? tr("Search failed")
-            : r.wled
-              ? tr("Controller checked")
-              : `${r.devices.length} found`}
-          {r.truncated && tr(" · Partial list")}
-          <ErrorNotice error={r.error} />
-          {r.missing.length > 0 && (
-            <p className="notice warning">
-              {tr("No longer listed by this source:")} {r.missing.join(", ")}
-              {tr(". Check the address and pipeline bindings.")}
-            </p>
+      }
+    >
+      <div className="event-controls">
+        <p>
+          {tr(
+            "Saved connections are shown below. Search reads device lists from your enabled Home Assistant, OBS and WLED targets. No effects are sent. Searches and ignored entries reset when you leave or save changes.",
           )}
+        </p>
+        <div className="toolbar">
+          <button
+            type="button"
+            disabled={
+              !servers.length || task.busy || !actions.can("plugins.discover")
+            }
+            onClick={() => void task.run(refresh)}
+          >
+            {tr("Search again")}
+          </button>
+          <button type="button" onClick={openTargets}>
+            {tr("Manage targets")}
+          </button>
         </div>
-      ))}
-      <div className="toolbar">
-        <Field label={tr("Find a device")}>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </Field>
-        <Field label={tr("Device type")}>
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">{tr("All types")}</option>
-            {[
-              ...new Set(
-                found
-                  .map((d) => d.type)
-                  .concat(kind)
-                  .filter(Boolean),
-              ),
-            ].map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label={tr("Support")}>
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">{tr("All devices")}</option>
-            {["Supported", "Via Home Assistant", "Unknown", "Unsupported"].map(
-              (s) => (
-                <option key={s}>{s}</option>
-              ),
-            )}
-          </select>
-        </Field>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={showIgnored}
-            onChange={(e) => setShowIgnored(e.currentTarget.checked)}
-          />
-          {tr("Show ignored")}
-        </label>
-      </div>
-      {!devices.length && (
-        <p>{tr("No devices match. Check your targets or search again.")}</p>
-      )}
-      <ul className="device-list">
-        {devices.map((d) => {
-          const hidden = ignored.includes(d.key);
-          const use = config.pipelines
-            .filter((p) =>
-              p.actions.some(
-                (a) =>
-                  a.target === d.target?.id &&
-                  (!d.scene || a.params.scene === d.scene) &&
-                  (!d.entity || a.params.entityId === d.entity.entityId),
-              ),
-            )
-            .map((p) => p.name);
-          return (
-            <li key={d.key} aria-label={d.name}>
-              <strong>{d.name}</strong> · {d.type} · {d.source}
+        {task.busy && (
+          <p role="status">
+            {tr("Searching")} {progress}…
+          </p>
+        )}
+        {Object.entries(results).map(([key, r]) => (
+          <div key={key} role="status">
+            {servers.find((t) => `saved/${t.id}` === key)?.name} · {r.time} ·{" "}
+            {r.error
+              ? tr("Search failed")
+              : r.wled
+                ? tr("Controller checked")
+                : `${r.devices.length} found`}
+            {r.truncated && tr(" · Partial list")}
+            {r.registryUnavailable && (
               <p>
-                {tr(d.status)} · {tr(d.availability)} {d.entity?.entityId}
+                {tr(
+                  "Device details unavailable. Showing Home Assistant entities only.",
+                )}
               </p>
-              {d.wled && (
+            )}
+            <ErrorNotice error={r.error} />
+            {r.missing.length > 0 && (
+              <p className="notice warning">
+                {tr("No longer listed by this source:")} {r.missing.join(", ")}
+                {tr(". Check the address and pipeline bindings.")}
+              </p>
+            )}
+          </div>
+        ))}
+        <div className="toolbar">
+          <Field label={tr("Find a device")}>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </Field>
+          <Field label={tr("Device type")}>
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="">{tr("All types")}</option>
+              {[
+                ...new Set(
+                  found
+                    .map((d) => d.type)
+                    .concat(kind)
+                    .filter(Boolean),
+                ),
+              ].map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={tr("Support")}>
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{tr("All devices")}</option>
+              {[
+                "Supported",
+                "Via Home Assistant",
+                "Unknown",
+                "Unsupported",
+              ].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </Field>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={showIgnored}
+              onChange={(e) => setShowIgnored(e.currentTarget.checked)}
+            />
+            {tr("Show ignored")}
+          </label>
+        </div>
+        {!devices.length && (
+          <p>{tr("No devices match. Check your targets or search again.")}</p>
+        )}
+        <ul className="device-list">
+          {devices.map((d) => {
+            const hidden = ignored.includes(d.key);
+            const use = config.pipelines
+              .filter((p) =>
+                p.actions.some(
+                  (a) =>
+                    a.target === d.target?.id &&
+                    (!d.scene || a.params.scene === d.scene) &&
+                    (!d.entity || a.params.entityId === d.entity.entityId),
+                ),
+              )
+              .map((p) => p.name);
+            return (
+              <li key={d.key} aria-label={d.name}>
+                <strong>{d.name}</strong> · {d.type} · {d.source}
                 <p>
-                  {tr("Segments:")} {d.wled.segments} ·{" "}
-                  {d.wled.restore
-                    ? tr("Restore available")
-                    : tr(
-                        "Effects blocked. Use one active RGB segment with ID 0. Stop streaming, presets, playlists and nightlight, then search again.",
-                      )}
+                  {tr(d.status)} · {tr(d.availability)} {d.entity?.entityId}
                 </p>
-              )}
-              {d.effects.length > 0 && <p>{d.effects.join(", ")}</p>}
-              {use.length > 0 && (
-                <p>
-                  {tr("Used by")} {use.join(", ")}
-                </p>
-              )}
-              <div className="toolbar">
-                {d.target &&
-                  d.effects.length > 0 &&
-                  !d.scene &&
-                  (!d.entity ||
-                    routes(d.entity).some(([id]) => id !== "miboxer_flash")) &&
-                  !hidden && (
-                    <button
-                      type="button"
-                      disabled={task.busy}
-                      aria-expanded={active === d.key && !native}
-                      onClick={() => {
-                        setNative(false);
-                        setActive(
-                          active === d.key && !native ? undefined : d.key,
-                        );
-                      }}
-                    >
-                      {d.entity?.kind === "scene" || d.entity?.kind === "script"
-                        ? tr("Create alert")
-                        : tr("Test or create alert")}
-                    </button>
-                  )}
-                {d.entity &&
-                  !hidden &&
-                  routes(d.entity).some(([id]) => id === "miboxer_flash") && (
-                    <button
-                      type="button"
-                      disabled={task.busy}
-                      aria-expanded={active === d.key && native}
-                      onClick={() => {
-                        setNative(true);
-                        setActive(
-                          active === d.key && native ? undefined : d.key,
-                        );
-                      }}
-                    >
-                      {tr("Create native flash alert")}
-                    </button>
-                  )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActive(undefined);
-                    setIgnored(
-                      hidden
-                        ? ignored.filter((key) => key !== d.key)
-                        : [...ignored, d.key],
-                    );
-                  }}
-                >
-                  {hidden ? tr("Undo ignore") : tr("Ignore")}
-                </button>
-              </div>
-              {current === d && d.target && (
-                <DeviceAlert
-                  key={native ? "native" : "editor"}
-                  native={native}
-                  target={d.target}
-                  entity={d.entity}
-                  chaseAvailable={d.wled?.chase}
-                  config={config}
-                  mode={view.summary.mode}
-                  actions={actions}
-                  close={() => setActive(undefined)}
-                  open={openPipelines}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {d.details && <p>{d.details}</p>}
+                {d.wled && (
+                  <p>
+                    {tr("Segments:")} {d.wled.segments} ·{" "}
+                    {d.wled.restore
+                      ? tr("Restore available")
+                      : tr(
+                          "Effects blocked. Use one active RGB segment with ID 0. Stop streaming, presets, playlists and nightlight, then search again.",
+                        )}
+                  </p>
+                )}
+                {d.effects.length > 0 && <p>{d.effects.map(tr).join(", ")}</p>}
+                {use.length > 0 && (
+                  <p>
+                    {tr("Used by")} {use.join(", ")}
+                  </p>
+                )}
+                <div className="toolbar">
+                  {d.target?.plugin === "home-assistant" &&
+                    !d.entity &&
+                    !hidden &&
+                    actions.can("ha.login") && (
+                      <button
+                        type="button"
+                        disabled={task.busy}
+                        onClick={() => connect(d.target?.id)}
+                      >
+                        {tr("Sign in with Home Assistant")}
+                      </button>
+                    )}
+                  {d.target &&
+                    d.effects.length > 0 &&
+                    !d.scene &&
+                    (!d.entity ||
+                      routes(d.entity).some(
+                        ([id]) => id !== "miboxer_flash",
+                      )) &&
+                    !hidden && (
+                      <button
+                        type="button"
+                        disabled={task.busy}
+                        aria-expanded={active === d.key && !native}
+                        onClick={() => {
+                          setNative(false);
+                          setActive(
+                            active === d.key && !native ? undefined : d.key,
+                          );
+                        }}
+                      >
+                        {d.entity &&
+                        routes(d.entity).some(
+                          ([id]) =>
+                            id === "call_service" || id === "miboxer_scene",
+                        )
+                          ? tr("Create alert")
+                          : tr("Test or create alert")}
+                      </button>
+                    )}
+                  {d.entity &&
+                    !hidden &&
+                    routes(d.entity).some(([id]) => id === "miboxer_flash") && (
+                      <button
+                        type="button"
+                        disabled={task.busy}
+                        aria-expanded={active === d.key && native}
+                        onClick={() => {
+                          setNative(true);
+                          setActive(
+                            active === d.key && native ? undefined : d.key,
+                          );
+                        }}
+                      >
+                        {tr("Create native flash alert")}
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActive(undefined);
+                      setIgnored(
+                        hidden
+                          ? ignored.filter((key) => key !== d.key)
+                          : [...ignored, d.key],
+                      );
+                    }}
+                  >
+                    {hidden ? tr("Undo ignore") : tr("Ignore")}
+                  </button>
+                </div>
+                {current === d && d.target && (
+                  <DeviceAlert
+                    key={native ? "native" : "editor"}
+                    native={native}
+                    target={d.target}
+                    entity={d.entity}
+                    chaseAvailable={d.wled?.chase}
+                    config={config}
+                    mode={view.summary.mode}
+                    actions={actions}
+                    close={() => setActive(undefined)}
+                    open={openPipelines}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </Panel>
   );
 }

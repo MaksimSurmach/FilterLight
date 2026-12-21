@@ -1373,6 +1373,26 @@ fn health_rechecks_only_probe_configured_safe_health_endpoints() {
 }
 
 #[test]
+fn login_grant_cannot_be_reused_by_another_target_address_or_plugin() {
+    let url = "https://ha.example.invalid/ha";
+    let key: String = fl_engine::filters::digest(url.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut target = json!({
+        "id":"fixture","name":"Fixture","plugin":"home-assistant",
+        "config":{"url":url},
+        "secrets":{"token":format!("secret://targets/ha-oauth/{key}/v1")}
+    });
+    assert!(validation(&target).is_some());
+    target["config"]["url"] = json!("https://ha.example.invalid/different");
+    assert!(validation(&target).is_none());
+    target["config"]["url"] = json!(url);
+    target["plugin"] = json!("webhook");
+    assert!(validation(&target).is_none());
+}
+
+#[test]
 fn manifest_and_validation_views_reuse_registered_contracts_and_secret_references() {
     let plugin = InspectPlugin {
         calls: Arc::new(Mutex::new(Calls::default())),

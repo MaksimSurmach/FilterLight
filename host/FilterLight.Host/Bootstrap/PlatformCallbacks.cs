@@ -17,7 +17,7 @@ namespace FilterLight.Host.Bootstrap;
 // Dedicated worker for authenticated platform requests. Its nested RPC calls can
 // wait while the regular callback worker completes secrets, storage and lookups.
 internal sealed class PlatformCallbacks(ISecretStore secrets, HostRpc rpc,
-    Func<string, JsonElement, CancellationToken, Task<object>> dispatch)
+    Func<string, JsonElement, CancellationToken, Task<object>> dispatch, HomeAssistantLogin? login = null)
 {
     private readonly Channel<JsonElement> inbox = Channel.CreateBounded<JsonElement>(new BoundedChannelOptions(32)
     {
@@ -41,76 +41,96 @@ internal sealed class PlatformCallbacks(ISecretStore secrets, HostRpc rpc,
 
     internal async Task RunAsync(CancellationToken ct)
     {
-        await foreach (var request in inbox.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        Task? pendingLogin = null;
+        try
         {
-            if (!TryRequest(request, out var operation, out var method, out var fields)) continue;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            Dictionary<string, object> response = new() { ["operationId"] = operation };
-            try
+            await foreach (var request in inbox.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                var result = method switch
+                if (!TryRequest(request, out var operation, out var method, out var fields)) continue;
+                if (method == "ha.login" && pendingLogin is not { IsCompleted: false })
                 {
-                    "secrets.set" => await SetSecretAsync(fields, timeout.Token).ConfigureAwait(false),
-                    "secrets.delete" => await DeleteSecretAsync(fields, timeout.Token).ConfigureAwait(false),
-                    _ => await dispatch(method, fields, timeout.Token).ConfigureAwait(false),
-                };
-                response["result"] = result;
+                    pendingLogin = RespondAsync(operation, method, fields, ct);
+                    continue;
+                }
+                await RespondAsync(operation, method, fields, ct, method == "ha.login").ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                response["error"] = new { code = "rpc.timeout" };
-            }
-            catch (TimeoutException) { response["error"] = new { code = "rpc.timeout" }; }
-            catch (BootstrapException ex) { response["error"] = new { code = ex.Code }; }
-            catch (SecretStoreException) { response["error"] = new { code = "storage.secret_unavailable" }; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
-            {
-                response["error"] = new { code = "host.capability_missing" };
-            }
-            catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or JsonException or KeyNotFoundException)
-            {
-                response["error"] = new { code = "rpc.invalid_params" };
-            }
-            catch (CoreException error) when (HostCallbacks.ExpectedReplyFailure(error))
-            {
-                string code = error.Status switch
-                {
-                    CoreStatus.Busy => "rpc.busy",
-                    CoreStatus.TimedOut => "rpc.timeout",
-                    _ => "rpc.stopping",
-                };
-                response["error"] = new { code };
-            }
-            catch (Exception error) when (CanIsolate(error))
-            {
-                Trace.TraceError("FilterLight platform request failed unexpectedly (rpc.internal).");
-                response["error"] = new { code = "rpc.internal" };
-            }
+        }
+        finally
+        {
+            if (pendingLogin != null) await pendingLogin.ConfigureAwait(false);
+        }
+    }
 
-            if (operation == 0)
+    private async Task RespondAsync(long operation, string method, JsonElement fields, CancellationToken ct, bool busy = false)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(method == "ha.login" ? 125 : 30));
+        Dictionary<string, object> response = new() { ["operationId"] = operation };
+        try
+        {
+            if (busy) throw new BootstrapException("rpc.busy");
+            var result = method switch
             {
-                if (response.ContainsKey("error"))
-                    Trace.TraceWarning("FilterLight could not apply the committed platform settings.");
-                continue;
-            }
+                "ha.login" when login != null => await login.LoginAsync(GameSettings.RequiredText(fields, "url"), timeout.Token).ConfigureAwait(false),
+                "secrets.set" => await SetSecretAsync(fields, timeout.Token).ConfigureAwait(false),
+                "secrets.delete" => await DeleteSecretAsync(fields, timeout.Token).ConfigureAwait(false),
+                _ => await dispatch(method, fields, timeout.Token).ConfigureAwait(false),
+            };
+            response["result"] = result;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            response["error"] = new { code = "rpc.timeout" };
+        }
+        catch (TimeoutException) { response["error"] = new { code = "rpc.timeout" }; }
+        catch (BootstrapException ex) { response["error"] = new { code = ex.Code }; }
+        catch (SecretStoreException) { response["error"] = new { code = "storage.secret_unavailable" }; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+        {
+            response["error"] = new { code = "host.capability_missing" };
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or JsonException or KeyNotFoundException)
+        {
+            response["error"] = new { code = "rpc.invalid_params" };
+        }
+        catch (CoreException error) when (HostCallbacks.ExpectedReplyFailure(error))
+        {
+            string code = error.Status switch
+            {
+                CoreStatus.Busy => "rpc.busy",
+                CoreStatus.TimedOut => "rpc.timeout",
+                _ => "rpc.stopping",
+            };
+            response["error"] = new { code };
+        }
+        catch (Exception error) when (CanIsolate(error))
+        {
+            Trace.TraceError("FilterLight platform request failed unexpectedly (rpc.internal).");
+            response["error"] = new { code = "rpc.internal" };
+        }
 
-            using var replyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            replyTimeout.CancelAfter(TimeSpan.FromSeconds(5));
-            try { await rpc.CallAsync("platform.complete", response, replyTimeout.Token).ConfigureAwait(false); }
-            catch (Exception error) when (HostCallbacks.ExpectedReplyFailure(error))
-            {
-                // A stale or refused reply belongs to this operation.
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                Trace.TraceWarning("FilterLight could not submit a platform completion in time (rpc.timeout).");
-            }
-            catch (Exception error) when (CanIsolate(error))
-            {
-                // Keep later work live. The actor owns the failed operation's deadline.
-                Trace.TraceError("FilterLight could not submit a platform completion (rpc.internal).");
-            }
+        if (operation == 0)
+        {
+            if (response.ContainsKey("error"))
+                Trace.TraceWarning("FilterLight could not apply the committed platform settings.");
+            return;
+        }
+
+        using var replyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        replyTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try { await rpc.CallAsync("platform.complete", response, replyTimeout.Token).ConfigureAwait(false); }
+        catch (Exception error) when (HostCallbacks.ExpectedReplyFailure(error))
+        {
+            // A stale or refused reply belongs to this operation.
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            Trace.TraceWarning("FilterLight could not submit a platform completion in time (rpc.timeout).");
+        }
+        catch (Exception error) when (CanIsolate(error))
+        {
+            // Keep later work live. The actor owns the failed operation's deadline.
+            Trace.TraceError("FilterLight could not submit a platform completion (rpc.internal).");
         }
     }
 
@@ -131,7 +151,7 @@ internal sealed class PlatformCallbacks(ISecretStore secrets, HostRpc rpc,
     private async Task<object> SetSecretAsync(JsonElement fields, CancellationToken ct)
     {
         var name = GameSettings.RequiredText(fields, "id");
-        if (!name.StartsWith("targets/", StringComparison.Ordinal) || name.AsSpan("targets/".Length).IndexOf('/') < 1)
+        if (name.StartsWith("targets/ha-oauth/", StringComparison.Ordinal) || !name.StartsWith("targets/", StringComparison.Ordinal) || name.AsSpan("targets/".Length).IndexOf('/') < 1)
             throw new BootstrapException("rpc.invalid_params");
         var id = SecretId.Parse(name);
         var value = GameSettings.RequiredText(fields, "value");
@@ -151,6 +171,7 @@ internal sealed class PlatformCallbacks(ISecretStore secrets, HostRpc rpc,
         var reference = SecretRef.Parse(GameSettings.RequiredText(fields, "reference"));
         if (!reference.Value.StartsWith("secret://targets/", StringComparison.Ordinal))
             throw new BootstrapException("rpc.invalid_params");
+        login?.Forget(reference.Value);
         await secrets.DeleteAsync(reference, ct).ConfigureAwait(false);
         return new { };
     }

@@ -4,10 +4,10 @@ Use the route that matches your strip's controller and its configured Home Assis
 
 ## Find Home Assistant and check lights
 
-1. From **Status**, open setup and choose **Set up lights**. If an enabled Home Assistant target exists, the wizard opens it. To add another, use **Targets → Add target** and select **Home Assistant**.
-2. Select **Scan network** or enter the server endpoint. The Windows scan looks for Home Assistant announcements on private IPv4 Wi-Fi and Ethernet networks. You may see a Windows firewall prompt. Manual setup remains available. Scans are limited to one every ten seconds.
-3. Check any advertised address against your own server. **Use address** copies an unverified HTTP address into the form and clears any token you typed. HTTP sends data unencrypted. Prefer your known HTTPS address. Enter a Home Assistant access token and choose **Save target**.
-4. Choose **Find lights** to read services, lights, switches and scenes from the saved server. Search by name or entity ID. MiBoxer, WLED, Hue and OpenRGB names appear first as a convenience. Renamed devices can still appear in the list. A name cannot establish a manufacturer, model or LAN control path.
+1. Open **Devices** and choose **Connect devices** if a connection already exists.
+2. Select **Scan network**. Select the Home Assistant server you recognize. If it is missing, use **Enter address manually** with an address and port (usually 8123) or paste the complete URL.
+3. Check the address before continuing. Prefer your known HTTPS address. Choose **Sign in with Home Assistant**, finish sign-in in the browser and return to FilterLight. A long-lived token is available under Advanced.
+4. Check the saved server's inventory. Search by entity name or ID. A brand name alone does not establish a model or a direct LAN path.
 5. **Edit LED** opens the effects editor for a compatible light or switch. **Short flash** selects a light with native flash support. **Use scene** selects a scene. None of these buttons sends a device command. Verify the selected entity before a physical test. For a saved rule, use **Pipelines → Add LED flash → Find lights** and apply your selection to the draft.
 
 The list shows up to 100 entities. An unavailable light or group cannot be selected for LED effects. If restoration is unavailable, selecting an entity starts with restoration off. A light that starts off can only return to off. Use **Refresh lights** after changes. Compatibility reflects the server's reported state at the time of the check. **Healthy** alone only confirms that the server responded.

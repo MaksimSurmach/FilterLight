@@ -15,7 +15,7 @@ import {
   validateConfig,
 } from "./configuration";
 import { LedEditor } from "./LedEditor";
-import { scriptParams } from "./LightDiscovery";
+import { serviceParams } from "./ha-actions";
 import { eventsForGame, starter } from "./pipeline-editor-model";
 export function DeviceAlert({
   target,
@@ -48,11 +48,14 @@ export function DeviceAlert({
         action: "miboxer_flash",
         params: { entityId: entity.entityId },
       };
-    if (entity?.kind === "script")
+    if (
+      entity &&
+      ["automation", "script", "input_boolean"].includes(entity.kind)
+    )
       return {
         target: target.id,
         action: "call_service",
-        params: scriptParams(entity.entityId),
+        params: serviceParams(entity),
       };
     if (entity?.kind === "scene")
       return {
@@ -61,7 +64,9 @@ export function DeviceAlert({
         params: { entityId: entity.entityId },
       };
   });
-  const automation = entity?.kind === "scene" || entity?.kind === "script";
+  const automation =
+    entity &&
+    ["automation", "input_boolean", "scene", "script"].includes(entity.kind);
   const [reviewed, setReviewed] = useState(false);
   const base = starter(config);
   const [game, setGame] = useState(base.trigger.game ?? "poe1");
@@ -127,8 +132,20 @@ export function DeviceAlert({
       {automation && (
         <>
           <p className="notice warning">
-            {tr("Home Assistant runs the entire")} {entity.kind}
-            {tr(". FilterLight cannot restore its changes.")}
+            {entity.kind === "input_boolean" ? (
+              tr(
+                "The helper stays on until you turn it off. This can start other automations.",
+              )
+            ) : entity.kind === "automation" ? (
+              tr(
+                "Home Assistant checks the automation conditions before running its actions. FilterLight cannot restore the changes.",
+              )
+            ) : (
+              <>
+                {tr("Home Assistant runs the entire")} {entity.kind}
+                {tr(". FilterLight cannot restore its changes.")}
+              </>
+            )}
             {entity.kind === "script" &&
               tr(
                 " No inputs are sent. Acceptance does not confirm completion.",

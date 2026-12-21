@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/rpc/ha-login.schema.json",
+  "title": "HaLogin",
+  "type": "object",
+  "properties": {
+    "reference": {
+      "type": "string",
+      "pattern": "^secret://targets/ha-oauth/[0-9a-f]{64}/[0-9a-f]{32}$"
+    },
+    "error": {
+      "title": "HaLoginFailure",
+      "type": "string",
+      "enum": [
+        "cancelled",
+        "timeout",
+        "unavailable",
+        "unsupported",
+        "failed"
+      ]
+    }
+  },
+  "minProperties": 1,
+  "maxProperties": 1,
+  "additionalProperties": false
+}

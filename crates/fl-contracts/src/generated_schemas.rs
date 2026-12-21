@@ -74,6 +74,10 @@ pub(super) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../schemas/rpc/game-discovery.schema.json"),
     ),
     (
+        "https://filterlight.local/schemas/rpc/ha-login.schema.json",
+        include_str!("../../../schemas/rpc/ha-login.schema.json"),
+    ),
+    (
         "https://filterlight.local/schemas/rpc/ha-scan.schema.json",
         include_str!("../../../schemas/rpc/ha-scan.schema.json"),
     ),

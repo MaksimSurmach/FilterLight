@@ -1054,9 +1054,30 @@ export interface DiscoveredGame {
   myGamesPath: null | string;
 }
 
+export interface HaLogin {
+  error?: HaLoginFailure;
+  reference?: string;
+}
+
+export type HaLoginFailure =
+  "cancelled" | "timeout" | "unavailable" | "unsupported" | "failed";
+
 export interface HaScan {
+  servers?: NetworkServer[];
+  status?: Status;
   urls: string[];
 }
+
+export interface NetworkServer {
+  name: string;
+  service: Service;
+  url: string;
+  uuid?: string;
+}
+
+export type Service = "ha" | "wled" | "hue";
+
+export type Status = "ok" | "noNetwork" | "unavailable" | "empty";
 
 export interface HelloResult {
   apiVersion: string;
@@ -1072,17 +1093,24 @@ export interface LaggedParams {
 export interface LightInventory {
   entities: DiscoveredEntity[];
   obsScenes?: ObsScene[];
+  registryUnavailable?: boolean;
+  services?: string[];
+  servicesTruncated?: boolean;
   truncated: boolean;
   wled?: WledCapabilities;
 }
 
 export interface DiscoveredEntity {
+  area?: string;
   available: boolean;
   brightness?: boolean;
   color: boolean;
+  deviceName?: string;
   entityId: string;
   flash: boolean;
   kind: string;
+  manufacturer?: string;
+  model?: string;
   name: string;
   power?: boolean;
   reason: string;
@@ -1176,6 +1204,7 @@ export type UIMethod =
   | "sounds.restore"
   | "plugins.list"
   | "discovery.scan"
+  | "ha.login"
   | "plugins.discover"
   | "plugins.validate"
   | "plugins.testAction"
@@ -1206,6 +1235,7 @@ export interface SchemaTypes {
   "https://filterlight.local/schemas/plugins/plugin-manifest.schema.json": PluginManifest;
   "https://filterlight.local/schemas/rpc/filter-inspection.schema.json": FilterRulePage;
   "https://filterlight.local/schemas/rpc/game-discovery.schema.json": GameDiscoveryResult;
+  "https://filterlight.local/schemas/rpc/ha-login.schema.json": HaLogin;
   "https://filterlight.local/schemas/rpc/ha-scan.schema.json": HaScan;
   "https://filterlight.local/schemas/rpc/hello.schema.json": HelloResult;
   "https://filterlight.local/schemas/rpc/lagged.schema.json": LaggedParams;

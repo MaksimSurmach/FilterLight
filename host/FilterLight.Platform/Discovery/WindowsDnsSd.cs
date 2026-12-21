@@ -56,36 +56,43 @@ internal static partial class WindowsDnsSd
         }
     }
 
-    internal static Task<Announcement[]> FindAsync(int index, Func<bool> current, CancellationToken ct) =>
-        FindAsync(index, current, Service, ct);
+    internal static async Task<Announcement[]?> BrowseAsync(Link link, Func<bool> current, string service, CancellationToken ct)
+    {
+        var native = await FindAsync(link.Index, current, service, ct).ConfigureAwait(false);
+        if (native.Length > 0) return native;
+        return await MulticastAsync(link, current, service, ct).ConfigureAwait(false);
+    }
 
-    internal static async Task<Announcement[]> FindAsync(int index, Func<bool> current, string service, CancellationToken ct)
+    private static async Task<Announcement[]> FindAsync(int index, Func<bool> current, string service, CancellationToken ct)
     {
         var query = new Query(index, service);
         if (ct.IsCancellationRequested || !query.Start()) return [];
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(1400), ct).ConfigureAwait(false);
-            var results = new List<(string Name, IPAddress Address, ushort Port)>();
+            var results = new List<(string Name, Resolution Result)>();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(1600));
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
             foreach (var group in query.Names().Chunk(3))
             {
                 if (timeout.IsCancellationRequested) break;
                 if (!current()) return [];
                 var resolved = await Task.WhenAll(group.Select(name => ResolveAsync(index, name, timeout.Token))).ConfigureAwait(false);
-                foreach (var (name, address, port) in resolved)
+                foreach (var (name, result) in resolved)
                 {
-                    if (address != null) results.Add((name, address, port));
+                    if (result.HasValue) results.Add((name, result.Value));
                 }
             }
             ct.ThrowIfCancellationRequested();
-            return results.Select(x => new Announcement(index, x.Address, x.Port, query.Expires(x.Name))).ToArray();
+            return results.Select(x => new Announcement(index, x.Result.Address, x.Result.Port, query.Expires(x.Name),
+                x.Name[..^(service.Length + 1)], x.Result.Hints.Uuid, x.Result.Hints.Https)).ToArray();
         }
         finally { query.Cancel(); }
     }
 
-    private static async Task<(string Name, IPAddress? Address, ushort Port)> ResolveAsync(int index, string name, CancellationToken ct)
+    internal readonly record struct Resolution(IPAddress Address, ushort Port, Hints Hints);
+
+    private static async Task<(string Name, Resolution? Result)> ResolveAsync(int index, string name, CancellationToken ct)
     {
         var query = new Query(index, name);
         if (!ct.IsCancellationRequested && query.Start())
@@ -93,19 +100,19 @@ internal static partial class WindowsDnsSd
             try
             {
                 var response = await query.Response.Task.WaitAsync(ct).ConfigureAwait(false);
-                return (name, response.Address, response.Port);
+                return (name, response);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return (name, null, 0); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return (name, null); }
             finally { query.Cancel(); }
         }
-        return (name, null, 0);
+        return (name, null);
     }
 
     internal sealed class Query(int index, string name)
     {
         private readonly Dictionary<string, long> expires = new(StringComparer.OrdinalIgnoreCase);
         private readonly nint[] cancel = GC.AllocateArray<nint>(1, pinned: true);
-        internal TaskCompletionSource<(IPAddress? Address, ushort Port)> Response { get; } =
+        internal TaskCompletionSource<Resolution?> Response { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private nint token;
         private bool Browsing => name is Service or WledService or HueService;
@@ -189,7 +196,21 @@ internal static partial class WindowsDnsSd
                     var result = (Instance*)data;
                     if (status == 0 && result != null && result->Index == query.Index && result->IPv4 != null &&
                         string.Equals(query.Name, Marshal.PtrToStringUni(result->Name)?.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
-                        query.Response.TrySetResult((new IPAddress(*result->IPv4), result->Port));
+                    {
+                        // DNS_SERVICE_INSTANCE owns parallel key/value arrays until DnsServiceFreeInstance.
+                        var hints = new Hints();
+                        if (query.Name.EndsWith("." + Service, StringComparison.OrdinalIgnoreCase) &&
+                            result->Keys != 0 && result->Values != 0)
+                        {
+                            for (int i = 0; i < Math.Min(result->Properties, 24u); i++)
+                            {
+                                var key = Marshal.PtrToStringUni(((nint*)result->Keys)[i]);
+                                var value = Marshal.PtrToStringUni(((nint*)result->Values)[i]);
+                                if (key != null && value != null) hints.Observe(key, value);
+                            }
+                        }
+                        query.Response.TrySetResult(new(new IPAddress(*result->IPv4), result->Port, hints));
+                    }
                     else query.Response.TrySetResult(default);
                 }
             }

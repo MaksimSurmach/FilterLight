@@ -112,6 +112,7 @@ public sealed class ContractConformanceTests
         "plugins/plugin-manifest" => RoundTrip<PluginManifest>(id, value, validator),
         "rpc/filter-inspection" => RoundTrip<FilterRulePage>(id, value, validator),
         "rpc/game-discovery" => RoundTrip<GameDiscoveryResult>(id, value, validator),
+        "rpc/ha-login" => RoundTrip<HaLogin>(id, value, validator),
         "rpc/ha-scan" => RoundTrip<HaScan>(id, value, validator),
         "rpc/light-inventory" => RoundTrip<LightInventory>(id, value, validator),
         "rpc/hello" => RoundTrip<HelloResult>(id, value, validator),

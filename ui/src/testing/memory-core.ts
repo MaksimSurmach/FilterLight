@@ -41,6 +41,9 @@ export class MemoryCore implements CoreClient {
   gameDiscovery: unknown = { games: [] };
   rules: unknown = rulesExample;
   conflictOnce = false;
+  loginReference = `secret://targets/ha-oauth/${"a".repeat(64)}/${"b".repeat(32)}`;
+  loginError?: string;
+  scanStatus?: string;
   servers = ["http://192.168.10.8:8123"];
   wledServers = ["http://192.168.10.9:80"];
   hueServers = ["http://192.168.10.10:80"];
@@ -271,7 +274,35 @@ export class MemoryCore implements CoreClient {
         )
           throw new RpcError("rpc.invalid_params", ["/filters"]);
         return null;
+      case "ha.login":
+        return this.loginError
+          ? { error: this.loginError }
+          : { reference: this.loginReference };
       case "discovery.scan":
+        if (params.service === "all") {
+          const servers = [
+            ...this.servers.map((url) => ({
+              service: "ha",
+              name: "My home",
+              url,
+            })),
+            ...this.wledServers.map((url) => ({
+              service: "wled",
+              name: "Desk controller",
+              url,
+            })),
+            ...this.hueServers.map((url) => ({
+              service: "hue",
+              name: "Hue bridge",
+              url,
+            })),
+          ];
+          return {
+            servers,
+            urls: servers.map((item) => item.url),
+            status: this.scanStatus ?? (servers.length ? "ok" : "empty"),
+          };
+        }
         return {
           urls:
             params.service === "wled"

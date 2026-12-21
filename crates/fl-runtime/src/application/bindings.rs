@@ -138,12 +138,30 @@ pub fn validation(target: &Value) -> Option<ValidateContext> {
 }
 
 fn settings(target: &TargetConfig) -> Option<ValidateContext> {
+    let references = match target.secrets.as_ref() {
+        Some(secrets) => references(secrets)?,
+        None => BTreeMap::new(),
+    };
+    // A login grant cannot follow a configuration edit to another origin, path or plugin.
+    for (field, reference) in &references {
+        if let Some(path) = reference
+            .as_str()
+            .strip_prefix("secret://targets/ha-oauth/")
+        {
+            if field != "token" || !matches!(target.plugin, Plugin::HomeAssistant) {
+                return None;
+            }
+            let url = target.config.url.as_deref()?;
+            let digest = fl_engine::filters::digest(url.as_bytes());
+            let expected: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            if path.split_once('/')?.0 != expected {
+                return None;
+            }
+        }
+    }
     Some(ValidateContext {
         config: Arc::from(serde_json::to_string(&target.config).ok()?),
-        references: match target.secrets.as_ref() {
-            Some(secrets) => references(secrets)?,
-            None => BTreeMap::new(),
-        },
+        references,
     })
 }
 

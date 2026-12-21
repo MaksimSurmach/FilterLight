@@ -90,12 +90,14 @@ internal sealed class HostRpc(ICoreClient core) : IDisposable
         finally { transfers.Release(); }
     }
 
-    internal async Task CompleteSecretAsync(long operation, byte[]? secret, CancellationToken ct)
+    internal async Task CompleteSecretAsync(long operation, byte[]? secret, CancellationToken ct, bool unavailable = false)
     {
-        if (secret is null || secret.Length == 0 || secret.Length > ChunkBytes * 2)
+        if (unavailable || secret is null || secret.Length == 0 || secret.Length > ChunkBytes * 2)
         {
             if (secret is not null) CryptographicOperations.ZeroMemory(secret);
-            await CallRawAsync("secrets.complete", new() { ["operationId"] = operation }, ct).ConfigureAwait(false);
+            var fields = new Dictionary<string, object> { ["operationId"] = operation };
+            if (unavailable) fields["unavailable"] = true;
+            await CallRawAsync("secrets.complete", fields, ct).ConfigureAwait(false);
             return;
         }
 

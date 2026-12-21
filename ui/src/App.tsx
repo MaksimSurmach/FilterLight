@@ -88,6 +88,7 @@ export function App({ client }: { client: CoreClient }) {
   const [section, setSection] = useState<Section>("Status");
   const [settings, setSettings] = useState<(typeof pages)[number]>("Targets");
 
+  const [reconnectId, setReconnectId] = useState<string>();
   const [lighting, setLighting] = useState(false);
   const [generatedCopies, setGeneratedCopies] = useState<
     Partial<Record<Game, string>>
@@ -160,7 +161,26 @@ export function App({ client }: { client: CoreClient }) {
     can: (method: RpcMethod) => ready && capabilities.includes(method),
   };
 
+  function openLighting() {
+    setLighting(true);
+    setSection("Settings");
+    setSettings("Targets");
+  }
   function navigate(next: Section) {
+    setReconnectId(undefined);
+    if (
+      next === "Devices" &&
+      config &&
+      !config.targets.some(
+        (t) =>
+          t.enabled !== false &&
+          ["home-assistant", "wled", "obs"].includes(t.plugin),
+      )
+    ) {
+      setSection(next);
+      setLighting(true);
+      return;
+    }
     setLighting(false);
     if (next === "Settings") setSettings("Targets");
     setSection(next);
@@ -288,11 +308,7 @@ export function App({ client }: { client: CoreClient }) {
             <>
               {section === "Filters" && config && (
                 <Setup
-                  openLighting={() => {
-                    setLighting(true);
-                    setSection("Settings");
-                    setSettings("Targets");
-                  }}
+                  openLighting={openLighting}
                   generatedCopies={generatedCopies}
                   onGenerated={(game, copy) =>
                     setGeneratedCopies((previous) => ({
@@ -346,10 +362,14 @@ export function App({ client }: { client: CoreClient }) {
                   ))}
                 </nav>
               )}
-              {section === "Devices" && config && (
+              {section === "Devices" && !lighting && config && (
                 <>
                   <ErrorNotice error={manifestError} />
                   <Devices
+                    connect={(id) => {
+                      setReconnectId(id);
+                      setLighting(true);
+                    }}
                     config={config}
                     view={view}
                     actions={actions}
@@ -384,19 +404,26 @@ export function App({ client }: { client: CoreClient }) {
                   </div>
                 </section>
               )}
-              {section === "Settings" && settings === "Targets" && config && (
-                <>
-                  <ErrorNotice error={manifestError} />
-                  <Targets
-                    lighting={lighting}
-                    config={config}
-                    actions={actions}
-                    mode={view.summary.mode}
-                    targets={view.targets}
-                    manifests={manifests}
-                  />
-                </>
-              )}
+              {((section === "Settings" && settings === "Targets") ||
+                (section === "Devices" && lighting)) &&
+                config && (
+                  <>
+                    <ErrorNotice error={manifestError} />
+                    <Targets
+                      key={String(lighting)}
+                      reconnectId={
+                        section === "Devices" ? reconnectId : undefined
+                      }
+                      startNew={section === "Devices"}
+                      lighting={lighting}
+                      config={config}
+                      actions={actions}
+                      mode={view.summary.mode}
+                      targets={view.targets}
+                      manifests={manifests}
+                    />
+                  </>
+                )}
               {section === "Settings" && settings === "Activity" && (
                 <Runs view={view} config={config} actions={actions} />
               )}

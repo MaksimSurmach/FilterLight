@@ -23,6 +23,7 @@ function show(core: MemoryCore) {
       config={core.config}
       manifests={[]}
       openPipelines={open}
+      connect={vi.fn()}
       openTargets={vi.fn()}
       actions={{
         client: core,
@@ -69,21 +70,12 @@ test("explicit searches keep identical names separate by source and isolate a fa
   await screen.findByText(/No longer listed by this source/);
   expect(screen.queryByText("MiBoxer Desk")).toBeNull();
 });
-test("local announcements never change saved addresses or send credentials", async () => {
+test("network scanning is available only through the connection wizard", () => {
   const core = new MemoryCore(true);
-  const saved = structuredClone(core.config.targets);
   show(core);
-  click("Search local network");
-  await screen.findByText(core.servers[0]);
-  core.servers = ["http://192.168.10.11:8123"];
-  click("Search local network");
-  await screen.findByText(core.servers[0]);
-  expect(screen.getByText(/No longer listed by this source/)).toBeTruthy();
-  expect(core.config.targets).toEqual(saved);
-  expect(core.calls.map((c) => c.method)).toEqual([
-    "discovery.scan",
-    "discovery.scan",
-  ]);
+  expect(screen.queryByText("Search local network")).toBeNull();
+  click("Connect devices");
+  expect(core.calls).toEqual([]);
 });
 test("one device starts an editable disabled alert without live dispatch", async () => {
   const core = new MemoryCore(true);
@@ -106,7 +98,7 @@ test("one device starts an editable disabled alert without live dispatch", async
   });
   expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
 });
-test.each(["script", "scene"])(
+test.each(["script", "scene", "automation", "input_boolean"])(
   "a discovered %s requires review to enable the entire automation",
   async (kind) => {
     const core = new MemoryCore(true);
@@ -141,11 +133,18 @@ test.each(["script", "scene"])(
     expect(core.config.pipelines.at(-1)?.actions).toEqual([
       {
         target: "ha-fixture",
-        action: kind === "script" ? "call_service" : "miboxer_scene",
+        action: kind === "scene" ? "miboxer_scene" : "call_service",
         params:
-          kind === "script"
-            ? { domain: "script", service: "turn_on", entityId }
-            : { entityId },
+          kind === "scene"
+            ? { entityId }
+            : kind === "automation"
+              ? {
+                  domain: kind,
+                  service: "trigger",
+                  entityId,
+                  data: { skip_condition: false },
+                }
+              : { domain: kind, service: "turn_on", entityId },
       },
     ]);
     expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(
@@ -217,4 +216,35 @@ test("a fade recipe requires color, transition and restoration support", async (
     flashMs: 1000,
     rgb: [170, 103, 255],
   });
+});
+
+test("temporary registry details are searchable and REST fallback clears stale metadata", async () => {
+  const core = new MemoryCore(true);
+  const saved = structuredClone(core.config);
+  const initial = await core.call("plugins.discover", {
+    targetId: "ha-fixture",
+    revision: core.config.revision,
+  });
+  core.inventory = {
+    ...initial,
+    entities: initial.entities.map((item) => ({
+      ...item,
+      area: "Office",
+      manufacturer: "Vendor",
+      model: "RGB42",
+      deviceName: "Backlight",
+    })),
+  };
+  show(core);
+  click("Search again");
+  await screen.findAllByText("Office · Backlight · Vendor · RGB42");
+  fireEvent.change(screen.getByLabelText("Find a device"), {
+    target: { value: "rgb42" },
+  });
+  expect(screen.getByText("MiBoxer Desk")).toBeTruthy();
+  core.inventory = { ...initial, registryUnavailable: true };
+  click("Search again");
+  await screen.findByText(/Device details unavailable/);
+  expect(screen.queryByText("MiBoxer Desk")).toBeNull();
+  expect(core.config).toEqual(saved);
 });

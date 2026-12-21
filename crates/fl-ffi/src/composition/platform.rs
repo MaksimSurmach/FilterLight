@@ -99,9 +99,16 @@ impl<C: Send + 'static> Bootstrap<C> {
             json!({"operationId":id.0,"method":name,"params":params}),
         )
         .map_err(|_| RpcFault::Busy)?;
-        self.ui
-            .pending
-            .insert(id, self.clock.now().after(Duration::from_secs(60)));
+        self.ui.pending.insert(
+            id,
+            self.clock
+                .now()
+                .after(Duration::from_secs(if name == "ha.login" {
+                    135
+                } else {
+                    60
+                })),
+        );
         Ok(Reply::Pending)
     }
 

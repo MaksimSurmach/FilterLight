@@ -20,6 +20,24 @@ public sealed class HostBootstrapTests
 {
     private static CancellationToken TestCancellation => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("secret://targets/ha-oauth/fixture/v1")]
+    [InlineData("secret://targets/ordinary/v1")]
+    public async Task FailureInEitherCredentialQueueReachesHostCompletion(string reference)
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, workspace.GameConfig);
+        await using var application = new HostApplication(core.Connect, new TestConfig(order), new TestSecrets(),
+            new TestSources(order), workspace.Root, _ => new TestProcesses(workspace.Executable, workspace.ForeignExecutable));
+        await application.StartAsync(TestCancellation);
+        var completion = application.WaitForCompletionAsync(TestCancellation);
+        core.Notify("secrets.get", new { operationId = "bad-id", reference });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(TimeSpan.FromSeconds(4), TestCancellation));
+        var error = await Assert.ThrowsAsync<BootstrapException>(() => application.StopAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("core.faulted", error.Code);
+    }
+
     [Fact]
     public async Task StartupLoadsConfigBeforeSourcesAndFiltersProcessFacts()
     {

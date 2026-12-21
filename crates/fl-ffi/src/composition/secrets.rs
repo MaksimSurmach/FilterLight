@@ -15,7 +15,7 @@ use std::{
 use tokio::sync::oneshot;
 
 struct Transfer {
-    reply: oneshot::Sender<SecretLease>,
+    reply: oneshot::Sender<Result<SecretLease, HostFault>>,
     first: Option<SecretLease>,
 }
 
@@ -51,11 +51,25 @@ impl Secrets {
     }
     pub(crate) fn receive(&self, p: &Value, more: bool) -> Result<(), Fault> {
         let id = number(p, "operationId")?;
+        let unavailable = match p.get("unavailable") {
+            None => false,
+            Some(Value::Bool(value)) if !more && p["data"].is_null() => *value,
+            _ => return Err(Fault::Invalid),
+        };
+        if p["data"].is_null() && (more || p.get("offset").is_some()) {
+            return Err(Fault::Invalid);
+        }
         let mut slots = self.slots.lock().map_err(|_| Fault::Unavailable)?;
         let Some(mut slot) = slots.pending.remove(&id) else {
             return Ok(());
         };
         if p["data"].is_null() {
+            let fault = if unavailable {
+                HostFault::Unavailable
+            } else {
+                HostFault::Missing
+            };
+            let _expired = slot.reply.send(Err(fault));
             return Ok(());
         }
         let mut chunk = bytes(p)?;
@@ -82,7 +96,9 @@ impl Secrets {
                 chunk.fill(0);
                 chunk = all;
             }
-            let _expired = slot.reply.send(SecretLease::new(chunk.into_boxed_slice()));
+            let _expired = slot
+                .reply
+                .send(Ok(SecretLease::new(chunk.into_boxed_slice())));
         }
         Ok(())
     }
@@ -120,7 +136,69 @@ impl SecretPort for Secrets {
             tokio::time::timeout(duration, rx)
                 .await
                 .map_err(|_| HostFault::Timeout)?
-                .map_err(|_| HostFault::Missing)
+                .map_err(|_| HostFault::Unavailable)?
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    struct Fixed;
+    impl Clock for Fixed {
+        fn now(&self) -> MonoTime {
+            MonoTime(Duration::ZERO)
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH
+        }
+    }
+
+    #[test]
+    fn temporary_failure_and_missing_secret_remain_distinct_across_retries() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let secrets = Secrets::new(Outbox::default(), Arc::new(Fixed));
+            let read = || {
+                let mut pending = secrets.read(
+                    SecretRef::parse("secret://targets/test/token").unwrap(),
+                    MonoTime(Duration::from_secs(5)),
+                );
+                assert!(
+                    pending
+                        .as_mut()
+                        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+                        .is_pending()
+                );
+                pending
+            };
+            let first = read();
+            for invalid in [
+                json!({"operationId":1,"unavailable":"true"}),
+                json!({"operationId":1,"unavailable":true,"data":"AQ=="}),
+            ] {
+                assert_eq!(secrets.receive(&invalid, false), Err(Fault::Invalid));
+            }
+            let outage = json!({"operationId":1,"unavailable":true});
+            assert_eq!(secrets.receive(&outage, true), Err(Fault::Invalid));
+            secrets.receive(&outage, false).unwrap();
+            assert_eq!(first.await.unwrap_err(), HostFault::Unavailable);
+
+            let retry = read();
+            secrets.receive(&outage, false).unwrap();
+            secrets
+                .receive(&json!({"operationId":2,"data":"AQ=="}), false)
+                .unwrap();
+            assert_eq!(retry.await.unwrap().expose(), &[1]);
+
+            let revoked = read();
+            secrets.receive(&json!({"operationId":3}), false).unwrap();
+            assert_eq!(revoked.await.unwrap_err(), HostFault::Missing);
+        });
     }
 }

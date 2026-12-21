@@ -60,6 +60,7 @@ fn reserialize(
         "rpc/game-discovery" => {
             typed::<fl_contracts::generated::GameDiscoveryResult>(id, value, registry)
         }
+        "rpc/ha-login" => typed::<fl_contracts::generated::HaLogin>(id, value, registry),
         "rpc/ha-scan" => typed::<fl_contracts::generated::HaScan>(id, value, registry),
         "rpc/light-inventory" => {
             typed::<fl_contracts::generated::LightInventory>(id, value, registry)

@@ -38,6 +38,19 @@ impl ServiceInventory {
             .map_err(|_| BAD_EVIDENCE)
     }
 
+    pub fn names(&self) -> impl Iterator<Item = String> + '_ {
+        self.0
+            .iter()
+            .filter(|entry| crate::input::identifier(&entry.domain))
+            .flat_map(|entry| {
+                entry
+                    .services
+                    .keys()
+                    .filter(|name| crate::input::identifier(name))
+                    .map(|name| format!("{}.{name}", entry.domain))
+            })
+    }
+
     pub fn contains(&self, domain: &str, service: &str) -> bool {
         self.0
             .iter()

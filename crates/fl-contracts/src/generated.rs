@@ -2137,8 +2137,73 @@ pub struct DiscoveredGame {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct HaLogin {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<HaLoginFailure>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HaLoginFailure {
+    Cancelled,
+
+    Failed,
+
+    Timeout,
+
+    Unavailable,
+
+    Unsupported,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct HaScan {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub servers: Option<Vec<NetworkServer>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+
     pub urls: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NetworkServer {
+    pub name: String,
+
+    pub service: Service,
+
+    pub url: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Service {
+    Ha,
+
+    Hue,
+
+    Wled,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Empty,
+
+    #[serde(rename = "noNetwork")]
+    NoNetwork,
+
+    #[serde(rename = "ok")]
+    StatusOk,
+
+    Unavailable,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2162,6 +2227,15 @@ pub struct LightInventory {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub obs_scenes: Option<Vec<ObsScene>>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registry_unavailable: Option<bool>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub services: Option<Vec<String>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub services_truncated: Option<bool>,
+
     pub truncated: bool,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2171,6 +2245,9 @@ pub struct LightInventory {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredEntity {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+
     pub available: bool,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2178,11 +2255,20 @@ pub struct DiscoveredEntity {
 
     pub color: bool,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+
     pub entity_id: String,
 
     pub flash: bool,
 
     pub kind: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 
     pub name: String,
 
@@ -2345,6 +2431,9 @@ pub enum UiMethod {
 
     #[serde(rename = "games.discover")]
     GamesDiscover,
+
+    #[serde(rename = "ha.login")]
+    HaLogin,
 
     #[serde(rename = "health.check")]
     HealthCheck,
