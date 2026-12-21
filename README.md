@@ -1,5 +1,7 @@
 # FilterLight
 
+[Studio III screens and technical notes](docs/studio/README.md) · Choose Amethyst or Porcelain under **Settings → General and games**. The browser and Windows window each remember the theme for their own local origin.
+
 Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light when a Divine Orb drops, publish a message to MQTT, or send a webhook to your own service.
 
 **[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.5.0-preview.1/FilterLight-0.5.0-preview.1-win-x64.exe)** · [ZIP with testing guide](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.5.0-preview.1/FilterLight-0.5.0-preview.1-win-x64.zip) · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.5.0-preview.1) · [Build from source](docs/development.md)
@@ -37,38 +39,38 @@ For a **MiBoxer Wi-Fi strip** paired with Smart Life, use the [LED editor](docs/
 
 Give a Divine Orb the event name `currency`, selected unique bases `unique` and your highest tier `valuable`. These names come from your filter bindings. FilterLight does not look up market prices.
 
-**Pipelines → Loot color preset** creates one disabled pipeline for your selected game. Map the Home Assistant or WLED target, review the rule and import it. Currency flashes amber, uniques violet and valuables cyan. Use **Add event color** to customize exact names. Other matching drops use the base color. Test with a named drop before enabling the pipeline.
+**Scenarios → Profiles → Loot color preset** creates one disabled pipeline for your selected game. Map the Home Assistant or WLED target, review the rule and import it. Currency flashes amber, uniques violet and valuables cyan. Use **Add event color** to customize exact names. Other matching drops use the base color. Test with a named drop before enabling the pipeline.
 
 To build your own effect, follow these steps.
 
 1. Open **Devices → Scan network**. For additional connections, choose **Connect devices** first. Verify the Home Assistant address or enter your own HTTPS URL. Select **Sign in with Home Assistant** and finish in the browser. The wizard then [checks compatibility](docs/testing/miboxer.md#find-home-assistant-and-check-lights).
-2. To create a saved alert, open **Pipelines → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose Flash, Breathe or Steady for a compatible light. Pulse and Toggle also work on on/off switches. Choose a duration from 250 to 3000 ms and up to five repetitions where available. **Restore previous state** is on by default.
+2. To create a saved alert, open **Scenarios → Action → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose Flash, Breathe or Steady for a compatible light. Pulse and Toggle also work on on/off switches. Choose a duration from 250 to 3000 ms and up to five repetitions where available. **Restore previous state** is on by default.
 3. Use **Preview** to check the timing on screen. **Preview on light** requires Live mode and an explicit confirmation. It can change the physical light.
-4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Settings → Targets → Home Assistant → LED flash**.
+4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Devices → Plugins → Home Assistant → LED flash**.
 
 **Restore and synchronization.** Each effect reads the device once before the first change. With restoration off, Steady and Toggle keep the change. The repeating effects end off. An initially off Home Assistant light can only be returned to off. A timeout can leave the physical state uncertain. To coordinate multiple devices, add actions to the same pipeline. Network timing can vary. Use one target per device to avoid competing restores.
 
-**Existing Home Assistant automations.** Choose a script, scene, automation or helper in Devices. For custom actions, use **Pipelines → Call service** and load the service list. If JavaScript runs in Node-RED or another HA-connected tool, trigger the existing HA script or send an event that the flow already listens for. FilterLight does not execute JavaScript. [Examples and limitations](docs/testing/home-assistant.md).
+**Existing Home Assistant automations.** Choose a script, scene, automation or helper in Devices. For custom actions, use **Scenarios → Action → Call service** and load the service list. If JavaScript runs in Node-RED or another HA-connected tool, trigger the existing HA script or send an event that the flow already listens for. FilterLight does not execute JavaScript. [Examples and limitations](docs/testing/home-assistant.md).
 
 **Hue and OpenRGB.** Find a Hue bridge under Home Assistant setup, then pair it in [Home Assistant](https://www.home-assistant.io/integrations/hue/). For PC lighting enable the [OpenRGB integration](https://www.home-assistant.io/integrations/openrgb/) and its SDK server. Choose an exposed individual light in **Find lights**. Discovery suggestions do not prove compatibility.
 
 ## Share an automation profile
 
-1. Open **Pipelines → Share profile**, name the profile and select saved pipelines.
+1. Open **Scenarios → Profiles → Share profile**, name the profile and select saved pipelines.
 2. Choose **View share code** and review the JSON. Names and conditions can reveal personal information. Target settings, secret references, device IDs and custom action payloads stay local. Select **Select JSON** and press **Ctrl+C**. You can paste the code into a message or save it as a JSON file.
 3. On the other PC choose **Import profile**, paste or open the JSON and choose **Preview profile**. Map each target to a local destination and supply missing action parameters. Confirm **Import disabled**, check the filter bindings and test each pipeline before enabling it. Profiles accept up to 32 pipelines and 48 KiB of UTF-8 JSON. Large local configurations can still exceed the request limit.
 
 ## Your first alert
 
-Before connecting a target, open **Status** and choose **Log only**. Use **Set up FilterLight** to return to setup. Keep this mode active while you check your configuration.
+Before connecting a target, open **Overview** and choose **Log only**. Use **Set up FilterLight** to return to setup. Keep this mode active while you check your configuration.
 
 1. **Choose a game.** Open **Set up FilterLight**. Under **Games on this PC**, review the installation, My Games folder and saved item filter for PoE 1 or PoE 2. Click **Use paths** or enter the paths manually. The saved selection can differ from what the running game loaded. For an online filter or generated copy, choose a local original.
 2. **Choose coverage.** Select **Save paths and inspect filter**. Try **Divine Orb** to isolate one base or **Possible unique bases** to explore groups. Check the stack, area, earlier rules and audio for each branch. **Find this tier** uses labels in the local filter. A tier is an author-defined group and does not guarantee a market price or unique identity.
 3. **Name the event.** Enter `currency`, review the affected items and audio, then select **Apply reviewed bindings** and **Generate filter copy**. Choose the resulting copy in the game and reload it. Compatible custom WAVs keep their bytes and volume. A built-in game alert cannot be extracted. Exclude the branch if replacing that alert with an owned sound is unacceptable.
-4. **Connect a target.** In **Settings → Targets**, add a Home Assistant server, MQTT broker or webhook. Enter credentials in the target's secret fields. Keep them out of pipeline JSON.
-5. **Create a pipeline.** In **Pipelines**, select a game and event names. Optionally add an IF condition, grouping or throttle. Choose the actions in order. **Advanced JSON** remains available. Select **Validate**, then **Save pipeline**. On **Status**, select **Set up FilterLight** and then **Finish setup**.
-6. **Check the match.** In **Pipelines**, use **Dry Run** with the same game, event type **Drop** and name `currency`. Inspect the trace. Dry Run sends no actions.
-7. **Go live when ready.** On **Status**, choose **Resume live** and confirm. Real drops require a verified active session before a pipeline starts. **Test Action** sends to one target. **Test Event** can run every matching pipeline without a running game. Check **Settings → Activity** for the outcome.
+4. **Connect a target.** In **Devices → Plugins**, add a Home Assistant server, MQTT broker or webhook. Enter credentials in the target's secret fields. Keep them out of pipeline JSON.
+5. **Create a pipeline.** In **Scenarios**, choose **Add pipeline**, then select a game and event names. Use **Inspect bound rules** to group existing bindings by item, class or explicit appearance. Continue to **Action** and choose the actions in order. **Advanced JSON** remains available. Select **Validate**, then **Save pipeline**. On **Overview**, select **Set up FilterLight** and then **Finish setup**.
+6. **Check the match.** In **Scenarios**, use **Dry Run** with the same game, event type **Drop** and name `currency`. Inspect the trace. Dry Run sends no actions.
+7. **Go live when ready.** On **Overview**, choose **Resume live** and confirm. Real drops require a verified active session before a pipeline starts. **Test Action** sends to one target. **Test Event** can run every matching pipeline without a running game. Check **Settings → Diagnostics and activity** for the outcome.
 
 ## Changing filters and updating FilterLight
 
@@ -100,9 +102,9 @@ This example sends the text `Currency drop` to an MQTT broker. Replace `desk-bro
 
 | Symptom | What to check |
 | --- | --- |
-| Dry Run works, but a drop produces no event | Check the game session and detector on **Status**. Confirm that the game loaded the generated copy. Regenerate it after changing the source filter or bindings. |
+| Dry Run works, but a drop produces no event | Check the game session and detector on **Overview**. Confirm that the game loaded the generated copy. Regenerate it after changing the source filter or bindings. |
 | An original sound fails to import | Keep the WAV or MP3 in the selected game's **My Games** folder or one of its subfolders. Both relative and absolute local paths work. For a virtual sound provider, choose the filter that points to ordinary local files. |
-| An event appears without an action | Open **Settings → Activity** and check the trigger, pipeline stages and execution mode. **Log only** suppresses delivery. |
+| An event appears without an action | Open **Settings → Diagnostics and activity** and check the trigger, pipeline stages and execution mode. **Log only** suppresses delivery. |
 | A request was accepted but the light stayed off | Check the scene or device in the receiving service. Acceptance alone cannot confirm a physical effect. |
 
 FilterLight leaves the original filter untouched. It observes file opens, so game caching and reloads can affect detection. It does not read game memory, inject code, intercept game traffic, capture the screen or listen to game audio.
@@ -132,7 +134,7 @@ Checked items work in the current code. Items with a version number are approved
 - Use game start, exit, death and zone events alongside drops. Attaching to a running game counts as a start. Zone and death detection require recognized English log entries.
 - Group events before checking their count. Restrict a rule to a list of zones or active hours. Share a cooldown between rules or reset it on the next visit or session.
 - Enable local filter recovery to rebuild a copy after a stable source change. Review unmatched bindings and reload the copy in the game. FilterLight never downloads third-party filters.
-- Open **Status** to recheck or restart detection, rebuild a filter copy or copy redacted diagnostic details.
+- Open **Overview** to recheck or restart detection, rebuild a filter copy or copy redacted diagnostic details.
 - Find devices, choose an effect preset, and duplicate, disable or remove targets and pipelines. See the [dashboard walkthrough](docs/testing/dashboard-04.md).
 - Adjust [settings and retention](docs/testing/settings-04.md). Use the tray menu for optional startup at sign-in. Windows Startup Apps has the final say.
 - Connect to OBS on this PC. Start the replay buffer in OBS before using Save Replay.
@@ -162,7 +164,7 @@ Checked items work in the current code. Items with a version number are approved
 - Drop history that survives a restart, and a session summary
 - Zone and death detection for game clients in other languages
 - More ready-made recipes: death turns the light red, hideout restores the scene
-- Review localized terminology with native speakers and add a light theme
+- Review localized terminology with native speakers
 - Discord, Telegram and ntfy presets on top of the webhook target
 - Direct Tuya LAN control, after the [experiment](docs/testing/tuya-spike.md) passes on real hardware
 - Govee, Nanoleaf, LIFX and Yeelight, based on demand
