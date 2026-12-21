@@ -84,7 +84,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
                 if (game.RecoveryHash is not null && !publisher.HasPublishedCopy())
                     return new SourceStart(detector, [], Fault: "filter.source_changed");
                 string? error = await PublishAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
-                if (error is not null) return new SourceStart(detector, [], Fault: error);
+                if (error is not null) return new SourceStart(detector, [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, error));
                 if (game.Mode == "off") return new SourceStart("off", []);
                 active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
             }
@@ -98,12 +98,12 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
         catch (BootstrapException ex) when (revision.HasValue)
         {
-            return new SourceStart(detector ?? "unavailable", [], Fault: game.RecoveryHash is null ? ex.Code : "filter.source_changed");
+            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, ex.Code));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             JsonException or FormatException or DllNotFoundException or EntryPointNotFoundException or BootstrapException or CoreException)
         {
-            return new SourceStart(detector ?? "unavailable", [], Fault: "host.capability_missing");
+            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, "host.capability_missing"));
         }
     }
 

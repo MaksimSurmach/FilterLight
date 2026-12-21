@@ -12,6 +12,24 @@ use tokio_tungstenite::{
 };
 
 const DEADLINE: MonoTime = MonoTime(Duration::from_secs(5));
+#[tokio::test]
+async fn a_vault_timeout_does_not_invalidate_the_obs_password() {
+    struct Offline;
+    impl SecretPort for Offline {
+        fn read(&self, _: SecretRef, _: MonoTime) -> PluginFuture<Result<SecretLease, HostFault>> {
+            Box::pin(async { Err(HostFault::Timeout) })
+        }
+    }
+    let obs = Obs::new(
+        Arc::new(VirtualClock::new(std::time::UNIX_EPOCH)),
+        Arc::new(Offline),
+    );
+    assert_eq!(
+        obs.inventory(context(4455), DEADLINE).await,
+        Err(UNAVAILABLE)
+    );
+}
+
 struct Vault;
 impl SecretPort for Vault {
     fn read(&self, _: SecretRef, _: MonoTime) -> PluginFuture<Result<SecretLease, HostFault>> {

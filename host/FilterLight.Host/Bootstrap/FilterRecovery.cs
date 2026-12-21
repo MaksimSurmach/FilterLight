@@ -15,6 +15,10 @@ internal sealed class FilterRecovery
     private string? attempted;
     private TimeSpan firstSeen;
 
+    // Keep an automatic failure eligible for the next edit, without retrying the same bytes.
+    internal static string PublicationFault(string? recoveryHash, string code) =>
+        recoveryHash is null ? code : "filter.source_changed";
+
     internal bool Ready(string? digest, TimeSpan now)
     {
         if (digest is null || digest != pending)

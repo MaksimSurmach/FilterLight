@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import discovered from "../../tests/contracts/fixtures/rpc/game-discovery/valid/example.json";
-import rules from "../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 
 import {
   act,
@@ -12,6 +10,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
+import rules from "../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
+import discovered from "../../tests/contracts/fixtures/rpc/game-discovery/valid/example.json";
 import { App } from "./App";
 import { Targets } from "./features/Targets";
 import { Trace } from "./features/Trace";
@@ -31,7 +31,9 @@ async function setup(core: MemoryCore) {
   render(<App client={core} />);
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: /^(Edit setup|Set up FilterLight)$/i }),
+      screen.getByRole("button", {
+        name: /^(Edit setup|Set up FilterLight)$/i,
+      }),
     ).toHaveProperty("disabled", false),
   );
 }
@@ -271,7 +273,7 @@ test.each([
       "disabled",
       true,
     );
-    enter(label, value + "_old");
+    enter(label, `${value}_old`);
     click("Test Action");
     enter(label, value);
     expect(
@@ -718,7 +720,7 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
   };
   core.config.filters = {
     poe1: {
-      source: { kind: "local", path: folder + "\\Strict.filter" },
+      source: { kind: "local", path: `${folder}\\Strict.filter` },
       generatedName: "FilterLight.filter",
       bindings: [
         { blockId: "divine", eventName: "gold" },
@@ -755,7 +757,7 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
   fireEvent.click(
     screen.getByLabelText(/Repair missing or damaged gold audio/),
   );
-  enter("Original filter path", folder + "\\VeryStrict.filter");
+  enter("Original filter path", `${folder}\\VeryStrict.filter`);
   fireEvent.click(screen.getByLabelText(/Replace the saved bindings/));
   click("Save paths and inspect filter");
   await screen.findByText("Compare with previous filter");

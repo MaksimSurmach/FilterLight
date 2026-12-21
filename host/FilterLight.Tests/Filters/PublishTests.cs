@@ -91,6 +91,22 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public void FailedAutomaticPublicationCanRecoverOnTheNextEdit()
+    {
+        var watch = new FilterRecovery();
+        string? digest = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(digest, TimeSpan.Zero));
+        Assert.True(watch.Ready(digest, TimeSpan.FromSeconds(3)));
+        Assert.Equal("filter.source_changed", FilterRecovery.PublicationFault(digest, "filter.publish_failed"));
+        Assert.Equal("filter.publish_failed", FilterRecovery.PublicationFault(null, "filter.publish_failed"));
+        Assert.False(watch.Ready(digest, TimeSpan.FromSeconds(6)));
+        File.AppendAllText(Original, "\n# saved again");
+        digest = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(digest, TimeSpan.FromSeconds(9)));
+        Assert.True(watch.Ready(digest, TimeSpan.FromSeconds(12)));
+    }
+
+    [Fact]
     public async Task ReopenDistinguishesUnchangedReplacedAndMissingFilterWithoutRepublishing()
     {
         var plan = await Publish();

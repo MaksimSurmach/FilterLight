@@ -102,11 +102,15 @@ impl Obs {
         }
     }
     async fn connect(&self, target: Settings, deadline: MonoTime) -> Result<Session, PluginFault> {
-        let password = self
-            .secrets
-            .read(target.password, deadline)
-            .await
-            .map_err(|_| AUTH)?;
+        let password =
+            self.secrets
+                .read(target.password, deadline)
+                .await
+                .map_err(|fault| match fault {
+                    fl_domain::host::HostFault::Missing
+                    | fl_domain::host::HostFault::AccessDenied => AUTH,
+                    _ => UNAVAILABLE,
+                })?;
         Session::open(target.port, password).await
     }
     pub async fn inventory(
