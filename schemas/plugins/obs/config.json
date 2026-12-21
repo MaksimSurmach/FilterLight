@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OBS WebSocket on this PC",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "port"
+  ],
+  "properties": {
+    "port": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535,
+      "default": 4455
+    }
+  }
+}

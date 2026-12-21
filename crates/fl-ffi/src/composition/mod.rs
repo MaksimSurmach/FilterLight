@@ -99,6 +99,7 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
             }
             Some(invocation.to_string().into())
         }
+        "obs" => Some(Arc::clone(params)),
         "mqtt" => {
             fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), params)
                 .ok()
@@ -110,6 +111,7 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
 
 fn effect_duration(plugin: &str, action: &str, params: &Value) -> Duration {
     match plugin {
+        "obs" => fl_plugin_obs::effect_duration(action, params),
         "wled" => fl_plugin_wled::effect_duration(action, params),
         "home-assistant" => fl_plugin_home_assistant::effect_duration(action, params),
         _ => Duration::ZERO,
@@ -158,13 +160,15 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         };
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
+        let obs = Arc::new(fl_plugin_obs::Obs::new(clock.clone(), secrets.clone()));
+        plugins.push((obs.manifest(), obs.clone() as Arc<dyn ActionPlugin>));
         match fl_plugin_wled::Wled::new(clock.clone()) {
             Ok(plugin) => plugins.push((plugin.manifest(), Arc::new(plugin))),
             Err(_) => {
                 problems.insert("wled.unavailable");
             }
         }
-        let ui = controller::Services::new(&plugins, executor.clone(), ha);
+        let ui = controller::Services::new(&plugins, executor.clone(), ha, obs);
         let RegisteredPlugins {
             registry,
             descriptors,

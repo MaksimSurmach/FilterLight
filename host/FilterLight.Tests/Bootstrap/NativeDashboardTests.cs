@@ -27,7 +27,7 @@ public sealed class NativeDashboardTests
 {
     private const int MaxMessageBytes = 64 * 1024;
     private const int FixtureRevision = 3;
-    private static readonly string[] ExpectedPlugins = ["home-assistant", "mqtt", "webhook", "wled"];
+    private static readonly string[] ExpectedPlugins = ["home-assistant", "mqtt", "obs", "webhook", "wled"];
     private const string FixturePage = "<!doctype html><title>FilterLight native dashboard fixture</title>";
 
     [Theory]
