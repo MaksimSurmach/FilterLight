@@ -338,6 +338,16 @@ public sealed class NativeDashboardTests
                 Assert.True(location.IsLoopback);
                 using var confirmation = await callback.GetAsync(location, ct);
                 confirmation.EnsureSuccessStatusCode();
+                var page = await confirmation.Content.ReadAsStringAsync(ct);
+                Assert.Contains("history.replaceState", page);
+                Assert.Contains("window.close()", page);
+                Assert.Contains("Ctrl + W", page);
+                Assert.DoesNotContain("fixture-code", page);
+                Assert.DoesNotContain(auth["state"]!, page);
+                var policy = Assert.Single(confirmation.Headers.GetValues("Content-Security-Policy"));
+                var nonce = policy.Split("script-src 'nonce-", StringSplitOptions.None)[1].Split('\'')[0];
+                Assert.NotEmpty(nonce);
+                Assert.Contains($"<script nonce=\"{nonce}\">", page);
                 var signedIn = await signIn;
                 var reference = signedIn.GetProperty("reference"u8).GetString()!;
                 Assert.StartsWith("secret://targets/ha-oauth/", reference, StringComparison.Ordinal);

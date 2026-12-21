@@ -448,3 +448,52 @@ test("service discovery fills an editable action without dispatching it", async 
   });
   expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
 });
+test("new JSON pipeline stays editable while the parent catches up to the saved revision", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Add pipeline");
+  click("Advanced JSON");
+  const pipeline = {
+    ...core.config.pipelines[0],
+    id: "json-pipeline",
+    name: "JSON pipeline",
+  };
+  enter("Pipeline JSON", JSON.stringify(pipeline));
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(screen.queryByText(/removed\)/)).toBeNull();
+  expect(screen.queryByText(/The saved revision changed/)).toBeNull();
+  refresh();
+  expect(screen.queryByText(/The saved revision changed/)).toBeNull();
+  enter("Pipeline name", "Next edit");
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.filter((p) => p.id === pipeline.id)).toEqual([
+    { ...pipeline, name: "Next edit" },
+  ]);
+  refresh();
+  core.config = { ...core.config, revision: core.config.revision + 1 };
+  refresh();
+  expect(screen.getByText(/The saved revision changed/)).toBeDefined();
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save pipeline" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});
+test("a rejected repeat save cannot show a previous success alongside a conflict", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  refresh();
+  core.conflictOnce = true;
+  click("Save pipeline");
+  await screen.findByText(/The saved configuration changed/);
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save pipeline" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});

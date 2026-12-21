@@ -26,11 +26,15 @@ system browser. A short-lived loopback listener uses a random port, a matching
 client origin, unpredictable state and PKCE S256. Only the host exchanges the
 authorization code. It rejects redirects during token exchange, keeps normal
 certificate validation and stores the refresh grant with Windows user protection.
+The callback removes the query from browser history and asks the browser to
+close the tab. When the browser blocks closing, the page shows a keyboard
+shortcut. Only the dashboard reports the final token exchange result.
 HTTP is unencrypted. Prefer HTTPS. A manual long-lived token is still supported.
 Only a versioned reference returns to the initiating dashboard. The core checks
 that the reference matches both the HA plugin and the exact confirmed URL.
 The dedicated credential queue refreshes on demand, separate from process and
-storage callbacks. A revoked grant requires a new login. A transient failure
+storage callbacks. On shutdown, pending refreshes are cancelled while accepted
+storage operations drain. A revoked grant requires a new login. A transient failure
 keeps the normal retry path. Revoke unused authorizations in Home Assistant.
 
 ## Inventory
@@ -56,7 +60,8 @@ the editor include the configuration revision and require explicit confirmation.
 The [setup guide](../testing/miboxer.md) describes the user flow. Direct Tuya is a
 separate [experiment](../testing/tuya-spike.md). The desktop wizard finds MiBoxer
 through Home Assistant. Tests exercise injected announcements, simulated server
-responses and the authenticated dashboard. The Windows fallback was checked against a live HA announcement. Live login and device acceptance remain pending.
+responses and the authenticated dashboard. The Windows fallback was checked against a live HA announcement. A local Windows session also completed browser login and a timed switch action.
+Home Assistant accepted the request. This does not verify physical behavior on other devices.
 
 ## Broader discovery design
 

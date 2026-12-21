@@ -464,7 +464,7 @@
   "Group events": "Gruppenveranstaltungen",
   "Group · select one light instead": "Gruppe · Wählen Sie stattdessen ein Licht",
   "Group, tier or rule": "Gruppe, Ebene oder Regel",
-  "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.": "HTTP ist unverschlüsselt. Fahre nur in einem vertrauenswürdigen Netzwerk fort oder nutze eine HTTPS-Adresse.",
+  "HTTP is unencrypted. Use a trusted network or HTTPS.": "HTTP ist unverschlüsselt. Nutze ein vertrauenswürdiges Netzwerk oder HTTPS.",
   "Health": "Zustand",
   "Health and notifications": "Gesundheit und Benachrichtigungen",
   "Health check requested.": "Gesundheitscheck angefordert.",

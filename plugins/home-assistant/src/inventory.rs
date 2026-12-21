@@ -58,9 +58,20 @@ impl Entity<'_> {
 pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFault> {
     let services = ServiceInventory::parse(services)?;
     let light_on = services.contains("light", "turn_on");
-    let light_off = services.contains("light", "turn_off");
-    let switch_ready =
-        services.contains("switch", "turn_on") && services.contains("switch", "turn_off");
+    let domains = [
+        ("light", light_on && services.contains("light", "turn_off")),
+        (
+            "switch",
+            services.contains("switch", "turn_on") && services.contains("switch", "turn_off"),
+        ),
+        ("scene", services.contains("scene", "turn_on")),
+        ("script", services.contains("script", "turn_on")),
+        ("automation", services.contains("automation", "trigger")),
+        (
+            "input_boolean",
+            services.contains("input_boolean", "turn_on"),
+        ),
+    ];
     let states: Vec<Value> = serde_json::from_slice(states).map_err(|_| BAD_EVIDENCE)?;
     let mut entities = Vec::new();
     let mut seen = BTreeSet::new();
@@ -69,16 +80,10 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
         let Some(entity_id) = state.get("entity_id").and_then(Value::as_str) else {
             continue;
         };
-        let Some(kind) = [
-            "light",
-            "switch",
-            "scene",
-            "script",
-            "automation",
-            "input_boolean",
-        ]
-        .into_iter()
-        .find(|domain| single_entity(entity_id, domain)) else {
+        let Some(&(kind, ready)) = domains
+            .iter()
+            .find(|(domain, _)| single_entity(entity_id, domain))
+        else {
             continue;
         };
         if !seen.insert(entity_id) {
@@ -109,12 +114,7 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
                 } else {
                     light_available(power)
                 };
-                let service = if kind == "automation" {
-                    "trigger"
-                } else {
-                    "turn_on"
-                };
-                row.reason = match (row.available, services.contains(kind, service)) {
+                row.reason = match (row.available, ready) {
                     (true, _) if kind == "automation" && power == "off" => "disabled",
                     (false, _) => "unavailable",
                     (true, false) => "services",
@@ -123,11 +123,6 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
             } else {
                 row.available = light_available(power);
                 row.flash = kind == "light" && light_on && has_native_flash(state, entity_id);
-                let ready = if kind == "switch" {
-                    switch_ready
-                } else {
-                    light_on && light_off
-                };
                 row.reason = device_reason(state, &mut row, ready);
             }
         }

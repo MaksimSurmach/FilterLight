@@ -3,7 +3,7 @@ use fl_domain::ids::SecretLease;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Url;
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use tokio::net::TcpStream;
 use tokio_tungstenite::{
@@ -113,34 +113,52 @@ pub(super) async fn load(base: Url, token: SecretLease) -> Result<Value, Fault> 
     let entities: Vec<Entity> = list(&mut ws, 1, "config/entity_registry/list").await?;
     let devices: Vec<Device> = list(&mut ws, 2, "config/device_registry/list").await?;
     let areas: Vec<Area> = list(&mut ws, 3, "config/area_registry/list").await?;
-    let devices: BTreeMap<_, _> = devices.iter().map(|d| (&d.id, d)).collect();
+    // A device can have many entities. Validate each shared label only once.
     let areas: BTreeMap<_, _> = areas
         .iter()
-        .map(|a| (&a.area_id, a.name.as_str()))
+        .filter_map(|a| Some((&a.area_id, safe_label(Some(&a.name))?)))
+        .collect();
+    let devices: BTreeMap<_, _> = devices
+        .iter()
+        .map(|d| {
+            let mut fields = Map::new();
+            for (key, value) in [
+                (
+                    "deviceName",
+                    safe_label(d.name_by_user.as_deref()).or_else(|| safe_label(d.name.as_deref())),
+                ),
+                ("manufacturer", safe_label(d.manufacturer.as_deref())),
+                ("model", safe_label(d.model.as_deref())),
+                (
+                    "area",
+                    d.area_id.as_ref().and_then(|id| areas.get(id).copied()),
+                ),
+            ] {
+                if let Some(label) = value {
+                    fields.insert(key.to_owned(), label.into());
+                }
+            }
+            (&d.id, fields)
+        })
         .collect();
     let mut metadata = json!({});
     for entity in entities {
-        let device = entity.device_id.as_ref().and_then(|id| devices.get(id));
-        let area = entity
-            .area_id
+        let mut fields = entity
+            .device_id
             .as_ref()
-            .or_else(|| device.and_then(|d| d.area_id.as_ref()))
-            .and_then(|id| areas.get(id).copied());
-        for (key, value) in [
-            ("area", area),
-            (
-                "deviceName",
-                device.and_then(|d| d.name_by_user.as_deref().or(d.name.as_deref())),
-            ),
-            (
-                "manufacturer",
-                device.and_then(|d| d.manufacturer.as_deref()),
-            ),
-            ("model", device.and_then(|d| d.model.as_deref())),
-        ] {
-            if let Some(label) = safe_label(value) {
-                metadata[&entity.entity_id][key] = label.into();
+            .and_then(|id| devices.get(id))
+            .cloned()
+            .unwrap_or_default();
+        if let Some(area_id) = entity.area_id {
+            // An entity override takes precedence even if its label was filtered out.
+            if let Some(area) = areas.get(&area_id) {
+                fields.insert("area".to_owned(), (*area).into());
+            } else {
+                fields.remove("area");
             }
+        }
+        if !fields.is_empty() {
+            metadata[entity.entity_id] = Value::Object(fields);
         }
     }
     Ok(metadata)

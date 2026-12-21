@@ -143,9 +143,7 @@ export function SignIn({
         <p>{tr("Check this address against your server before continuing.")}</p>
         {url.startsWith("http:") && (
           <p className="trust-note">
-            {tr(
-              "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.",
-            )}
+            {tr("HTTP is unencrypted. Use a trusted network or HTTPS.")}
           </p>
         )}
       </div>

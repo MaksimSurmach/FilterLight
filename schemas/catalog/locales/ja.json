@@ -464,7 +464,7 @@
   "Group events": "グループイベント",
   "Group · select one light instead": "グループ化 · 代わりに一つのライトを選択",
   "Group, tier or rule": "グループ、レベル、ルール",
-  "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.": "HTTP は暗号化されません。信頼できるネットワークでのみ続行するか、HTTPS アドレスを使用してください。",
+  "HTTP is unencrypted. Use a trusted network or HTTPS.": "HTTP は暗号化されません。信頼できるネットワークか HTTPS を使用してください。",
   "Health": "稼働状況",
   "Health and notifications": "健康と通知",
   "Health check requested.": "健康チェックを要請",

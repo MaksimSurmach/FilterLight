@@ -1,6 +1,6 @@
 use crate::{
     BAD_EVIDENCE, FLASH_UNSUPPORTED, LIGHT_UNAVAILABLE,
-    input::{CALL_SERVICE, entity_id},
+    input::{CALL_SERVICE, single_entity},
 };
 use fl_domain::{
     action::{
@@ -56,12 +56,6 @@ impl ServiceInventory {
             .iter()
             .any(|entry| entry.domain == domain && entry.services.contains_key(service))
     }
-}
-
-#[derive(Deserialize)]
-struct State {
-    entity_id: String,
-    attributes: Attributes,
 }
 
 #[derive(Deserialize)]
@@ -127,14 +121,22 @@ pub(crate) fn snapshot(
     states: &[u8],
 ) -> Result<CapabilitySnapshot, PluginFault> {
     let turn_on = has_service(services, "light", "turn_on")?;
-    let states: Vec<State> = serde_json::from_slice(states).map_err(|_| BAD_EVIDENCE)?;
+    let states: Vec<Value> = serde_json::from_slice(states).map_err(|_| BAD_EVIDENCE)?;
     let mut lights = BTreeMap::new();
-    for state in states
-        .into_iter()
-        .filter(|state| state.entity_id.starts_with("light.") && entity_id(&state.entity_id))
-    {
-        let supports_flash = state.attributes.supports_flash();
-        if lights.insert(state.entity_id, supports_flash).is_some() {
+    for state in states {
+        // Only light attributes participate in this snapshot. Other integrations
+        // may expose different shapes under the same attribute names.
+        let Some(id) = state
+            .get("entity_id")
+            .and_then(Value::as_str)
+            .filter(|id| single_entity(id, "light"))
+        else {
+            continue;
+        };
+        if lights
+            .insert(id.to_owned(), has_native_flash(&state, id))
+            .is_some()
+        {
             return Err(BAD_EVIDENCE);
         }
     }

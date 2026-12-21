@@ -464,7 +464,7 @@
   "Group events": "그룹 이벤트",
   "Group · select one light instead": "그룹 · 대신 하나의 라이트를 선택하십시오",
   "Group, tier or rule": "그룹, 계층 또는 규칙",
-  "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.": "HTTP는 암호화되지 않습니다. 신뢰할 수 있는 네트워크에서만 계속하거나 HTTPS 주소를 사용하세요.",
+  "HTTP is unencrypted. Use a trusted network or HTTPS.": "HTTP는 암호화되지 않습니다. 신뢰할 수 있는 네트워크나 HTTPS를 사용하세요.",
   "Health": "작동 상태",
   "Health and notifications": "건강 및 알림",
   "Health check requested.": "건강 검사 요청",

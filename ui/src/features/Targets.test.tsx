@@ -167,6 +167,7 @@ test.each([
     fireEvent.click(screen.getByLabelText("Use HTTPS"));
     click("Review address");
     expect(screen.getByText("https://homeassistant.local:8123")).toBeDefined();
+    expect(screen.queryByText(/HTTP is unencrypted/)).toBeNull();
     expect(core.calls).toEqual([]);
     click("Sign in with Home Assistant");
     await screen.findByText(message);
@@ -204,7 +205,9 @@ test("changing the confirmed server discards any pending token and saves only th
   }
   change("192.168.10.2");
   click("Review address");
-  expect(screen.getByText(/HTTP is unencrypted/)).toBeDefined();
+  expect(
+    screen.getByText("HTTP is unencrypted. Use a trusted network or HTTPS."),
+  ).toBeDefined();
   fireEvent.click(screen.getByText("Advanced · Use an access token"));
   fireEvent.change(screen.getByLabelText("Access token"), {
     target: { value: "old-credential" },

@@ -52,6 +52,12 @@ public sealed class HomeAssistantLoginTests
         Assert.False(pending.IsCompleted);
         using var denied = await client.GetAsync(new Uri(target, "?error=access_denied&state=" + query["state"]), ct);
         denied.EnsureSuccessStatusCode();
+        var page = await denied.Content.ReadAsStringAsync(ct);
+        Assert.Contains("Sign-in cancelled", page);
+        Assert.DoesNotContain(query["state"]!, page);
+        Assert.DoesNotContain("access_denied", page);
+        Assert.True(denied.Headers.CacheControl?.NoStore);
+        Assert.Equal("no-referrer", Assert.Single(denied.Headers.GetValues("Referrer-Policy")));
         Assert.Equal("cancelled", JsonSerializer.SerializeToElement(await pending).GetProperty("error"u8).GetString());
         Assert.Empty(Directory.GetFiles(root.Path));
     }

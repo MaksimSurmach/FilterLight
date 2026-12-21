@@ -40,14 +40,17 @@ internal sealed class HostCallbacks(IConfigStore config, ISecretStore secrets, H
         grants.Writer.TryComplete();
     }
 
-    internal async Task RunAsync(CancellationToken ct)
+    internal async Task RunAsync(CancellationToken stopRefresh)
     {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Normal shutdown drains accepted writes. Only refreshes are disposable once the actor stops.
+        using var lifetime = new CancellationTokenSource();
+        using var refreshLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, stopRefresh);
         var regular = ReadAsync(inbox.Reader, lifetime.Token);
-        var refresh = ReadAsync(grants.Reader, lifetime.Token);
+        var refresh = ReadAsync(grants.Reader, refreshLifetime.Token);
         var first = await Task.WhenAny(regular, refresh).ConfigureAwait(false);
         // Never leave the other queue parked after a reader faults. WhenAll preserves the fault.
-        if (!first.IsCompletedSuccessfully) await lifetime.CancelAsync().ConfigureAwait(false);
+        bool expectedStop = first == refresh && first.IsCanceled && stopRefresh.IsCancellationRequested;
+        if (!first.IsCompletedSuccessfully && !expectedStop) await lifetime.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(regular, refresh).ConfigureAwait(false);
     }
 

@@ -464,7 +464,7 @@
   "Group events": "Группировать события",
   "Group · select one light instead": "Группа · выберите один свет вместо",
   "Group, tier or rule": "Группа, уровень или правило",
-  "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.": "HTTP не шифрует данные. Продолжайте только в доверенной сети или укажите адрес HTTPS.",
+  "HTTP is unencrypted. Use a trusted network or HTTPS.": "HTTP не шифрует данные. Используйте доверенную сеть или HTTPS.",
   "Health": "Состояние",
   "Health and notifications": "Состояние и уведомления",
   "Health check requested.": "Проверка запущена.",

@@ -464,7 +464,7 @@
   "Group events": "群組事件",
   "Group · select one light instead": "集合 · 選擇一燈",
   "Group, tier or rule": "分組、層級或規則",
-  "HTTP is unencrypted. Continue only on a trusted network or use an HTTPS address.": "HTTP 不會加密資料。請僅在可信任的網路中繼續，或使用 HTTPS 位址。",
+  "HTTP is unencrypted. Use a trusted network or HTTPS.": "HTTP 不會加密資料。請使用可信任的網路或 HTTPS。",
   "Health": "運作狀態",
   "Health and notifications": "健康和通知",
   "Health check requested.": "要求體檢",

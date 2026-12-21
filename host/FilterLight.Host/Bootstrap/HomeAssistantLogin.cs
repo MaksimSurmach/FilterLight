@@ -116,13 +116,36 @@ internal sealed class HomeAssistantLogin(ISecretStore secrets, Action<Uri>? open
                 var code = query["code"];
                 if (query["error"] != null) code = null;
                 else if (string.IsNullOrEmpty(code) || code.Length > 2048 || code.Contains(',')) continue;
-                const string reply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\nReturn to FilterLight to check your connection. You can close this tab.";
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(reply), attempt.Token).ConfigureAwait(false);
+                // The authorization has arrived even if the user closed the tab already.
+                try { await FinishBrowserAsync(stream, code == null, attempt.Token).ConfigureAwait(false); }
+                catch (IOException) { /* Disconnected after submitting a valid response. */ }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* Reply deadline only. */ }
                 return code;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* Abandoned preconnect. */ }
             catch (IOException) { /* Browser closed the connection before sending a complete callback. */ }
         }
+    }
+
+    private static async Task FinishBrowserAsync(NetworkStream stream, bool denied, CancellationToken ct)
+    {
+        // Never echo callback parameters or claim success before the token exchange.
+        var nonce = RandomValue();
+        var title = denied ? "Sign-in cancelled" : "Finishing sign-in in FilterLight";
+        var reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n" +
+            "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n" +
+            $"Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'\r\n" +
+            "Connection: close\r\n\r\n" + $$"""
+            <!doctype html><html lang="en"><meta charset="utf-8"><title>FilterLight</title>
+            <script nonce="{{nonce}}">history.replaceState(null, "", "/callback"); window.close();</script>
+            <style nonce="{{nonce}}">
+            body { background:#151b18; color:#e4eee8; font:1rem/1.6 system-ui; margin:15vh auto; max-width:32rem; padding:1rem }
+            h1 { font-size:1.5rem; color:#79eabd }
+            </style>
+            <h1>{{title}}</h1>
+            <p>Press <kbd>Ctrl + W</kbd> to close this tab and return to FilterLight.</p></html>
+            """;
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(reply), ct).ConfigureAwait(false);
     }
 
     private static async Task<Tokens?> ExchangeAsync(Grant grant, string? code, string? verifier, CancellationToken ct)

@@ -118,6 +118,7 @@ function PipelineEditor({
   actions,
   mode,
   onDirty,
+  saved,
   onSave,
 }: {
   config: ConfigDocument;
@@ -125,7 +126,8 @@ function PipelineEditor({
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   onDirty(value: boolean): void;
-  onSave(pipeline: PipelineConfig): void;
+  saved: boolean;
+  onSave(pipeline: PipelineConfig, updated: ConfigDocument): void;
   manifests: PluginManifest[];
 }) {
   const tr = useTranslate();
@@ -222,6 +224,11 @@ function PipelineEditor({
 
   return (
     <>
+      {saved && !dirty && !conflict && !task.error && !task.busy && (
+        <p className="feedback" role="status">
+          {tr("Pipeline saved.")}
+        </p>
+      )}
       {conflict && (
         <div className="notice warning" role="alert">
           <span>
@@ -625,7 +632,8 @@ function PipelineEditor({
                 setBase(saved);
                 setPlan(next.pipeline);
                 setSuggested(false);
-                onSave(next.pipeline);
+                if (json !== undefined) setJson(textValue(next.pipeline));
+                onSave(next.pipeline, saved);
               })
             }
           >
@@ -680,7 +688,7 @@ function PipelineEditor({
 export function Pipelines({
   view,
   manifests,
-  config,
+  config: incoming,
   actions,
   mode,
 }: {
@@ -692,6 +700,11 @@ export function Pipelines({
 }) {
   const tr = useTranslate();
 
+  // A new ID remounts the editor. Its initial revision must include the patch
+  // even when a concurrent status refresh delays the parent update.
+  const [committed, setCommitted] = useState<ConfigDocument>();
+  const config =
+    committed && committed.revision > incoming.revision ? committed : incoming;
   const [dirty, setDirty] = useState(false);
   const [version, setVersion] = useState(0);
   const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
@@ -792,12 +805,8 @@ export function Pipelines({
           {tr("Profile imported. Its pipelines are disabled.")}
         </p>
       )}
-      {saved && (
-        <p className="feedback" role="status">
-          {tr("Pipeline saved.")}
-        </p>
-      )}
       <PipelineEditor
+        saved={saved && committed?.revision === config.revision}
         onDirty={setDirty}
         manifests={manifests}
         key={`${id}:${version}`}
@@ -805,7 +814,8 @@ export function Pipelines({
         pipeline={original}
         actions={actions}
         mode={mode}
-        onSave={(next) => {
+        onSave={(next, updated) => {
+          setCommitted(updated);
           setDirty(false);
           setOriginal(next);
           setId(next.id);

@@ -36,7 +36,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     private readonly Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem;
     private readonly SemaphoreSlim transition = new(1, 1);
     private readonly CancellationTokenSource foreground = new();
-    private readonly CancellationTokenSource callbackLifetime = new();
+    private readonly CancellationTokenSource refreshLifetime = new();
     private readonly CancellationTokenSource platformLifetime = new();
     private Task? processPump;
     private Task? recoveryPump;
@@ -93,7 +93,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             started = true;
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct, foreground.Token);
             var token = startup.Token;
-            callbackPump = callbacks.RunAsync(callbackLifetime.Token);
+            callbackPump = callbacks.RunAsync(refreshLifetime.Token);
             platformPump = platform.RunAsync(platformLifetime.Token);
             List<string> capabilities = [.. Capabilities];
             if (watchSystem is not null) capabilities.Add("system.events");
@@ -291,7 +291,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
                 actorStopped = true;
             }
             callbacks.Complete();
-            await callbackLifetime.CancelAsync().ConfigureAwait(false);
+            await refreshLifetime.CancelAsync().WaitAsync(ct).ConfigureAwait(false);
             bool callbackFailed = false;
             if (callbackPump is not null)
             {
@@ -346,7 +346,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             {
                 await core.DisposeAsync().ConfigureAwait(false);
                 rpc.Dispose();
-                callbackLifetime.Dispose();
+                refreshLifetime.Dispose();
                 platformLifetime.Dispose();
                 foreground.Dispose();
                 transition.Dispose();

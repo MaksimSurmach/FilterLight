@@ -321,7 +321,7 @@ async fn websocket_registry_returns_only_safe_labels_after_rest_inventory() {
     let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
         accept_ok_with(&listener, SERVICES).await;
-        accept_ok_with(&listener,br#"[{"entity_id":"light.desk","state":"off"},{"entity_id":"light.wall","state":"on"}]"#).await;
+        accept_ok_with(&listener,br#"[{"entity_id":"light.desk","state":"off"},{"entity_id":"light.wall","state":"on"},{"entity_id":"light.window","state":"on"}]"#).await;
         let (stream, _) = listener.accept().await.unwrap();
         let mut ws = accept_async(stream).await.unwrap();
         ws.send(Message::text(r#"{"type":"auth_required"}"#))
@@ -342,13 +342,13 @@ async fn websocket_registry_returns_only_safe_labels_after_rest_inventory() {
                 "config/entity_registry/list",
                 json!([
                 {"entity_id":"light.desk","area_id":"a","device_id":"private-id"},
-                {"entity_id":"light.wall","device_id":"private-id"}]),
+                {"entity_id":"light.wall","device_id":"private-id"}, {"entity_id":"light.window","device_id":"other-id"}]),
             ),
             (
                 2,
                 "config/device_registry/list",
                 json!([
-                {"id":"private-id","area_id":"b","name":"original","name_by_user":"Backlight","model":"X","manufacturer":"https://private","serial_number":"hidden"}]),
+                {"id":"private-id","area_id":"b","name":"original","name_by_user":"Backlight","model":"X","manufacturer":"https://private","serial_number":"hidden"}, {"id":"other-id","name_by_user":"   ","name":"Window light"}]),
             ),
             (
                 3,
@@ -380,7 +380,8 @@ async fn websocket_registry_returns_only_safe_labels_after_rest_inventory() {
     let rows = result["entities"].as_array().unwrap();
     assert_eq!(rows[0]["area"], "Office");
     assert_eq!(rows[1]["area"], "Hall");
-    for row in rows {
+    assert_eq!(rows[2]["deviceName"], "Window light");
+    for row in &rows[..2] {
         assert_eq!(row["deviceName"], "Backlight");
         assert_eq!(row["model"], "X");
         assert!(row.get("manufacturer").is_none());
@@ -404,4 +405,39 @@ fn automation_count_does_not_crowd_out_scripts_or_lights() {
     assert_eq!(rows.len(), 100);
     assert!(rows.iter().any(|row| row["kind"] == "script"));
     assert!(rows.iter().any(|row| row["kind"] == "light"));
+}
+
+#[tokio::test]
+async fn capability_snapshot_uses_the_same_flash_checks_as_discovery_and_dispatch() {
+    let states = br#"[
+        {"entity_id":"light.all","state":"off","attributes":{"supported_features":8}},
+        {"entity_id":"light.group","state":"on","attributes":{"supported_features":8,"entity_id":["light.desk"]}},
+        {"entity_id":"light.offline","state":"unavailable","attributes":{"supported_features":8}},
+        {"entity_id":"light.desk","state":"on","attributes":{"supported_features":8}},
+        {"entity_id":"sensor.other","state":"unknown","attributes":{"supported_features":"invalid"}}
+    ]"#;
+    let transport = RecordingTransport::with_replies([
+        status_response(200),
+        evidence_response(SERVICES),
+        evidence_response(states),
+    ]);
+    let clock = ManualClock::new();
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), clock.clone());
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let snapshot = plugin
+        .discover_capabilities(probe(&target, &*clock))
+        .await
+        .unwrap();
+    let inventory = crate::inventory::project(SERVICES, states).unwrap();
+    let rows = inventory["entities"].as_array().unwrap();
+    assert_eq!(snapshot.actions.len(), 3);
+    for action in snapshot.actions {
+        let entity = action.entity.unwrap().0;
+        let row = rows.iter().find(|row| row["entityId"] == entity).unwrap();
+        let constraints: Value = serde_json::from_str(&action.constraints.0).unwrap();
+        assert_eq!(
+            constraints["properties"]["data"]["properties"]["flash"].is_object(),
+            row["flash"]
+        );
+    }
 }
