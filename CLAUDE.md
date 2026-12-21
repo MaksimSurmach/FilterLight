@@ -8,4 +8,6 @@
 - Report findings by severity with file and line references; separate blocking defects
   from optional improvements.
 - Do not modify implementation unless the owner explicitly asks.
+- Use Conventional Commits for all new commit titles, including merge and squash
+  commits. Check titles during review against AGENTS.md §9.
 - Talk to the owner in Russian; keep all repository documentation in English.
