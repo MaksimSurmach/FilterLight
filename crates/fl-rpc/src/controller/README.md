@@ -14,7 +14,7 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | app.setMode | mode set to Live, LogOnly or Paused |
 | sources.recheck, sources.restart, filters.generate, filters.regenerate | game |
 | games.discover | Empty object. Returns bounded game and saved filter choices through an operation receipt. |
-| filters.inspect | game and committed path, optionally kind (item or class), query and blockOffset. Search covers the full file independently of the manual rule page. With coverage=true, return sourceSha256 and ordered coverage instead of legacy suggestions. Pass nextCoverageOffset as coverageOffset for the next page of the same search. Recheck the digest before combining pages. |
+| filters.inspect | game and committed path, optionally kind (item or class), query and blockOffset. Search covers the full file independently of the manual rule page. With coverage=true, return sourceSha256 and ordered coverage instead of legacy suggestions. Pass nextCoverageOffset as coverageOffset for the next page of the same search. Recheck the digest before combining pages. With coverage=true, opt into includeAppearance=true for explicit text/background/border colors. Each slash-separated field is #RRGGBBAA or a dash for unspecified. Omitted when no literal color is available. |
 | sounds.import | game, eventName and path |
 | sounds.preview, sounds.restore | game and eventName |
 | sounds.upload.begin | game, eventName, name, length and checksum |

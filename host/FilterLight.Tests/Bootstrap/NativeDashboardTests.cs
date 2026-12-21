@@ -125,6 +125,7 @@ public sealed class NativeDashboardTests
             query = "Divine Orb",
             coverage = true,
             coverageOffset = 0,
+            includeAppearance = true,
         }, ct);
         var page = await WaitForOperationAsync(socket, detailed.GetProperty("operationId"u8).GetString()!, ct);
         AssertValid(validator, "rpc/filter-inspection", page);
@@ -220,8 +221,9 @@ public sealed class NativeDashboardTests
                 // A local preview reads only an explicitly selected sibling, while generation
                 // remains bound to the committed source until a separate config change.
                 var strict = Path.Combine(folder, "Very Strict.filter");
-                await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n", ct);
-                var preview = await Run("filters.inspect", new { game, path = strict, coverage = true });
+                await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n    SetBorderColor 255 0 0\n", ct);
+                var preview = await Run("filters.inspect", new { game, path = strict, coverage = true, includeAppearance = true });
+                Assert.Equal("-/-/#FF0000FF", preview.GetProperty("coverage"u8)[0].GetProperty("appearance"u8).GetString());
                 Assert.Equal("hidden", preview.GetProperty("coverage"u8)[0].GetProperty("reason"u8).GetString());
             }
             await Run("filters.generate", new { game });

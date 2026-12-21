@@ -2038,6 +2038,9 @@ pub struct InspectedRule {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageBranch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<String>,
+
     pub audio: String,
 
     pub audio_key: String,

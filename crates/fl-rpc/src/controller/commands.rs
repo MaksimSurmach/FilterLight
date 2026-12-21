@@ -326,7 +326,14 @@ fn service_params(
             shape(
                 fields,
                 &["game", "path"],
-                &["query", "kind", "blockOffset", "coverage", "coverageOffset"],
+                &[
+                    "query",
+                    "kind",
+                    "blockOffset",
+                    "coverage",
+                    "coverageOffset",
+                    "includeAppearance",
+                ],
             )?;
             field::<WireGame>(fields, "game")?;
             nonempty(fields, "path")?;
@@ -345,6 +352,12 @@ fn service_params(
             }
             if fields.contains_key("coverage") {
                 field::<bool>(fields, "coverage")?;
+            }
+            if fields.contains_key("includeAppearance") {
+                field::<bool>(fields, "includeAppearance")?;
+                if fields.get("coverage") != Some(&Value::Bool(true)) {
+                    return Err(RpcFault::invalid("/coverage"));
+                }
             }
             if fields.contains_key("coverageOffset") {
                 if fields.get("coverage") != Some(&Value::Bool(true)) {

@@ -95,6 +95,7 @@ export type FilterInspection = FilterRulePage;
 export interface InspectOptions {
   coverage?: boolean;
   coverageOffset?: number;
+  includeAppearance?: boolean;
   kind?: "item" | "class";
   query?: string;
   blockOffset?: number;

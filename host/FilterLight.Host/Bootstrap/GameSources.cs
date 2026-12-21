@@ -141,6 +141,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         if (options.TryGetProperty("kind"u8, out var kind)) request["kind"] = kind;
         if (options.TryGetProperty("blockOffset"u8, out var offset)) request["blockOffset"] = offset;
         if (options.TryGetProperty("coverage"u8, out var coverage)) request["coverage"] = coverage;
+        if (options.TryGetProperty("includeAppearance"u8, out var appearance)) request["includeAppearance"] = appearance;
         if (options.TryGetProperty("coverageOffset"u8, out var start)) request["coverageOffset"] = start;
         return await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
     }

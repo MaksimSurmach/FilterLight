@@ -1002,6 +1002,7 @@ export interface InspectedRule {
 }
 
 export interface CoverageBranch {
+  appearance?: string;
   audio: string;
   audioKey: string;
   blockId: string;

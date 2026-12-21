@@ -657,7 +657,17 @@ impl FilterDocument<'_> {
                 });
             }
         }
+        let appearance = block.colors.iter().any(Option::is_some).then(|| {
+            block
+                .colors
+                .map(|color| match color {
+                    Some([r, g, b, a]) => format!("#{r:02X}{g:02X}{b:02X}{a:02X}"),
+                    None => "-".to_owned(),
+                })
+                .join("/")
+        });
         CoverageBranch {
+            appearance,
             block_id: block.id().into(),
             line: block.line() as i64,
             kind: format!("{:?}", block.kind()),

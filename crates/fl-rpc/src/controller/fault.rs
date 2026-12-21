@@ -127,6 +127,7 @@ fn safe_paths(paths: &[String]) -> Vec<String> {
         "blockOffset",
         "coverage",
         "coverageOffset",
+        "includeAppearance",
         "eventName",
         "offset",
         "data",

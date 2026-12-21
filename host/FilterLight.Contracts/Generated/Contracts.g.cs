@@ -1987,6 +1987,10 @@ namespace FilterLight.Contracts.Generated
 
     public partial class CoverageBranch
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("appearance")]
+        public string? Appearance { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("audio")]
         public required string Audio { get; set; }

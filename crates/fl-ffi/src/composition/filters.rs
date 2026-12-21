@@ -40,6 +40,8 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
     };
     let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
     if p.get("coverage").is_some_and(|v| !v.is_boolean())
+        || p.get("includeAppearance")
+            .is_some_and(|v| !v.is_boolean() || p["coverage"] != true)
         || (p.get("coverageOffset").is_some() && p["coverage"] != true)
     {
         return Err(Fault::Invalid);
@@ -54,6 +56,9 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
         // Keep the inspection response below the host's inline payload limit, including imports.
         let mut bytes = 0;
         for (i, row) in rows.iter_mut().enumerate() {
+            if p["includeAppearance"] != true {
+                row.appearance = None;
+            }
             let mut size = serde_json::to_vec(row).map_err(|_| Fault::Invalid)?.len();
             if size > 36_000 {
                 row.reason = "limit".into();
@@ -310,6 +315,22 @@ mod tests {
     }
 
     #[test]
+    fn explicit_appearance_is_opt_in_and_does_not_change_the_source_identity() {
+        let src=b"Show\n BaseType \"Chaos Orb\"\n SetTextColor 256 0 0\n SetBackgroundColor 255 255 255\n SetBorderColor 255 0 0 128\n";
+        let mut req =
+            json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter","coverage":true});
+        let before = inspect(&config(), &req, Some(src.to_vec())).unwrap();
+        assert!(before["coverage"][0].get("appearance").is_none());
+        req["includeAppearance"] = json!(true);
+        let after = inspect(&config(), &req, Some(src.to_vec())).unwrap();
+        assert_eq!(before["sourceSha256"], after["sourceSha256"]);
+        assert_eq!(after["coverage"][0]["appearance"], "-/#FFFFFFFF/#FF000080");
+        assert_eq!(
+            before["coverage"][0]["blockId"],
+            after["coverage"][0]["blockId"]
+        );
+    }
+    #[test]
     fn inspection_rejects_malformed_search_fields() {
         for (key, value) in [
             ("query", json!(null)),
@@ -320,6 +341,8 @@ mod tests {
             ("blockOffset", json!(9007199254740992_u64)),
             ("coverage", json!("yes")),
             ("coverageOffset", json!(1)),
+            ("includeAppearance", json!(true)),
+            ("includeAppearance", json!("yes")),
         ] {
             let mut request = json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter"});
             request[key] = value;
