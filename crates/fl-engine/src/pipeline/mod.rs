@@ -147,7 +147,7 @@ struct Slot {
 enum Activity {
     Leading { run: RunId, revision: Revision },
     Trailing(Box<PendingRun>),
-    Throttle,
+    Throttle { exit: bool },
 }
 
 #[derive(Clone)]
@@ -336,7 +336,34 @@ impl PipelineRuntime {
                 self.run_stages(run, ids, &mut outputs);
             }
         }
+        if event.kind == EventKind::GameExited {
+            self.reclaim_exit_cooldowns();
+        }
         outputs
+    }
+
+    // Exit pipelines start after session cancellation. Keep their cooldowns
+    // through delayed continuations, including groups held by another pipeline.
+    fn reclaim_exit_cooldowns(&mut self) {
+        let pending: BTreeSet<_> = self
+            .slots
+            .iter()
+            .filter_map(|(key, slot)| match &slot.activity {
+                Activity::Trailing(run) if run.event.kind == EventKind::GameExited => {
+                    Some((key.game, key.session))
+                }
+                _ => None,
+            })
+            .collect();
+        self.slots.retain(|key, slot| {
+            if matches!(slot.activity, Activity::Throttle { exit: true })
+                && !pending.contains(&(key.game, key.session))
+            {
+                self.deadlines.remove(&(slot.deadline, key.clone()));
+                return false;
+            }
+            true
+        });
     }
 
     /// Early-timer callbacks and repeated advances are harmless. Due windows are
@@ -369,6 +396,7 @@ impl PipelineRuntime {
                 Activity::Trailing(run) => Some((run.context.seq, run.index)),
                 _ => None,
             });
+            let mut resumed_exit = false;
             for (key, slot) in due {
                 let StageState::Window { count, .. } = slot.state else {
                     continue;
@@ -387,14 +415,18 @@ impl PipelineRuntime {
                         }))
                     }
                     Activity::Trailing(mut run) => {
+                        resumed_exit |= run.event.kind == EventKind::GameExited;
                         let delay = slot.deadline.0.saturating_sub(run.context.now.0);
                         run.held_time = run.held_time.saturating_add(delay);
                         run.context.now = slot.deadline;
                         run.context.count = count;
                         self.run_stages(*run, ids, &mut outputs);
                     }
-                    Activity::Throttle => {}
+                    Activity::Throttle { .. } => {}
                 }
+            }
+            if resumed_exit {
+                self.reclaim_exit_cooldowns();
             }
         }
         outputs
@@ -439,6 +471,7 @@ impl PipelineRuntime {
             }
         }
         self.current = Arc::new(new);
+        self.reclaim_exit_cooldowns();
         Ok(outputs)
     }
 
@@ -467,6 +500,7 @@ impl PipelineRuntime {
                 }
             }
         }
+        self.reclaim_exit_cooldowns();
         outputs
     }
 
@@ -612,7 +646,9 @@ impl PipelineRuntime {
                         Slot {
                             state: fresh,
                             deadline: until,
-                            activity: Activity::Throttle,
+                            activity: Activity::Throttle {
+                                exit: run.event.kind == EventKind::GameExited,
+                            },
                         },
                     ),
                 },

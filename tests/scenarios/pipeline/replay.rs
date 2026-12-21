@@ -453,6 +453,47 @@ fn real_game_events_require_a_matching_verified_session_before_creating_a_run() 
 }
 
 #[test]
+fn exit_cooldowns_survive_delayed_competitors_then_release_all_slots() {
+    for (scope, interval, expected) in [
+        ("session", 0, 0),
+        ("zone", 0, 0),
+        ("interval", 1000, 0),
+        ("interval", 100, 1),
+    ] {
+        let gate = json!({"stageId":"once","use":"throttle","cooldownScope":scope,"throttleMs":interval,"sharedCooldown":"exit"});
+        let mut pipelines = vec![
+            entry("first", vec![gate.clone()]),
+            entry("second", vec![window(100, "trailing", false), gate]),
+        ];
+        for pipeline in &mut pipelines {
+            pipeline["trigger"]["type"] = json!("game_exited");
+        }
+        let set = compile(
+            &source_config(1, pipelines),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+        .unwrap();
+        let mut runtime = PipelineRuntime::new(set);
+        let mut ids = Ids::default();
+        let mut exit = event(1, 0, Game::Poe1, "");
+        Arc::make_mut(&mut exit).kind = EventKind::GameExited;
+        let output = runtime.process_event(exit, session(Game::Poe1, 7), ms(0), &mut ids);
+        assert_eq!(scheduled(&output).len(), 1);
+        assert_eq!(runtime.next_deadline(), Some(ms(100)));
+        let mut sleeping = runtime.clone();
+        sleeping.discard_expired_after_sleep(ms(100));
+        assert_eq!(sleeping.active_keys(), 0);
+        assert_eq!(
+            scheduled(&runtime.advance(ms(100), &mut ids)).len(),
+            expected
+        );
+        assert_eq!(runtime.active_keys(), 0);
+        assert_eq!(runtime.next_deadline(), None);
+    }
+}
+
+#[test]
 fn verified_lifecycle_events_are_eligible_for_pipeline_matching() {
     for (wire_kind, kind) in [
         ("game_started", EventKind::GameStarted),

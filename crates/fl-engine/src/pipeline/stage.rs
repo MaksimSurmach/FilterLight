@@ -462,12 +462,7 @@ impl StageInvocation<'_> {
             StageKind::Throttle { window, .. } if !window.is_zero() => match state {
                 StageState::Empty => {
                     *state = StageState::Throttle {
-                        // Exit events arrive after cancellation, so their lifetime is just the current dispatch.
-                        until: if self.event.kind == EventKind::GameExited {
-                            run.now.after(Duration::from_millis(1))
-                        } else {
-                            run.now.after(*window)
-                        },
+                        until: run.now.after(*window),
                     };
                     Ok(StageDecision::Continue)
                 }
