@@ -153,7 +153,7 @@
     },
     "plugin.panicked": {
       "defaultSeverity": "Error",
-      "template": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "template": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight.",
       "parameters": {}
     },
     "target.timeout": {
@@ -248,7 +248,7 @@
     },
     "host.protocol_errors": {
       "defaultSeverity": "Error",
-      "template": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "template": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight.",
       "parameters": {}
     },
     "core.ingress_overflow": {
@@ -411,12 +411,12 @@
     },
     "core.faulted": {
       "defaultSeverity": "Critical",
-      "template": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "template": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight.",
       "parameters": {}
     },
     "core.invariant_failed": {
       "defaultSeverity": "Critical",
-      "template": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.",
+      "template": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight.",
       "parameters": {}
     },
     "core.no_working_chains": {
@@ -436,17 +436,17 @@
     },
     "host.event_log_unavailable": {
       "defaultSeverity": "Warning",
-      "template": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight or copy its diagnostic report.",
+      "template": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight.",
       "parameters": {}
     },
     "ui.bind_failed": {
       "defaultSeverity": "Error",
-      "template": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray or copy the diagnostic report.",
+      "template": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray.",
       "parameters": {}
     },
     "ui.setup_unavailable": {
       "defaultSeverity": "Critical",
-      "template": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup or copy the diagnostic report.",
+      "template": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup.",
       "parameters": {}
     },
     "ui.connection_lost": {

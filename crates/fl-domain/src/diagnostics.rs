@@ -52,7 +52,6 @@ pub enum Remedy {
     RegenerateFilter,
     ReplaceSecret,
     Restart,
-    CopyDiagnostics,
 }
 
 /// Only named, sanitized message parameters may be projected to clients.

@@ -6,12 +6,12 @@ use super::{
 use fl_contracts::generated::UiMethod;
 use fl_domain::{
     action::PluginManifest,
-    ids::{IntentId, OperationId, ProblemId, Revision, RunId},
+    ids::{IntentId, OperationId, ProblemId, RunId},
 };
 use fl_engine::modes::ExecutionMode;
 use fl_rpc::{
     ApplicationPort, ApplicationReply as Reply, ApplicationRequest, Caller, Command, Method,
-    RpcFault, controller::DiagnosticFacts,
+    RpcFault,
 };
 use tokio::sync::oneshot;
 
@@ -293,18 +293,6 @@ impl<C: Send + 'static> Bootstrap<C> {
                     json!({"reference":reference.as_str()}),
                     false,
                 );
-            }
-            Command::ExportDiagnostics => {
-                let status = self.status();
-                return Ok(Reply::Diagnostics(DiagnosticFacts::new(
-                    Revision(self.ui.revision),
-                    Revision(status["configRevision"].as_u64().unwrap_or_default()),
-                    self.app.mode(),
-                    status["metrics"]["droppedSourceObservations"]
-                        .as_u64()
-                        .unwrap_or_default(),
-                    self.app.problems(),
-                )));
             }
             Command::Service { method, params } => match method {
                 DiscoveryScan => return self.scan(operation()?, params),

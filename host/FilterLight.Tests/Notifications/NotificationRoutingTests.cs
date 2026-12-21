@@ -39,7 +39,7 @@ public sealed class NotificationRoutingTests
             {
                 Assert.Equal(EventSeverity.Error, episode.Severity);
                 Assert.Equal("ui.bind_failed", episode.Code);
-                Assert.Equal("FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray or copy the diagnostic report.", episode.Text);
+                Assert.Equal("FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray.", episode.Text);
             },
             episode =>
             {

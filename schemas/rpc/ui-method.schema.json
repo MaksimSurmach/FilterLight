@@ -43,7 +43,6 @@
     "runs.get",
     "tests.feedback",
     "secrets.set",
-    "secrets.delete",
-    "diagnostics.export"
+    "secrets.delete"
   ]
 }

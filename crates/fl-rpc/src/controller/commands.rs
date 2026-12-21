@@ -54,7 +54,6 @@ pub enum Command {
         value: SecretLease,
     },
     DeleteSecret(SecretRef),
-    ExportDiagnostics,
     /// Domain-specific handlers own endpoint and asset semantics. The
     /// controller has already checked authority and the parameter shape.
     Service {
@@ -257,10 +256,6 @@ pub(super) fn prepare(
             let reference =
                 SecretRef::parse(&reference).map_err(|_| RpcFault::invalid("/reference"))?;
             Ok(Command::DeleteSecret(reference))
-        }
-        UiMethod::DiagnosticsExport => {
-            empty(&params)?;
-            Ok(Command::ExportDiagnostics)
         }
         UiMethod::CoreHello | UiMethod::StatusSubscribe | UiMethod::StatusUnsubscribe => {
             Err(RpcFault::Internal)

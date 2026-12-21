@@ -53,7 +53,7 @@ impl ChainHealth {
         if self.overall == HealthState::Unavailable && active.is_none() {
             let mut observed = Observation::new(CORE_NO_WORKING_CHAINS, Subject::Core);
             observed.recovery = Recovery::Automatic;
-            observed.actions = vec![Remedy::OpenSettings, Remedy::CopyDiagnostics];
+            observed.actions = vec![Remedy::OpenSettings];
             registry.raise(observed, now, ids)?;
         }
 

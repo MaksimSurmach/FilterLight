@@ -93,41 +93,6 @@ function GameControl({
   );
 }
 
-function Diagnostics({ actions }: { actions: ConfigActions }) {
-  const tr = useTranslate();
-
-  const task = useTask();
-  const [report, setReport] = useState("");
-  return (
-    <div>
-      <button
-        type="button"
-        disabled={!actions.can("diagnostics.export") || task.busy}
-        onClick={() => {
-          setReport("");
-          void task.run(async () => {
-            setReport(await actions.client.call("diagnostics.export", {}));
-            return "Redacted diagnostics ready. Select the report and press Ctrl+C.";
-          });
-        }}
-      >
-        {task.busy ? tr("Preparing…") : tr("Export diagnostics")}
-      </button>
-      <ErrorNotice error={task.error} />
-      {task.message && <small role="status">{task.message}</small>}
-      {report && (
-        <textarea
-          className="small-code"
-          aria-label={tr("Redacted diagnostics")}
-          value={report}
-          readOnly
-          onFocus={(event) => event.currentTarget.select()}
-        />
-      )}
-    </div>
-  );
-}
-
 function Problems({
   problems,
   actions,
@@ -189,8 +154,6 @@ function Problems({
                   <div className="toolbar">
                     {Array.from(remedies, (kind) => {
                       switch (kind) {
-                        case "CopyDiagnostics":
-                          return <Diagnostics key={kind} actions={actions} />;
                         case "RegenerateFilter":
                           return game ? (
                             <GameControl
@@ -827,7 +790,6 @@ export function Status(props: Props) {
           </ul>
         )}
       </Panel>
-      <Diagnostics actions={actions} />
     </>
   );
 }

@@ -1,11 +1,9 @@
 //! Transport-independent, actor-owned controller for FilterLight's v1 RPC.
 mod commands;
-mod diagnostics;
 mod fault;
 mod operations;
 
 pub use commands::Command;
-pub use diagnostics::DiagnosticFacts;
 pub use fault::RpcFault;
 pub use operations::MAX_OPERATIONS;
 
@@ -40,7 +38,6 @@ pub struct ApplicationRequest {
 pub enum ApplicationReply {
     Immediate(Value),
     Pending,
-    Diagnostics(DiagnosticFacts),
 }
 
 /// The port runs on the authoritative actor. It validates domain references
@@ -331,10 +328,6 @@ impl Controller {
             self.operations.forget(operation);
         }
         match (method, answer?) {
-            (Method::Ui(UiMethod::DiagnosticsExport), ApplicationReply::Diagnostics(facts)) => {
-                Ok(facts.export())
-            }
-            (Method::Ui(UiMethod::DiagnosticsExport), _) => Err(RpcFault::Internal),
             (method, ApplicationReply::Immediate(value)) => {
                 safe_output(&method, value, &self.validator)
             }

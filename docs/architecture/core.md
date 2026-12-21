@@ -278,7 +278,7 @@ clearing the Problem. Escalation can permit a new modal for the same episode. Re
 messages from the shared catalog and supply fallbacks for unfamiliar codes. Report `Critical`
 through a modal, with fullscreen deferral and a native emergency fallback. Report only `Error`
 and `Critical` to the Windows Event Log. The tray reflects projection state independently of the
-notification list. Export only sanitized diagnostic facts.
+notification list. Keep sanitized diagnostic facts local. There is no dashboard or clipboard export.
 [Reliability and notification policy](reliability.md) ·
 [Message catalog](../../schemas/catalog/README.md)
 

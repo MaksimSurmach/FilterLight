@@ -93,9 +93,9 @@ public sealed partial class MessageCatalog : IMessageCatalog
             "core.abi_mismatch" => "FilterLight could not start because its core library is incompatible. Reinstall FilterLight.",
             "core.startup_failed" => "FilterLight could not start its core library. Restart FilterLight. If the problem persists, reinstall the application.",
             "core.faulted" or "core.invariant_failed" or "core.unresponsive" =>
-                "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.",
-            "ui.setup_unavailable" => "FilterLight setup is unavailable. Retry setup or copy the diagnostic report.",
-            _ => $"FilterLight could not display details for this error ({safeCode}). Copy the diagnostic report.",
+                "FilterLight stopped processing events. Restart FilterLight.",
+            "ui.setup_unavailable" => "FilterLight setup is unavailable. Retry setup.",
+            _ => $"FilterLight could not display details for this error ({safeCode}). Restart FilterLight.",
         };
 
         return new(safeCode, severity, text);

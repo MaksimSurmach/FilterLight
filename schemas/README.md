@@ -38,7 +38,7 @@ Every stage has a persistent `stageId`. Coalescing defaults to pipeline and game
 | Sound assets | `sounds.import`, `sounds.preview`, `sounds.restore`, `sounds.upload.begin`, `sounds.upload.chunk`, `sounds.upload.finish`, `sounds.upload.cancel` |
 | Actions and traces | `plugins.list`, `plugins.validate`, `plugins.testAction`, `pipeline.dryRun`, `pipeline.testEvent`, `runs.get`, `tests.feedback` |
 | Read-only setup | `discovery.scan`, `plugins.discover`, `games.discover` |
-| Credentials and troubleshooting | `ha.login`, `secrets.set`, `secrets.delete`, `diagnostics.export` |
+| Credentials and troubleshooting | `ha.login`, `secrets.set`, `secrets.delete` |
 
 FFI-only methods include `core.init` (rpcVersion), `config.load`, `events.push`, `log.lines`, `game.started`, `game.exited`, `env.report`, `sources.status` and `system.resume`. Additional game lifecycle, host callback and storage methods are reserved to FFI, including `storage.write`. No client can read a stored secret. Split uploads into chunks of at most 32 KiB before encoding. Enforce the 64 KiB message limit in bytes at the transport boundary.
 

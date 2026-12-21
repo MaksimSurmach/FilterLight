@@ -134,7 +134,7 @@ Checked items work in the current code. Items with a version number are approved
 - Use game start, exit, death and zone events alongside drops. Attaching to a running game counts as a start. Zone and death detection require recognized English log entries.
 - Group events before checking their count. Restrict a rule to a list of zones or active hours. Share a cooldown between rules or reset it on the next visit or session.
 - Enable local filter recovery to rebuild a copy after a stable source change. Review unmatched bindings and reload the copy in the game. FilterLight never downloads third-party filters.
-- Open **Overview** to recheck or restart detection, rebuild a filter copy or copy redacted diagnostic details.
+- Open **Overview** to recheck or restart detection or rebuild a filter copy.
 - Find devices, choose an effect preset, and duplicate, disable or remove targets and pipelines. See the [dashboard walkthrough](docs/testing/dashboard-04.md).
 - Adjust [settings and retention](docs/testing/settings-04.md). Use the tray menu for optional startup at sign-in. Windows Startup Apps has the final say.
 - Connect to OBS on this PC. Start the replay buffer in OBS before using Save Replay.

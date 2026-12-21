@@ -62,7 +62,7 @@ impl HostProblem {
             Self::CoreUnresponsive => Recovery::AfterRestart,
             _ => Recovery::AfterUserAction,
         };
-        observation.actions = vec![remedy, Remedy::CopyDiagnostics];
+        observation.actions = vec![remedy];
         observation
     }
 }

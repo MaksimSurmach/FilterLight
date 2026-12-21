@@ -84,7 +84,6 @@ ui_methods! {
     TestsFeedback => "tests.feedback",
     SecretsSet => "secrets.set",
     SecretsDelete => "secrets.delete",
-    DiagnosticsExport => "diagnostics.export",
 }
 
 macro_rules! host_methods {

@@ -834,7 +834,7 @@ impl<C: Send + 'static> Application<C> {
     pub fn report(&mut self, diagnostic: (ProblemCode, Severity), subject: Subject) {
         let mut report = Observation::new(diagnostic, subject);
         report.recovery = Recovery::Automatic;
-        report.actions = vec![Remedy::OpenSettings, Remedy::CopyDiagnostics];
+        report.actions = vec![Remedy::OpenSettings];
         let _recorded = self
             .problems
             .raise(report, self.clock.utc_now(), &mut self.scheduling);

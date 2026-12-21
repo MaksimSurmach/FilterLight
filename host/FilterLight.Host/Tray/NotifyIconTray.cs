@@ -60,7 +60,6 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     internal event Action? BrowserRequested;
     internal event Action? TogglePauseRequested;
     internal event Action? TestDropRequested;
-    internal event Action? DiagnosticsRequested;
     internal event Action? ExitRequested;
 
     internal NotifyIconTray()
@@ -72,11 +71,10 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         updates = Item("Check for updates", CheckUpdates);
         var executableFolder = System.IO.Path.GetDirectoryName(Platform.HostExecutable.PathName)!;
         updates.Available = !System.IO.File.Exists(System.IO.Path.Combine(executableFolder, "AppxManifest.xml"));
-        var diagnostics = Item("Copy diagnostics", () => DiagnosticsRequested?.Invoke());
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, SignIn.Menu(updates.Available, source => language.Text(source)), exit]);
+        menu.Items.AddRange([open, browser, toggle, test, separator, updates, SignIn.Menu(updates.Available, source => language.Text(source)), exit]);
         toggle.Enabled = false;
         test.Enabled = false;
         icon = new NotifyIcon

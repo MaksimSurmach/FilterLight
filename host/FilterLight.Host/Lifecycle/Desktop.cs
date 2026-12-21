@@ -27,10 +27,8 @@ internal sealed class Desktop : IDisposable
     internal ContextMenuStrip TrayMenu => tray.Menu;
     private readonly NotificationRouter notifications;
     private readonly DiagnosticHistory history;
-    private bool historyFailed;
     private readonly FocusGuard focus = new(TimeProvider.System);
     private DashboardWindowHost? window;
-    private string report = "FilterLight — Starting";
     private bool open = true;
     private bool browser;
     private bool test;
@@ -49,7 +47,6 @@ internal sealed class Desktop : IDisposable
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         notifications = app.CreateNotificationRouter(new WindowsForegroundWindow(), new WindowsEventSink(), new MessageCatalog());
         tray.ExitRequested += lifetime.Cancel;
-        tray.DiagnosticsRequested += () => Emergency.Copy(report);
         tray.OpenRequested += () => open = true;
         tray.BrowserRequested += () => browser = true;
         tray.TestDropRequested += () => test = true;
@@ -178,8 +175,6 @@ internal sealed class Desktop : IDisposable
             catch (Exception ex) when (ex is BootstrapException or CoreException or TimeoutException or OperationCanceledException or IOException)
             {
                 ct.ThrowIfCancellationRequested();
-                var message = Emergency.Describe(ex is OperationCanceledException or TimeoutException ? new BootstrapException("rpc.timeout") : ex);
-                report = $"{message.Code}\n{message.Text}";
                 tray.Apply(new TrayView { ActiveProblems = 1, Severity = ProblemSeverity.Error, Mode = ModeEnum.Paused, AvailableCommands = [] });
             }
             await Task.Delay(TimeSpan.FromMilliseconds(350), ct).ConfigureAwait(true);
@@ -196,21 +191,19 @@ internal sealed class Desktop : IDisposable
         var view = await notifications.PollAsync(!focus.Waiting, ct).ConfigureAwait(true);
         tray.SetLanguage(view.Language);
         var status = view.Tray;
-        historyFailed = !await history.RecordAsync(status, view.History, ct).ConfigureAwait(true);
+        var historyFailed = !await history.RecordAsync(status, view.History, ct).ConfigureAwait(true);
         if (!Enum.TryParse<ModeEnum>(status.Mode, true, out var mode)) mode = ModeEnum.Paused;
         var model = new TrayView
         {
             Mode = mode,
             ActiveProblems = status.Count,
-            Severity = Enum.TryParse<ProblemSeverity>(status.Severity.ToString(), out var severity) ? severity : null,
+            Severity = Enum.TryParse<ProblemSeverity>(status.Severity.ToString(), out var severity) ? severity :
+                historyFailed ? ProblemSeverity.Warning : null,
             AvailableCommands = mode == ModeEnum.Live ? ["app.pause", "pipeline.testEvent"] :
                 mode == ModeEnum.Paused ? ["app.resume"] : ["app.pause"],
         };
         tray.SetContext(string.Join(", ", status.Games), status.LatestEventName ?? string.Empty);
         tray.Apply(model);
-        report = $"FilterLight {Application.ProductVersion}\n{NotifyIconTray.StatusText(model)}\n{bindFailure}";
-        if (historyFailed) report += "\n" + new Messages.MessageCatalog().Render("host.history_unavailable", Messages.Severity.Warning,
-        new System.Collections.Generic.Dictionary<string, System.Text.Json.JsonElement>()).Text;
         if (focus.Defer(view.GameFullscreen)) return;
         if (retryFailed && bindFailure == HostProblem.UiSetupUnavailable && view.Critical.Count == 0)
         {
@@ -223,7 +216,6 @@ internal sealed class Desktop : IDisposable
         if (view.Critical.Count != 0)
         {
             var text = string.Join("\n\n", view.Critical.Select(e => $"{e.Message.Code}\n{e.Message.Text}"));
-            report += "\n" + text;
             if (bindFailure == HostProblem.UiSetupUnavailable)
             {
                 retryFailed = false;

@@ -296,7 +296,7 @@
     "expected": {
       "code": "plugin.panicked",
       "severity": "Error",
-      "text": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight and copy the diagnostic report if the error recurs."
+      "text": "An integration stopped because of an internal error. FilterLight isolated the affected target. Restart FilterLight."
     }
   },
   "target.timeout": {
@@ -486,7 +486,7 @@
     "expected": {
       "code": "host.protocol_errors",
       "severity": "Error",
-      "text": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight and copy the diagnostic report if the error recurs."
+      "text": "FilterLight rejected repeated invalid host messages. Some events may be missing. Restart FilterLight."
     }
   },
   "core.ingress_overflow": {
@@ -702,7 +702,7 @@
     "expected": {
       "code": "core.faulted",
       "severity": "Critical",
-      "text": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight and copy the diagnostic report if the error recurs."
+      "text": "The FilterLight core stopped after an internal error. Detection and actions are unavailable. Restart FilterLight."
     }
   },
   "core.invariant_failed": {
@@ -712,7 +712,7 @@
     "expected": {
       "code": "core.invariant_failed",
       "severity": "Critical",
-      "text": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs."
+      "text": "FilterLight detected an internal state error and stopped processing events. Restart FilterLight."
     }
   },
   "core.no_working_chains": {
@@ -752,7 +752,7 @@
     "expected": {
       "code": "host.event_log_unavailable",
       "severity": "Warning",
-      "text": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight or copy its diagnostic report."
+      "text": "FilterLight could not write to the Windows Event Log. Review active problems in FilterLight."
     }
   },
   "ui.bind_failed": {
@@ -762,7 +762,7 @@
     "expected": {
       "code": "ui.bind_failed",
       "severity": "Error",
-      "text": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray or copy the diagnostic report."
+      "text": "FilterLight could not start its local interface. Configured automations can continue. Retry opening the interface from the tray."
     }
   },
   "ui.setup_unavailable": {
@@ -772,7 +772,7 @@
     "expected": {
       "code": "ui.setup_unavailable",
       "severity": "Critical",
-      "text": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup or copy the diagnostic report."
+      "text": "FilterLight could not open a local interface for first-time setup. Detection and actions require setup. Retry setup."
     }
   },
   "unknown-code": {

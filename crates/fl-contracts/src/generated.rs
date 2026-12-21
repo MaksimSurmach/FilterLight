@@ -991,9 +991,6 @@ pub struct ProblemRemedy {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum ActionKind {
-    #[serde(rename = "CopyDiagnostics")]
-    CopyDiagnostics,
-
     #[serde(rename = "OpenSettings")]
     OpenSettings,
 
@@ -2416,9 +2413,6 @@ pub enum UiMethod {
 
     #[serde(rename = "core.hello")]
     CoreHello,
-
-    #[serde(rename = "diagnostics.export")]
-    DiagnosticsExport,
 
     #[serde(rename = "discovery.scan")]
     DiscoveryScan,

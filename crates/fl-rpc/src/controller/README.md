@@ -7,7 +7,7 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | Method | Named parameters |
 |---|---|
 | core.hello, status.snapshot, status.subscribe, status.unsubscribe | Empty object or omitted |
-| problems.list, health.checkAll, config.get, app.pause, app.resume, plugins.list, diagnostics.export | Empty object or omitted |
+| problems.list, health.checkAll, config.get, app.pause, app.resume, plugins.list | Empty object or omitted |
 | problems.ack, health.check | problemId or subject respectively |
 | config.validate | document |
 | config.patch | revision and patch |
@@ -38,4 +38,4 @@ Pass the configuration revision shown during confirmation to bind a test action 
 
 For asynchronous commands, retain the supplied OperationId when returning Pending. Complete it through Controller::complete_operation. Supply the current actor clock through ApplicationPort::now when reserving a request. Drive Controller::advance with that same clock and include its next deadline when scheduling the actor. A timeout only means the controller could not confirm completion. The domain service still owns its recovery and any accepted storage or device work.
 
-Send the response before draining that caller's notifications. Drain from the registered transport identity only and disconnect when the transport closes. Operation completions remain independent of status subscription, with their own bounded reservations. Never echo credential values. A successful secrets.set result contains a reference field and diagnostics accept only DiagnosticFacts.
+Send the response before draining that caller's notifications. Drain from the registered transport identity only and disconnect when the transport closes. Operation completions remain independent of status subscription, with their own bounded reservations. Never echo credential values. A successful secrets.set result contains a reference field.

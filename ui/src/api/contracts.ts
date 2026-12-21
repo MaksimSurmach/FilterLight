@@ -1,4 +1,3 @@
-import english from "../../../schemas/catalog/en.json";
 import { createContractReader } from "../contract-reader";
 import { createContractValidator } from "../contract-validation";
 import type {
@@ -120,47 +119,6 @@ function readList<T>(decode: (value: unknown) => T) {
 }
 
 // Project only structural facts, even if a future server sends private details.
-function diagnostics(value: unknown) {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.problems) ||
-    !isRecord(value.metrics)
-  )
-    throw new RpcError("rpc.invalid_response");
-  const count = (n: unknown) => {
-    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0)
-      throw new RpcError("rpc.invalid_response");
-    return n;
-  };
-  return JSON.stringify(
-    {
-      revision: count(value.revision),
-      configRevision: count(value.configRevision),
-      mode:
-        ["Live", "Paused", "LogOnly", "DryRun", "TestEvent"].find(
-          (m) => m === value.mode,
-        ) ?? "Unknown",
-      droppedSourceObservations: count(value.metrics.droppedSourceObservations),
-      problems: value.problems.map((p: unknown) => {
-        if (!isRecord(p)) throw new RpcError("rpc.invalid_response");
-        return {
-          code:
-            typeof p.code === "string" &&
-            Object.hasOwn(english.messages, p.code)
-              ? p.code
-              : "Unknown",
-          severity:
-            ["Warning", "Error", "Critical"].find((s) => s === p.severity) ??
-            "Unknown",
-          occurrences: count(p.occurrences),
-        };
-      }),
-    },
-    null,
-    2,
-  );
-}
-
 function completed(_value: unknown): void {
   /* The controller confirmed the request. */
 }
@@ -187,7 +145,6 @@ interface Params {
   "filters.regenerate": { game: Game };
   "sources.restart": { game: Game };
   "sources.recheck": { game: Game };
-  "diagnostics.export": Empty;
   "app.setMode": { mode: Mode };
   "problems.ack": { problemId: string };
   "health.check": { subject: { kind: "Target"; targetId: string } };
@@ -237,7 +194,6 @@ export const decoders = {
   "filters.regenerate": completed,
   "sources.restart": completed,
   "sources.recheck": completed,
-  "diagnostics.export": diagnostics,
   "app.setMode": completed,
   "problems.ack": completed,
   "health.check": completed,

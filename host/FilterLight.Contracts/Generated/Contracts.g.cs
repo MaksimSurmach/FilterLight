@@ -2473,7 +2473,7 @@ namespace FilterLight.Contracts.Generated
 
     public enum ContextConfidence { High, Low, Unknown };
 
-    public enum ActionKind { CopyDiagnostics, OpenSettings, RegenerateFilter, ReplaceSecret, Restart, Retry, SelectFolder };
+    public enum ActionKind { OpenSettings, RegenerateFilter, ReplaceSecret, Restart, Retry, SelectFolder };
 
     public enum Lifecycle { Active, Resolved };
 
@@ -2539,7 +2539,7 @@ namespace FilterLight.Contracts.Generated
     /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
     /// authorization checks still apply.
     /// </summary>
-    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiagnosticsExport, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HaLogin, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
+    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HaLogin, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
 
     public partial struct ContextFlag
     {
@@ -3811,8 +3811,6 @@ namespace FilterLight.Contracts.Generated
             var value = reader.GetString() ?? throw new JsonException();
             switch (value)
             {
-                case "CopyDiagnostics":
-                    return ActionKind.CopyDiagnostics;
                 case "OpenSettings":
                     return ActionKind.OpenSettings;
                 case "RegenerateFilter":
@@ -3833,9 +3831,6 @@ namespace FilterLight.Contracts.Generated
         {
             switch (value)
             {
-                case ActionKind.CopyDiagnostics:
-                    JsonSerializer.Serialize(writer, "CopyDiagnostics", options);
-                    return;
                 case ActionKind.OpenSettings:
                     JsonSerializer.Serialize(writer, "OpenSettings", options);
                     return;
@@ -5262,8 +5257,6 @@ namespace FilterLight.Contracts.Generated
                     return UiMethodEnum.ConfigValidate;
                 case "core.hello":
                     return UiMethodEnum.CoreHello;
-                case "diagnostics.export":
-                    return UiMethodEnum.DiagnosticsExport;
                 case "discovery.scan":
                     return UiMethodEnum.DiscoveryScan;
                 case "filters.generate":
@@ -5356,9 +5349,6 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case UiMethodEnum.CoreHello:
                     JsonSerializer.Serialize(writer, "core.hello", options);
-                    return;
-                case UiMethodEnum.DiagnosticsExport:
-                    JsonSerializer.Serialize(writer, "diagnostics.export", options);
                     return;
                 case UiMethodEnum.DiscoveryScan:
                     JsonSerializer.Serialize(writer, "discovery.scan", options);

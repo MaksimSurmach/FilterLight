@@ -494,8 +494,7 @@ export type ActionKind =
   | "SelectFolder"
   | "RegenerateFilter"
   | "ReplaceSecret"
-  | "Restart"
-  | "CopyDiagnostics";
+  | "Restart";
 
 export type Lifecycle = "Active" | "Resolved";
 
@@ -1214,8 +1213,7 @@ export type UIMethod =
   | "runs.get"
   | "tests.feedback"
   | "secrets.set"
-  | "secrets.delete"
-  | "diagnostics.export";
+  | "secrets.delete";
 
 export interface SchemaTypes {
   "https://filterlight.local/schemas/config/config-document.schema.json": ConfigDocument;

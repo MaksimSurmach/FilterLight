@@ -1,14 +1,7 @@
 // @vitest-environment happy-dom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "../App";
-import { decodeResult } from "../api/contracts";
 import { MemoryCore } from "../testing/memory-core";
 
 afterEach(cleanup);
@@ -68,38 +61,7 @@ test("status scopes detector commands to the game and requires confirmation for 
     method: "filters.regenerate",
     params: { game: "poe1" },
   });
-  click("Export diagnostics");
-  await waitFor(() =>
-    expect(
-      screen.getByLabelText<HTMLTextAreaElement>("Redacted diagnostics").value,
-    ).not.toContain("private test chat"),
-  );
-});
-test("diagnostics exclude unknown fields, event content, paths, usernames and credential-shaped codes", () => {
-  const exported = decodeResult("diagnostics.export", {
-    revision: 3,
-    configRevision: 4,
-    mode: "Live",
-    metrics: { droppedSourceObservations: 7 },
-    problems: [
-      {
-        code: "secret://targets/device",
-        severity: "Error",
-        occurrences: 2,
-        details: {
-          token: "fixture",
-          name: "PrivateName",
-          chat: "private message",
-        },
-      },
-    ],
-    path: "C:/Users/PrivateName",
-  });
-  expect(JSON.parse(exported)).toEqual({
-    revision: 3,
-    configRevision: 4,
-    mode: "Live",
-    droppedSourceObservations: 7,
-    problems: [{ code: "Unknown", severity: "Error", occurrences: 2 }],
-  });
+  expect(
+    screen.queryByRole("button", { name: "Export diagnostics" }),
+  ).toBeNull();
 });
