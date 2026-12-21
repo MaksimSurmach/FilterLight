@@ -236,7 +236,7 @@ impl Trace {
         } = &run.context;
         let mut summary = json!({
             "runId":run_id.0.to_string(), "eventId":event_id.0.to_string(), "eventSeq":scalar(*seq),
-            "game": game(*run_game), "type":"drop", "configRevision":scalar(run.revision.0),
+            "game": game(*run_game), "type":super::projection::event_type(run.kind), "configRevision":scalar(run.revision.0),
             "pipelineId":pipeline.0, "mode":format!("{mode:?}"),
             "startedAt":started_at, "state":"Scheduled", "count":count
         });

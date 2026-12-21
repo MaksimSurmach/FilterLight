@@ -45,14 +45,31 @@ impl<C: Send + 'static> Application<C> {
         source: ContextSource,
         lines: &[&str],
         at: std::time::SystemTime,
+        received: fl_domain::time::MonoTime,
     ) {
-        let ctx = self
-            .observed
-            .logs
-            .entry((source.game, source.session))
-            .or_insert_with(|| SessionContext::new(source));
+        if !self
+            .sessions
+            .get(&source.game)
+            .is_some_and(|sessions| sessions.contains(&source.session))
+        {
+            return;
+        }
+        let verified = super::VerifiedSession {
+            game: source.game,
+            id: source.session,
+        };
         for line in lines {
-            ctx.observe_line(source, line, at);
+            let ctx = self
+                .observed
+                .logs
+                .entry((source.game, source.session))
+                .or_insert_with(|| SessionContext::new(source));
+            let kind = match ctx.observe_line(source, line, at) {
+                ContextUpdate::ZoneChanged => super::EventKind::ZoneChanged,
+                ContextUpdate::Death => super::EventKind::Death,
+                _ => continue,
+            };
+            self.context_event(verified, kind, received);
         }
         self.bump();
     }

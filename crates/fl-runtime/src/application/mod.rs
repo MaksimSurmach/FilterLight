@@ -1,4 +1,4 @@
-//! Single-owner application flow from a verified sound event to a plugin result.
+//! Single-owner application flow from a verified game event to a plugin result.
 
 mod bindings;
 mod commands;
@@ -76,6 +76,7 @@ pub struct Application<C> {
     stopping: bool,
     revision: u64,
     observations: u64,
+    event_seq: u64,
 }
 
 struct SeenEvent {
@@ -171,6 +172,7 @@ impl<C: Send + 'static> Application<C> {
             stopping: false,
             revision: 0,
             observations: 0,
+            event_seq: 0,
         }
     }
 
@@ -349,36 +351,69 @@ impl<C: Send + 'static> Application<C> {
         {
             return;
         }
-        let started_at = stamp(self.clock.utc_now());
         self.observed_sessions.insert(verified.id);
         self.source_observed(verified.game);
         self.observed.verified_open(verified.game);
         self.observations = self.observations.saturating_add(1);
+        self.route_event(
+            verified,
+            Event {
+                id,
+                seq,
+                received_at: received,
+                game: verified.game,
+                kind: EventKind::Drop,
+                name: Some(EventName(event_name)),
+                test: false,
+            },
+        );
+    }
+
+    fn context_event(&mut self, verified: VerifiedSession, kind: EventKind, received_at: MonoTime) {
+        if self.stopping || self.health.suspended {
+            return;
+        }
+        // One log packet may contain multiple facts. Reserve the high bit for derived events.
+        let seq = self.event_seq.saturating_add(1);
+        self.route_event(
+            verified,
+            Event {
+                id: EventId((1 << 63) | seq),
+                seq,
+                received_at,
+                game: verified.game,
+                kind,
+                name: None,
+                test: false,
+            },
+        );
+    }
+
+    fn route_event(&mut self, verified: VerifiedSession, mut event: Event) {
+        self.event_seq = self.event_seq.saturating_add(1).max(event.seq);
+        event.seq = self.event_seq;
+        let started_at = stamp(self.clock.utc_now());
         self.bump();
         if self.events.len() == MAX_RUNS {
             self.events.pop_front();
         }
+        let mut view = json!({
+            "eventId":event.id.0.to_string(),"eventSeq":scalar(event.seq),"game":game(verified.game),
+            "type":projection::event_type(event.kind),"source":projection::event_source(event.kind),
+            "receivedAt":started_at,"verification":"Verified","sessionId":session(&verified.id)
+        });
+        if let Some(name) = &event.name {
+            view["name"] = json!(name.0);
+        }
         self.events.push_back(SeenEvent {
-            id,
-            view: json!({
-                "eventId":id.0.to_string(), "eventSeq":scalar(seq), "game":game(verified.game),
-                "type":"drop", "source":SOUND_SOURCE, "name":event_name, "receivedAt":started_at,
-                "verification":"Verified", "sessionId":session(&verified.id)
-            }),
+            id: event.id,
+            view,
             started_at,
             runs: Vec::new(),
         });
         if let Some(pipeline) = &mut self.pipeline {
             let outputs = self.modes.observe_event(
-                Arc::new(Event {
-                    id,
-                    seq,
-                    received_at: received,
-                    game: verified.game,
-                    kind: EventKind::Drop,
-                    name: Some(EventName(event_name)),
-                    test: false,
-                }),
+                Arc::new(event),
                 SessionSnapshot::Verified {
                     id: verified.id,
                     game: verified.game,
@@ -399,9 +434,20 @@ impl<C: Send + 'static> Application<C> {
     }
 
     pub fn ended(&mut self, verified: VerifiedSession) {
-        if let Some(sessions) = self.sessions.get_mut(&verified.game) {
-            sessions.remove(&verified.id);
-            self.clear_observation(verified.game, verified.id);
+        self.finish_session(verified, true);
+    }
+
+    pub fn retire_session(&mut self, verified: VerifiedSession) {
+        self.finish_session(verified, false);
+    }
+
+    fn finish_session(&mut self, verified: VerifiedSession, observed_exit: bool) {
+        if !self
+            .sessions
+            .get_mut(&verified.game)
+            .is_some_and(|sessions| sessions.remove(&verified.id))
+        {
+            return;
         }
         self.observed_sessions.remove(&verified.id);
         let cancelled = self.modes.cancel_session(verified.id);
@@ -418,6 +464,12 @@ impl<C: Send + 'static> Application<C> {
             &mut self.health.manager.scheduling(&mut self.scheduling, now),
         );
         self.handle(effects.into_iter().map(Work::Effect));
+        // Retire old work first. The exit event keeps the final verified snapshot,
+        // including its session key for deferred windows and device arbitration.
+        if observed_exit {
+            self.context_event(verified, EventKind::GameExited, now);
+        }
+        self.clear_observation(verified.game, verified.id);
         self.bump();
     }
 
@@ -500,7 +552,7 @@ impl<C: Send + 'static> Application<C> {
             })
             .collect();
         for verified in sessions {
-            self.ended(verified);
+            self.retire_session(verified);
         }
         let events = self.plugins.begin_shutdown();
         self.handle(events.into_iter().map(Work::Event));
@@ -561,7 +613,7 @@ impl<C: Send + 'static> Application<C> {
             self.traces.mark_direct_test(run);
         }
         if let RunState::Scheduled(intents) = record.state {
-            let mut event = action_event(&record.context, started_at);
+            let mut event = action_event(&record.context, record.kind, started_at);
             if mode == Mode::TestEvent {
                 event["test"] = json!(true);
                 event["source"] = json!("test");

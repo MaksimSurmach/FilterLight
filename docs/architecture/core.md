@@ -70,6 +70,21 @@ An observation is an immutable host fact. `EventEnvelope` is the normalized core
 with identity, ordering, receipt time, game, source, type, origin and test flag. A drop carries
 the configured sound-event name. A run snapshots the game context used for conditions and
 records its own coalesced count.
+
+The first verified observation of a process lifetime counts as `game_started`, including
+attachment to an already running game. A watcher poll for the same lifetime does not repeat
+it. A confirmed exit cancels older work before dispatching `game_exited` with that lifetime's
+last context. Exit actions and trailing windows can finish after the process is gone.
+Shutdown and removal of a configured executable retire sessions without emitting exits.
+
+Only new supported log lines produce `death` or `zone_changed`. The first recognized zone
+establishes a zone change. A repeated zone or log reset does not trigger a pipeline.
+The core processes a batch in line order and freezes the context after each update.
+These four `game-context` events carry no drop name. They use the high half of the event ID
+space and share a monotonic routing sequence with verified drops. Their receipt time comes
+from the log packet or the process transition. They never qualify a filter sound.
+Log only records matching runs without sending actions. Manual death and zone-change
+verification remains pending in both games.
 [Observation](../../schemas/domain/source-observation.schema.json) ·
 [Event](../../schemas/domain/event-envelope.schema.json) ·
 [Game context](../../schemas/domain/game-context.schema.json)

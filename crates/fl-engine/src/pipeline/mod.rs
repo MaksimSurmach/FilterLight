@@ -87,6 +87,7 @@ pub enum RunState {
 }
 
 pub struct RunRecord {
+    pub kind: EventKind,
     pub revision: Revision,
     pub context: RunCtx,
     pub steps: Vec<TraceStep>,
@@ -160,6 +161,7 @@ struct PendingRun {
 impl PendingRun {
     fn record(&self, state: RunState) -> RunOutput {
         RunOutput::Run(RunRecord {
+            kind: self.event.kind,
             revision: self.snapshot.revision(),
             context: self.context.clone(),
             steps: self.trace.clone(),

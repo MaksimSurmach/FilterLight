@@ -40,6 +40,25 @@ function enter(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+test("changing a named drop to a game event clears the incompatible name filter", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Death alert");
+  enter("Custom event name", "other-drop");
+  click("Add name");
+  enter("Event type", "death");
+  expect(screen.queryByLabelText("Custom event name")).toBeNull();
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  const trigger = core.config.pipelines.at(-1)?.trigger;
+  expect(trigger?.type).toBe("death");
+  expect(trigger?.name).toBeUndefined();
+});
+
 test("visual editor saves multiple configured names, nested conditions and ordered actions", async () => {
   const core = new MemoryCore(true);
   core.config.sounds = {

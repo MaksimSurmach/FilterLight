@@ -327,7 +327,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         }
     }
-    fn context(&mut self, p: &Value) -> Result<()> {
+    fn context(&mut self, p: &Value, received: MonoTime) -> Result<()> {
         if p["kind"] == "iniObservation" {
             self.app.ini(sources::game(p)?, sources::ini(p)?);
             return Ok(());
@@ -352,7 +352,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .iter()
                 .map(|l| l.as_str().ok_or(Fault::Invalid))
                 .collect::<Result<Vec<_>>>()?;
-            self.app.context_lines(source, &lines, at);
+            self.app.context_lines(source, &lines, at, received);
         }
         self.sources.context_recovered(session.game);
         Ok(())
@@ -366,7 +366,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             p["kind"].as_str(),
             Some("iniObservation" | "logLines" | "contextReset")
         ) {
-            if self.context(p).is_err() {
+            if self.context(p, received).is_err() {
                 self.rejected = self.rejected.saturating_add(1);
             }
             return;
@@ -475,7 +475,13 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             "sources.status" if self.state.is_some() => {
                 let effects = self.sources.status(p, &self.document)?;
-                self.effects(effects);
+                // Removing a configured executable retires its session without reporting a process exit.
+                for effect in effects {
+                    match effect {
+                        SessionEffect::Ended(session) => self.app.retire_session(session),
+                        other => self.effects(vec![other]),
+                    }
+                }
                 Ok(json!({}))
             }
             "process.snapshot" | "process.complete" | "process.failed" if self.state.is_some() => {

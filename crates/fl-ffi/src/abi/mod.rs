@@ -157,7 +157,9 @@ impl Core {
         } else {
             let id = self
                 .ids
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                    v.checked_add(1).filter(|id| *id < (1 << 63))
+                })
                 .map_err(|_| Status::Faulted)?;
             let fact = SourceFact {
                 id: EventId(id),

@@ -61,7 +61,7 @@ export function PipelineTriggerEditor({
               const type = eventOptions().find(
                 (option) => option.value === event.currentTarget.value,
               )?.value;
-              if (type) onChange({ ...value, type });
+              if (type) onChange({ ...value, type, name: undefined });
             }}
           >
             {eventOptions().map(({ value, label }) => (
@@ -74,88 +74,104 @@ export function PipelineTriggerEditor({
       </div>
       {value.type !== "drop" && (
         <p className="muted">
-          Only item drops are detected automatically. Use Dry Run to simulate
-          this event type.
+          {value.type === "game_started" || value.type === "game_exited"
+            ? "Each verified game session triggers once. Attaching to a running game counts as a start."
+            : "Requires a connected Client.txt log. Only new supported game lines trigger this event."}
         </p>
       )}
-      <fieldset className="pipeline-events">
-        <legend>Event names</legend>
-        <p className="muted">
-          {names.length
-            ? `${names.length} selected. Any selected name can trigger this pipeline.`
-            : "Any event name matches."}
-        </p>
-        {value.type === "drop" && groups.length > 0 && (
-          <div className="toolbar">
-            {groups.map(({ game, names: groupNames }) => {
-              const included = groupNames.every((name) => names.includes(name));
-              return (
-                <button
-                  type="button"
-                  key={game}
-                  disabled={included}
-                  onClick={() =>
-                    setNames([...new Set([...names, ...groupNames])])
-                  }
-                >
-                  Add all {gameNames[game]} names
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {(value.type === "drop" ? choices : names).length > 0 && (
-          <div className="pipeline-event-list">
-            {(value.type === "drop" ? choices : names).map((name) => (
-              <label className="check" key={name}>
-                <input
-                  type="checkbox"
-                  checked={names.includes(name)}
-                  onChange={(event) =>
-                    setNames(
-                      event.currentTarget.checked
-                        ? [...names, name]
-                        : names.filter((selected) => selected !== name),
-                    )
-                  }
-                />
-                {name}
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="toolbar pipeline-name-entry">
-          <Field label="Custom event name">
-            <input
-              value={custom}
-              placeholder="currency-drop"
-              spellCheck={false}
-              onChange={(event) => setCustom(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && canAdd) {
-                  setNames([...names, customName]);
-                  setCustom("");
-                }
-              }}
-            />
-          </Field>
-          <button
-            type="button"
-            disabled={!canAdd}
-            onClick={() => {
-              setNames([...names, customName]);
-              setCustom("");
-            }}
-          >
-            Add name
+      {value.type !== "drop" && names.length > 0 && (
+        <div className="toolbar">
+          <span>
+            Automatic game events have no drop name. Remove the name filter to
+            match them.
+          </span>
+          <button type="button" onClick={() => setNames([])}>
+            Remove name filter
           </button>
-          {names.length > 0 && (
-            <button type="button" onClick={() => setNames([])}>
-              Match any name
-            </button>
-          )}
         </div>
-      </fieldset>
+      )}
+      {value.type === "drop" && (
+        <fieldset className="pipeline-events">
+          <legend>Event names</legend>
+          <p className="muted">
+            {names.length
+              ? `${names.length} selected. Any selected name can trigger this pipeline.`
+              : "Any event name matches."}
+          </p>
+          {groups.length > 0 && (
+            <div className="toolbar">
+              {groups.map(({ game, names: groupNames }) => {
+                const included = groupNames.every((name) =>
+                  names.includes(name),
+                );
+                return (
+                  <button
+                    type="button"
+                    key={game}
+                    disabled={included}
+                    onClick={() =>
+                      setNames([...new Set([...names, ...groupNames])])
+                    }
+                  >
+                    Add all {gameNames[game]} names
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {choices.length > 0 && (
+            <div className="pipeline-event-list">
+              {choices.map((name) => (
+                <label className="check" key={name}>
+                  <input
+                    type="checkbox"
+                    checked={names.includes(name)}
+                    onChange={(event) =>
+                      setNames(
+                        event.currentTarget.checked
+                          ? [...names, name]
+                          : names.filter((selected) => selected !== name),
+                      )
+                    }
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          )}
+          <div className="toolbar pipeline-name-entry">
+            <Field label="Custom event name">
+              <input
+                value={custom}
+                placeholder="currency-drop"
+                spellCheck={false}
+                onChange={(event) => setCustom(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && canAdd) {
+                    setNames([...names, customName]);
+                    setCustom("");
+                  }
+                }}
+              />
+            </Field>
+            <button
+              type="button"
+              disabled={!canAdd}
+              onClick={() => {
+                setNames([...names, customName]);
+                setCustom("");
+              }}
+            >
+              Add name
+            </button>
+            {names.length > 0 && (
+              <button type="button" onClick={() => setNames([])}>
+                Match any name
+              </button>
+            )}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }
