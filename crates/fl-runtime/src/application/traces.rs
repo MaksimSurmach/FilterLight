@@ -105,6 +105,11 @@ impl Traces {
                 "stageId": step.stage.0,
                 "decision": decision
             });
+            if !step.count_checks.is_empty() {
+                view["countChecks"]=Value::Array(step.count_checks.iter().map(|check|json!({
+                    "actual":check.actual, "op":check.op, "value":check.value, "matched":check.matched
+                })).collect());
+            }
             if let Some(reason) = reason {
                 view["reason"] = json!(reason);
             }

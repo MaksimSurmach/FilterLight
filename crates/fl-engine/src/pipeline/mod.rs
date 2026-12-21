@@ -6,7 +6,7 @@ pub use compile::{
     ActionBinding, BindingError, CompileError, CompileFailure, CompileMode, ManifestRegistry,
     PipelineIssue, PipelineSet, compile,
 };
-pub use stage::EventKind;
+pub use stage::{CountCheck, EventKind};
 
 pub use crate::intents::ScheduledIntent as PreparedIntent;
 use fl_domain::action::Intent;
@@ -15,7 +15,7 @@ use fl_domain::ids::{
     EventId, EventName, Game, IdSource, IntentId, PipelineId, Revision, RunId, SessionId, StageId,
 };
 use fl_domain::pipeline::{
-    DropReason, Fact, GameContext, RunCtx, Stage, StageDecision, StageFault, StageState,
+    DropReason, Fact, GameContext, RunCtx, StageDecision, StageFault, StageState,
 };
 use fl_domain::time::MonoTime;
 use stage::{CompiledStage, Edge, StageInvocation, StageKind};
@@ -76,6 +76,7 @@ pub struct TraceStep {
     pub stage: StageId,
     pub at: MonoTime,
     pub decision: Result<StageDecision, StageFault>,
+    pub count_checks: Vec<CountCheck>,
 }
 
 pub enum RunState {
@@ -169,12 +170,18 @@ impl PendingRun {
         })
     }
 
-    fn trace(&mut self, stage: StageId, decision: Result<StageDecision, StageFault>) {
+    fn trace(
+        &mut self,
+        stage: StageId,
+        decision: Result<StageDecision, StageFault>,
+        count_checks: Vec<CountCheck>,
+    ) {
         if self.trace.len() < MAX_TRACE_STEPS {
             self.trace.push(TraceStep {
                 stage,
                 at: self.context.now,
                 decision,
+                count_checks,
             });
         }
     }
@@ -534,15 +541,16 @@ impl PipelineRuntime {
             let slots = self.slots.len();
             let existing = self.slots.get_mut(&key);
             if existing.is_none() && exceeds_limits(stage, slots, self.held) {
-                run.trace(stage.id.clone(), Err(StageFault::Capacity));
+                run.trace(stage.id.clone(), Err(StageFault::Capacity), Vec::new());
                 run.report(PipelineProblem::WindowLimit, outputs);
                 return;
             }
 
             let mut fresh = StageState::Empty;
             let state = existing.map_or(&mut fresh, |slot| &mut slot.state);
-            let decision = invocation.process(&mut run.context, state);
-            run.trace(stage.id.clone(), decision);
+            let mut checks = Vec::new();
+            let decision = invocation.process_traced(&mut run.context, state, &mut checks);
+            run.trace(stage.id.clone(), decision, checks);
             match decision {
                 Ok(StageDecision::Continue) => match fresh {
                     StageState::Empty => {}

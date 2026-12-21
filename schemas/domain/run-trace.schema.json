@@ -82,6 +82,22 @@
         "state": { "$ref": "#/definitions/runState" },
         "stageId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
         "intentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+        "countChecks": {
+          "description": "First eight count comparisons evaluated at this stage, in evaluation order.",
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "title": "CountCheck",
+            "type": "object",
+            "required": ["actual", "op", "value", "matched"],
+            "properties": {
+              "actual": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "op": { "type": "string" },
+              "value": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "matched": { "type": "boolean" }
+            }
+          }
+        },
         "decision": {
           "type": "string",
           "enum": ["Continue", "Drop", "Hold"]

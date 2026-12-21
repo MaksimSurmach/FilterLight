@@ -103,7 +103,7 @@
     },
     "condition": {
       "title": "PipelineCondition",
-      "description": "Exactly one logical operator or typed equality per node. Missing or unknown context propagates Unknown through logical operators.",
+      "description": "Exactly one logical operator or typed comparison per node. Missing or unknown context propagates Unknown through logical operators.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -118,7 +118,18 @@
         "event.game": { "$ref": "#/definitions/game" },
         "event.type": { "$ref": "#/definitions/eventType" },
         "event.name": { "$ref": "#/definitions/identifier" },
-        "event.test": { "type": "boolean" }
+        "event.test": { "type": "boolean" },
+        "event.count": {
+          "title": "EventCountCondition",
+          "description": "Count entering this stage. Starts at one and includes earlier closed trailing windows.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "value"],
+          "properties": {
+            "op": { "title": "CountOperator", "type": "string", "enum": ["gte", "gt", "eq", "lt", "lte"] },
+            "value": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+          }
+        }
       }
     },
     "action": {

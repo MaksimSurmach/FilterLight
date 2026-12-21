@@ -101,7 +101,25 @@ pub(super) fn compile_stage(stage: &wire::PipelineStage) -> Result<CompiledStage
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum CountOp {
+    Gte,
+    Gt,
+    Eq,
+    Lt,
+    Lte,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CountCheck {
+    pub actual: u32,
+    pub op: &'static str,
+    pub value: u32,
+    pub matched: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Condition {
+    Count(CountOp, u32),
     All(Vec<Condition>),
     Any(Vec<Condition>),
     Not(Box<Condition>),
@@ -131,6 +149,7 @@ impl Condition {
             condition.event_name.is_some(),
             condition.event_type.is_some(),
             condition.event_test.is_some(),
+            condition.event_count.is_some(),
         ];
         if fields.into_iter().filter(|present| *present).count() != 1 {
             return Err(bad);
@@ -171,14 +190,48 @@ impl Condition {
         if let Some(value) = &condition.event_type {
             return Ok(Self::Type(value.into()));
         }
+        if let Some(count) = &condition.event_count {
+            let op = match count.op {
+                wire::CountOperator::Gte => CountOp::Gte,
+                wire::CountOperator::Gt => CountOp::Gt,
+                wire::CountOperator::Eq => CountOp::Eq,
+                wire::CountOperator::Lt => CountOp::Lt,
+                wire::CountOperator::Lte => CountOp::Lte,
+            };
+            let value = u32::try_from(count.value)
+                .ok()
+                .filter(|v| *v > 0)
+                .ok_or(bad)?;
+            return Ok(Self::Count(op, value));
+        }
         condition.event_test.map(Self::Test).ok_or(bad)
     }
 
-    fn evaluate(&self, event: &Event, run: &RunCtx) -> Fact<bool> {
+    fn evaluate(&self, event: &Event, run: &RunCtx, checks: &mut Vec<CountCheck>) -> Fact<bool> {
         match self {
-            Self::All(children) => fold(children, false, event, run),
-            Self::Any(children) => fold(children, true, event, run),
-            Self::Not(child) => equal(fact_ref(&child.evaluate(event, run)), &false),
+            Self::Count(op, value) => {
+                let actual = run.count;
+                let value = *value;
+                let (op, matched) = match op {
+                    CountOp::Gte => ("gte", actual >= value),
+                    CountOp::Gt => ("gt", actual > value),
+                    CountOp::Eq => ("eq", actual == value),
+                    CountOp::Lt => ("lt", actual < value),
+                    CountOp::Lte => ("lte", actual <= value),
+                };
+                if checks.len() < 8 {
+                    checks.push(CountCheck {
+                        actual,
+                        op,
+                        value,
+                        matched,
+                    })
+                }
+                Fact::Known(matched)
+            }
+            Self::All(children) => fold(children, false, event, run, checks),
+            Self::Any(children) => fold(children, true, event, run, checks),
+            Self::Not(child) => equal(fact_ref(&child.evaluate(event, run, checks)), &false),
             Self::Town(value) => equal(fact_ref(&run.context.is_town), value),
             Self::Hideout(value) => equal(fact_ref(&run.context.is_hideout), value),
             Self::Zone(value) => equal(fact_ref(&run.context.zone), value),
@@ -204,10 +257,16 @@ fn equal<T: PartialEq>(actual: Fact<&T>, expected: &T) -> Fact<bool> {
     }
 }
 
-fn fold(children: &[Condition], decisive: bool, event: &Event, run: &RunCtx) -> Fact<bool> {
+fn fold(
+    children: &[Condition],
+    decisive: bool,
+    event: &Event,
+    run: &RunCtx,
+    checks: &mut Vec<CountCheck>,
+) -> Fact<bool> {
     let mut unknown = false;
     for child in children {
-        match child.evaluate(event, run) {
+        match child.evaluate(event, run, checks) {
             Fact::Known(value) if value == decisive => return Fact::Known(decisive),
             Fact::Unknown => unknown = true,
             Fact::Known(_) => {}
@@ -237,6 +296,17 @@ impl Stage for StageInvocation<'_> {
         run: &mut RunCtx,
         state: &mut StageState,
     ) -> Result<StageDecision, StageFault> {
+        self.process_traced(run, state, &mut Vec::new())
+    }
+}
+
+impl StageInvocation<'_> {
+    pub(super) fn process_traced(
+        &self,
+        run: &mut RunCtx,
+        state: &mut StageState,
+        checks: &mut Vec<CountCheck>,
+    ) -> Result<StageDecision, StageFault> {
         match &self.stage.kind {
             StageKind::RequireSession => Ok(
                 if run.session.is_some()
@@ -252,7 +322,7 @@ impl Stage for StageInvocation<'_> {
             StageKind::Condition {
                 condition,
                 pass_unknown,
-            } => Ok(match condition.evaluate(self.event, run) {
+            } => Ok(match condition.evaluate(self.event, run, checks) {
                 Fact::Known(true) => StageDecision::Continue,
                 Fact::Known(false) => StageDecision::Drop(DropReason::ConditionFalse),
                 Fact::Unknown if *pass_unknown => StageDecision::Continue,

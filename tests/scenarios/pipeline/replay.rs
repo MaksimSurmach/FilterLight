@@ -248,6 +248,57 @@ fn trailing_emits_final_count_using_held_context_and_approved_deadline_offset() 
 }
 
 #[test]
+fn count_threshold_uses_the_closed_name_group_and_cancels_with_its_session() {
+    let count = condition(json!({"event.count":{"op":"gte","value":3}}));
+    let mut pipeline =
+        PipelineRuntime::new(fixture_set(1, vec![window(5000, "trailing", true), count]));
+    let mut ids = Ids::default();
+    for (at, name) in [
+        (0, "chaos"),
+        (100, "divine"),
+        (200, "chaos"),
+        (300, "divine"),
+        (4999, "chaos"),
+    ] {
+        assert!(scheduled(&feed(&mut pipeline, &mut ids, at, name)).is_empty());
+    }
+    let boundary = feed(&mut pipeline, &mut ids, 5000, "chaos");
+    let runs = scheduled(&boundary);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].context.count, 3);
+    assert_eq!(runs[0].context.name, Some(EventName("chaos".into())));
+    let below = pipeline.advance(ms(5100), &mut ids);
+    assert!(
+        matches!(below.as_slice(),[RunOutput::Run(run)] if matches!(run.state,RunState::Dropped(DropReason::ConditionFalse)) && run.context.count==2)
+    );
+    feed(&mut pipeline, &mut ids, 5200, "chaos");
+    feed(&mut pipeline, &mut ids, 5300, "chaos");
+    let SessionSnapshot::Verified { id, .. } = session(Game::Poe1, 7) else {
+        panic!("session")
+    };
+    let cancelled = pipeline.cancel_session(id);
+    assert!(
+        matches!(cancelled.as_slice(),[RunOutput::Run(run)] if matches!(run.state,RunState::Dropped(DropReason::SessionEnded)))
+    );
+    assert!(pipeline.advance(ms(10000), &mut ids).is_empty());
+}
+
+#[test]
+fn count_before_grouping_or_on_the_leading_edge_is_one() {
+    for mut stages in [vec![], vec![window(5000, "leading", false)]] {
+        stages.push(condition(json!({"all":[
+            {"event.count":{"op":"eq","value":1}},
+            {"event.count":{"op":"lt","value":2}},
+            {"event.count":{"op":"lte","value":1}},
+            {"not":{"event.count":{"op":"gt","value":1}}}
+        ]})));
+        let mut pipeline = PipelineRuntime::new(fixture_set(1, stages));
+        let out = feed(&mut pipeline, &mut Ids::default(), 0, "chaos");
+        assert_eq!(scheduled(&out).len(), 1);
+    }
+}
+
+#[test]
 fn boundary_belongs_to_next_window() {
     let mut pipeline = running(500, "leading", false);
     let outputs = replay(&mut pipeline, &mut Ids::default(), [0, 499, 500], 1000);

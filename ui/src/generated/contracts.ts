@@ -151,7 +151,7 @@ export type Edge = "leading" | "trailing";
 export type GroupBy = "name";
 
 /**
- * Exactly one logical operator or typed equality per node. Missing or unknown context
+ * Exactly one logical operator or typed comparison per node. Missing or unknown context
  * propagates Unknown through logical operators.
  */
 export interface PipelineCondition {
@@ -160,12 +160,26 @@ export interface PipelineCondition {
   "context.isHideout"?: boolean;
   "context.isTown"?: boolean;
   "context.zone"?: string;
+  /**
+   * Count entering this stage. Starts at one and includes earlier closed trailing windows.
+   */
+  "event.count"?: EventCountCondition;
   "event.game"?: Game;
   "event.name"?: string;
   "event.test"?: boolean;
   "event.type"?: EventType;
   not?: PipelineCondition;
 }
+
+/**
+ * Count entering this stage. Starts at one and includes earlier closed trailing windows.
+ */
+export interface EventCountCondition {
+  op: CountOperator;
+  value: number;
+}
+
+export type CountOperator = "gte" | "gt" | "eq" | "lt" | "lte";
 
 export type Game = "poe1" | "poe2";
 
@@ -711,6 +725,10 @@ export type State =
   | "Skipped";
 
 export interface RunTraceStep {
+  /**
+   * First eight count comparisons evaluated at this stage, in evaluation order.
+   */
+  countChecks?: CountCheck[];
   decision?: Decision;
   intentId?: string;
   /**
@@ -721,6 +739,14 @@ export interface RunTraceStep {
   reason?: string;
   stageId?: string;
   state?: RunState;
+  [property: string]: unknown;
+}
+
+export interface CountCheck {
+  actual: number;
+  matched: boolean;
+  op: string;
+  value: number;
   [property: string]: unknown;
 }
 

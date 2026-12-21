@@ -613,7 +613,14 @@ fn shutting_down_cancels_the_held_continuation_and_releases_the_target() {
 fn trailing_burst_delivers_one_action_with_the_frozen_count() {
     pause(async {
         let mut harness = Harness::new(false);
-        harness.configure(&document(2, false, true), 1);
+        let mut doc = document(2, false, true);
+        doc["pipelines"][0]["stages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "stageId":"min_count","use":"condition","if":{"event.count":{"op":"gte","value":2}}
+            }));
+        harness.configure(&doc, 1);
         harness.drain().await;
         harness.app.game_started(fixture_session());
         harness.verified(10);
@@ -626,6 +633,17 @@ fn trailing_burst_delivers_one_action_with_the_frozen_count() {
         let view = harness.app.snapshot();
         validate_snapshot(&view);
         assert_eq!(view["metrics"]["verifiedObservations"], 2);
+        let check = view["runTraces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|run| run["steps"].as_array().unwrap())
+            .find(|step| step["stageId"] == "min_count")
+            .unwrap();
+        assert_eq!(
+            check["countChecks"],
+            json!([{"actual":2,"op":"gte","value":2,"matched":true}])
+        );
         let calls = harness.calls.lock().unwrap();
         assert_eq!(calls.payloads.len(), 1);
         assert_eq!(calls.payloads[0]["event"]["count"], 2);

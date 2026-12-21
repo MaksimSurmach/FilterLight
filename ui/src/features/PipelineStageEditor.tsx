@@ -11,6 +11,7 @@ const operators = [
   ["event.type", "Event type", { "event.type": "drop" }],
   ["event.name", "Event name", { "event.name": "" }],
   ["event.test", "Test event", { "event.test": false }],
+  ["event.count", "Event count", { "event.count": { op: "gte", value: 3 } }],
   ["all", "All of these", { all: [{ "context.isTown": false }] }],
   ["any", "Any of these", { any: [{ "context.isTown": false }] }],
   ["not", "Negate", { not: { "context.isTown": true } }],
@@ -20,6 +21,16 @@ const operators = [
   PipelineCondition,
 ])[];
 
+const countLimits =
+  pipelineSchema.definitions.condition.properties["event.count"].properties
+    .value;
+const countComparisons = [
+  ["gte", "At least"],
+  ["gt", "More than"],
+  ["eq", "Exactly"],
+  ["lt", "Less than"],
+  ["lte", "At most"],
+] as const;
 const maxDepth = 8; // Mirrors the core's condition compiler.
 type Operator = (typeof operators)[number][0];
 
@@ -54,6 +65,7 @@ function ConditionEditor({
     operators.find(([key]) => value[key] !== undefined)?.[0] ??
     "context.isTown";
   const choices = choicesFor(operator);
+  const count = value["event.count"];
   const grouping = operator === "all" || operator === "any";
   const children = grouping ? (value[operator] ?? []) : [];
   return (
@@ -83,6 +95,49 @@ function ConditionEditor({
             ))}
           </select>
         </Field>
+        {count && (
+          <>
+            <Field label="Comparison">
+              <select
+                value={count.op}
+                onChange={(event) => {
+                  const op = countComparisons.find(
+                    ([key]) => key === event.currentTarget.value,
+                  )?.[0];
+                  if (op) change({ "event.count": { ...count, op } });
+                }}
+              >
+                {countComparisons.map(([op, label]) => (
+                  <option key={op} value={op}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Count threshold">
+              <input
+                type="number"
+                step={1}
+                min={countLimits.minimum}
+                max={countLimits.maximum}
+                value={count.value || ""}
+                required
+                onChange={(event) =>
+                  change({
+                    "event.count": {
+                      ...count,
+                      value: event.currentTarget.valueAsNumber || 0,
+                    },
+                  })
+                }
+              />
+            </Field>
+            <p className="muted">
+              Each event starts at 1. To count a group, place this IF after
+              Group events and choose “At the end of the window”.
+            </p>
+          </>
+        )}
         {choices.length > 0 && (
           <Field label="Equals">
             <select

@@ -59,6 +59,29 @@ test("changing a named drop to a game event clears the incompatible name filter"
   expect(trigger?.name).toBeUndefined();
 });
 
+test("a count comparison can follow a fixed trailing group", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Currency streak");
+  click("Group events");
+  enter("Window (ms)", "5000");
+  enter("When to continue", "trailing");
+  click("Add IF");
+  enter("Condition", "event.count");
+  enter("Comparison", "gte");
+  enter("Count threshold", "4");
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    { use: "coalesce", windowMs: 5000, edge: "trailing" },
+    { use: "condition", if: { "event.count": { op: "gte", value: 4 } } },
+  ]);
+});
+
 test("visual editor saves multiple configured names, nested conditions and ordered actions", async () => {
   const core = new MemoryCore(true);
   core.config.sounds = {

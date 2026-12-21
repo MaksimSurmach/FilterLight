@@ -338,7 +338,7 @@ namespace FilterLight.Contracts.Generated
     }
 
     /// <summary>
-    /// Exactly one logical operator or typed equality per node. Missing or unknown context
+    /// Exactly one logical operator or typed comparison per node. Missing or unknown context
     /// propagates Unknown through logical operators.
     /// </summary>
     public partial class PipelineCondition
@@ -363,6 +363,13 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("context.zone")]
         public string? ContextZone { get; set; }
 
+        /// <summary>
+        /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("event.count")]
+        public EventCountCondition? EventCount { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("event.game")]
         public Game? EventGame { get; set; }
@@ -382,6 +389,20 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("not")]
         public PipelineCondition? Not { get; set; }
+    }
+
+    /// <summary>
+    /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+    /// </summary>
+    public partial class EventCountCondition
+    {
+        [JsonRequired]
+        [JsonPropertyName("op")]
+        public required CountOperator Op { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("value")]
+        public required long Value { get; set; }
     }
 
     public partial class PipelineTrigger
@@ -1385,6 +1406,13 @@ namespace FilterLight.Contracts.Generated
 
     public partial class RunTraceStep
     {
+        /// <summary>
+        /// First eight count comparisons evaluated at this stage, in evaluation order.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("countChecks")]
+        public CountCheck[]? CountChecks { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("decision")]
         public Decision? Decision { get; set; }
@@ -1415,6 +1443,25 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("state")]
         public RunState? State { get; set; }
+    }
+
+    public partial class CountCheck
+    {
+        [JsonRequired]
+        [JsonPropertyName("actual")]
+        public required long Actual { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("matched")]
+        public required bool Matched { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("op")]
+        public required string Op { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("value")]
+        public required long Value { get; set; }
     }
 
     /// <summary>
@@ -2233,6 +2280,8 @@ namespace FilterLight.Contracts.Generated
 
     public enum GroupBy { Name };
 
+    public enum CountOperator { Eq, Gt, Gte, Lt, Lte };
+
     public enum Game { Poe1, Poe2 };
 
     public enum EventType { Death, Drop, GameExited, GameStarted, ZoneChanged };
@@ -2408,6 +2457,7 @@ namespace FilterLight.Contracts.Generated
                 FilterSourceKindConverter.Singleton,
                 EdgeConverter.Singleton,
                 GroupByConverter.Singleton,
+                CountOperatorConverter.Singleton,
                 GameConverter.Singleton,
                 EventTypeConverter.Singleton,
                 UnknownContextConverter.Singleton,
@@ -2705,6 +2755,55 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly GroupByConverter Singleton = new GroupByConverter();
+    }
+
+    internal class CountOperatorConverter : JsonConverter<CountOperator>
+    {
+        public override bool CanConvert(Type t) => t == typeof(CountOperator);
+
+        public override CountOperator Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "eq":
+                    return CountOperator.Eq;
+                case "gt":
+                    return CountOperator.Gt;
+                case "gte":
+                    return CountOperator.Gte;
+                case "lt":
+                    return CountOperator.Lt;
+                case "lte":
+                    return CountOperator.Lte;
+            }
+            throw new Exception("Cannot unmarshal type CountOperator");
+        }
+
+        public override void Write(Utf8JsonWriter writer, CountOperator value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case CountOperator.Eq:
+                    JsonSerializer.Serialize(writer, "eq", options);
+                    return;
+                case CountOperator.Gt:
+                    JsonSerializer.Serialize(writer, "gt", options);
+                    return;
+                case CountOperator.Gte:
+                    JsonSerializer.Serialize(writer, "gte", options);
+                    return;
+                case CountOperator.Lt:
+                    JsonSerializer.Serialize(writer, "lt", options);
+                    return;
+                case CountOperator.Lte:
+                    JsonSerializer.Serialize(writer, "lte", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type CountOperator");
+        }
+
+        public static readonly CountOperatorConverter Singleton = new CountOperatorConverter();
     }
 
     internal class GameConverter : JsonConverter<Game>
