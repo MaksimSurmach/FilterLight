@@ -13,16 +13,18 @@ internal sealed class FilterRecovery
 {
     private string? pending;
     private string? attempted;
+    private TimeSpan firstSeen;
 
-    internal bool Ready(string? digest)
+    internal bool Ready(string? digest, TimeSpan now)
     {
         if (digest is null || digest != pending)
         {
             pending = digest;
+            firstSeen = now;
             attempted = null;
             return false;
         }
-        if (digest == attempted) return false;
+        if (digest == attempted || now - firstSeen < TimeSpan.FromSeconds(3)) return false;
         attempted = digest;
         return true;
     }
@@ -42,6 +44,8 @@ internal sealed partial class HostApplication
     {
         Dictionary<string, FilterRecovery> candidates = new(StringComparer.Ordinal);
         long reviewedRevision = -1;
+        Dictionary<string, long> lastCheck = new(StringComparer.Ordinal);
+        var clock = Stopwatch.StartNew();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
         {
@@ -63,7 +67,16 @@ internal sealed partial class HostApplication
                     if (activity.Source.Running is RunningSource running)
                     {
                         candidates.Remove(key);
-                        if (!running.AssetsChanged) continue;
+                        if (!running.AssetsChanged)
+                        {
+                            int interval = GameSettings.Interval(GameSettings.Property(committed, "health"), "sourceIntervalSec", 10, 600, 60);
+                            if (!lastCheck.TryGetValue(key, out long previous) || Stopwatch.GetElapsedTime(previous).TotalSeconds >= interval)
+                            {
+                                lastCheck[key] = Stopwatch.GetTimestamp();
+                                await running.CheckHealthAsync(ct).ConfigureAwait(false);
+                            }
+                            continue;
+                        }
                         // Release file watches before integrity checks can open or repair a WAV.
                         var current = GameSettings.Read(committed, key, assets);
                         await ReplaceSourceAsync(adapter, key, current, revision, publish: false, ct).ConfigureAwait(false);
@@ -75,7 +88,7 @@ internal sealed partial class HostApplication
                     if (!candidates.TryGetValue(key, out var candidate))
                         candidates[key] = candidate = new FilterRecovery();
                     var digest = FilterRecovery.Digest(game.OriginalFilter);
-                    if (!candidate.Ready(digest)) continue;
+                    if (!candidate.Ready(digest, clock.Elapsed)) continue;
                     await ReplaceSourceAsync(adapter, key, game with { RecoveryHash = digest }, revision, publish: true, ct)
                         .ConfigureAwait(false);
                 }

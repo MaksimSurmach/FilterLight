@@ -75,18 +75,19 @@ public sealed class PublishTests : IDisposable
     public void RecoveryWaitsForStableSnapshotsAndDoesNotLoopOnRejectedInput()
     {
         var watch = new FilterRecovery();
-        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(0)));
         File.WriteAllText(Original, "");
-        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(1)));
         File.WriteAllText(Original, "Show\n    BaseType");
-        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(2)));
         File.AppendAllText(Original, " Orb\n");
         var final = FilterRecovery.Digest(Original);
-        Assert.False(watch.Ready(final));
-        Assert.True(watch.Ready(final));
-        Assert.False(watch.Ready(final));
-        Assert.False(watch.Ready(null));
-        Assert.False(watch.Ready(final));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(3000)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(5999)));
+        Assert.True(watch.Ready(final, TimeSpan.FromMilliseconds(6000)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(9000)));
+        Assert.False(watch.Ready(null, TimeSpan.FromSeconds(12)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(15000)));
     }
 
     [Fact]
