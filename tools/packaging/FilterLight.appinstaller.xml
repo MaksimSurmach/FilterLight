@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppInstaller xmlns="http://schemas.microsoft.com/appx/appinstaller/2021"
+              Version="1.0.0.0" Uri="https://example.invalid/FilterLight.appinstaller">
+  <MainPackage Name="FilterLight" Publisher="CN=FilterLight" Version="1.0.0.0" ProcessorArchitecture="x64"
+               Uri="https://example.invalid/FilterLight-1.0.0.0-win-x64.msix" />
+  <UpdateSettings>
+    <OnLaunch HoursBetweenUpdateChecks="24" ShowPrompt="false" />
+  </UpdateSettings>
+</AppInstaller>
