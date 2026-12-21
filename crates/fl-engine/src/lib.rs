@@ -17,4 +17,3 @@ pub mod sessions;
 pub mod sources;
 pub mod state;
 pub mod targets;
-pub mod timers;

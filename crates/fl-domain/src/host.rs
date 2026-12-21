@@ -29,12 +29,6 @@ pub struct HostRequest {
     pub deadline: MonoTime,
 }
 
-pub trait HostPort: Send + Sync {
-    /// Nonblocking. Success transfers ownership to the host until completion or timeout.
-    /// The caller reserves completion capacity before submitting a request.
-    fn submit(&self, request: HostRequest) -> Result<OperationId, SubmitFault>;
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum HostFault {
     #[error("operation timed out")]

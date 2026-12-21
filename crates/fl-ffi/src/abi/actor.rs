@@ -155,7 +155,6 @@ impl Actor {
                 }
             }
             Effect::SequenceExhausted => self.health.fault.store(true, Ordering::Release),
-            Effect::Timer(_) => {}
         }
     }
 
