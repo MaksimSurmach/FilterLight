@@ -185,9 +185,14 @@ export class MemoryCore implements CoreClient {
           if (
             !isRecord(operation) ||
             typeof operation.path !== "string" ||
-            !["/games", "/filters", "/targets", "/pipelines", "/ui"].includes(
-              operation.path,
-            )
+            ![
+              "/games",
+              "/filters",
+              "/sounds",
+              "/targets",
+              "/pipelines",
+              "/ui",
+            ].includes(operation.path)
           )
             throw new RpcError("rpc.invalid_params");
           Object.defineProperty(next, operation.path.slice(1), {
