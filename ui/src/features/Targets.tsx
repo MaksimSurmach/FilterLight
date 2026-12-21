@@ -20,6 +20,7 @@ import {
   textValue,
 } from "../shared/ui";
 import { useTask } from "../shared/useTask";
+import { AutomationList } from "./AutomationList";
 import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
 import {
   type ConfigActions,
@@ -301,12 +302,14 @@ function TargetForm({
   config,
   lighting,
   original,
+  duplicate,
   health,
   actions,
   onSaved,
 }: {
   config: ConfigDocument;
   original?: TargetConfig;
+  duplicate?: TargetConfig;
   lighting: boolean;
   health?: TargetView["health"];
   actions: ConfigActions;
@@ -317,6 +320,7 @@ function TargetForm({
   const [editing] = useState(!!original);
   const [draft, setDraft] = useState<TargetConfig>(
     original ??
+      duplicate ??
       (lighting
         ? {
             id: config.targets.some((t) => t.id === "ha") ? "" : "ha",
@@ -785,11 +789,27 @@ export function Targets({
       : config.targets[0]
     )?.id ?? "",
   );
+  const [dirty, setDirty] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [duplicate, setDuplicate] = useState<TargetConfig>();
   const [newLighting, setNewLighting] = useState(lighting);
   const [savedRevision, setSavedRevision] = useState<number>();
   // A concurrent refresh can delay the saved target's arrival in props.
   const current =
     savedRevision === undefined || config.revision >= savedRevision;
+  function select(next: string, base?: ConfigDocument, copy?: TargetConfig) {
+    if (
+      dirty &&
+      base === config &&
+      !window.confirm("Discard unsaved target edits?")
+    )
+      return;
+    setId(next);
+    setDirty(false);
+    setVersion((old) => old + 1);
+    setDuplicate(copy);
+    setSavedRevision(undefined);
+  }
   const selected = config.targets.find((target) => target.id === id);
   const health = targets.find(
     (target) => target.targetId === selected?.id,
@@ -802,7 +822,7 @@ export function Targets({
           <button
             type="button"
             onClick={() => {
-              setId("");
+              select("", config);
               setNewLighting(false);
               setSavedRevision(undefined);
             }}
@@ -811,27 +831,18 @@ export function Targets({
           </button>
         }
       >
-        {!config.targets.length ? (
+        {!config.targets.length && (
           <p className="empty">No manual targets configured.</p>
-        ) : (
-          <ul className="selection-list">
-            {config.targets.map((target) => (
-              <li key={target.id}>
-                <button
-                  type="button"
-                  aria-pressed={id === target.id}
-                  onClick={() => {
-                    setId(target.id);
-                    setSavedRevision(undefined);
-                  }}
-                >
-                  <strong>{target.name}</strong>
-                  <small>{pluginNames[target.plugin]}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
         )}
+        <AutomationList
+          kind="targets"
+          config={config}
+          actions={actions}
+          current={id}
+          dirty={dirty}
+          choose={select}
+          duplicateTarget={(draft) => select("", undefined, draft)}
+        />
       </Panel>
       <div className="stack">
         {savedRevision !== undefined && (
@@ -853,18 +864,28 @@ export function Targets({
           />
         )}
         {current && (
-          <TargetForm
-            key={`form-${newLighting}-${id}`}
-            lighting={newLighting}
-            config={config}
-            original={selected}
-            health={health}
-            actions={actions}
-            onSaved={(target, revision) => {
-              setId(target.id);
-              setSavedRevision(revision);
-            }}
-          />
+          <div onChangeCapture={() => setDirty(true)}>
+            {duplicate && (
+              <p>
+                New disabled copy. Enter any required credentials before saving.
+              </p>
+            )}
+            <TargetForm
+              duplicate={duplicate}
+              key={`form-${newLighting}-${id}-${version}`}
+              lighting={newLighting}
+              config={config}
+              original={selected}
+              health={health}
+              actions={actions}
+              onSaved={(target, revision) => {
+                setDirty(false);
+                setDuplicate(undefined);
+                setId(target.id);
+                setSavedRevision(revision);
+              }}
+            />
+          </div>
         )}
       </div>
     </div>

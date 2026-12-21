@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { type EventRequest, RpcError } from "../api/contracts";
 import type {
+  AppView,
   ConfigDocument,
   ModeEnum,
   PipelineAction,
@@ -32,6 +33,7 @@ import {
   starter,
 } from "./pipeline-editor-model";
 import "./pipelines.css";
+import { AutomationList } from "./AutomationList";
 
 function PipelineJson({
   value,
@@ -567,6 +569,7 @@ function PipelineEditor({
 }
 
 export function Pipelines({
+  view,
   manifests,
   config,
   actions,
@@ -576,7 +579,10 @@ export function Pipelines({
   manifests: PluginManifest[];
   actions: ConfigActions;
   mode: ModeEnum | undefined;
+  view?: AppView;
 }) {
+  const [dirty, setDirty] = useState(false);
+  const [version, setVersion] = useState(0);
   const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
   // Retain the original identity if another session removes the open pipeline.
   const [original, setOriginal] = useState(() =>
@@ -586,9 +592,17 @@ export function Pipelines({
   const [profileMode, setProfileMode] = useState<ProfileMode>();
   const [imported, setImported] = useState(false);
 
-  function choosePipeline(id: string) {
-    setId(id);
-    setOriginal(config.pipelines.find((pipeline) => pipeline.id === id));
+  function choosePipeline(next: string, base = config) {
+    if (
+      dirty &&
+      base === config &&
+      !window.confirm("Discard unsaved pipeline edits?")
+    )
+      return;
+    setDirty(false);
+    setVersion((old) => old + 1);
+    setId(next);
+    setOriginal(base.pipelines.find((pipeline) => pipeline.id === next));
     setSaved(false);
     setImported(false);
   }
@@ -600,6 +614,17 @@ export function Pipelines({
 
   return (
     <>
+      {config.pipelines.length > 0 && (
+        <AutomationList
+          kind="pipelines"
+          config={config}
+          view={view}
+          actions={actions}
+          current={id}
+          dirty={dirty}
+          choose={choosePipeline}
+        />
+      )}
       <div className="toolbar picker">
         <Field label="Pipeline">
           <select
@@ -672,20 +697,23 @@ export function Pipelines({
           Pipeline saved.
         </p>
       )}
-      <PipelineEditor
-        manifests={manifests}
-        key={id}
-        config={config}
-        pipeline={original}
-        actions={actions}
-        mode={mode}
-        onSave={(next) => {
-          setOriginal(next);
-          setId(next.id);
-          setSaved(true);
-          setImported(false);
-        }}
-      />
+      <div onChangeCapture={() => setDirty(true)}>
+        <PipelineEditor
+          manifests={manifests}
+          key={`${id}:${version}`}
+          config={config}
+          pipeline={original}
+          actions={actions}
+          mode={mode}
+          onSave={(next) => {
+            setDirty(false);
+            setOriginal(next);
+            setId(next.id);
+            setSaved(true);
+            setImported(false);
+          }}
+        />
+      </div>
     </>
   );
 }
