@@ -12,3 +12,9 @@ The adapter uses the [WLED JSON API](https://kno.wled.ge/interfaces/json-api/) o
 Use one target per controller. If an alias also addresses it through Home Assistant, set the same `arbiter.resourceKey` on both targets. A pipeline can drive multiple devices, but independent network calls have no frame synchronization guarantee. Each direct write suppresses WLED UDP notification forwarding. Network loss or a controller reset can prevent restoration. Check the strip before retrying an unconfirmed action.
 
 [Loopback tests](src/tests.rs) use a synthetic controller. They do not prove physical light output.
+
+## Chase and saved presets
+
+**Chase** uses [WLED effect 28](https://kno.wled.ge/features/effects/). The controller must report the effect count, at least three LEDs in the segment, current speed and a secondary color. FilterLight sets a black background and speed from 1 to 255. Cleanup also restores the captured speed and background. The strip preview illustrates movement. Native timing depends on the controller. Physical acceptance is pending.
+
+In any LED editor, **My presets** stores up to 32 named effect recipes under the local configuration's UI settings, without entity IDs or credentials. Choosing a preset copies its values into an action. Updating or deleting it leaves existing pipelines unchanged. A shared profile carries the applied effect values, including Chase speed, without copying the user's preset library. Saving changes the configuration revision. Refresh a stale pipeline draft before saving it.

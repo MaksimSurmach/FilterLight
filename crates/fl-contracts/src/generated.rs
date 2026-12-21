@@ -659,7 +659,48 @@ pub struct TSecretRefs {
 #[serde(rename_all = "camelCase")]
 pub struct UiConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_presets: Option<Vec<LightRecipe>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub wizard_completed: Option<bool>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightRecipe {
+    pub brightness: i64,
+
+    pub color: String,
+
+    pub flash_ms: i64,
+
+    pub name: String,
+
+    pub preset: Preset,
+
+    pub repeat_count: i64,
+
+    pub restore: bool,
+
+    pub speed: i64,
+
+    pub use_color: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    Breathe,
+
+    Chase,
+
+    Flash,
+
+    Pulse,
+
+    Steady,
+
+    Toggle,
 }
 
 /// A revisioned, presentation-independent projection of core state. Clients can ignore extra

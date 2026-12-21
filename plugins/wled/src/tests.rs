@@ -7,8 +7,8 @@ use tokio::{
 };
 
 fn state() -> Value {
-    json!({"info":{"brand":"WLED","live":false,"leds":{"lc":1}},
-        "state":{"on":false,"bri":80,"pl":-1,"ps":-1,"nl":{"on":false},"seg":[{"id":0,"on":true,"frz":false,"col":[[1,2,3,4]],"fx":42}],"rb":true}})
+    json!({"info":{"brand":"WLED","fxcount":100,"live":false,"leds":{"lc":1}},
+        "state":{"on":false,"bri":80,"pl":-1,"ps":-1,"nl":{"on":false},"seg":[{"id":0,"on":true,"frz":false,"sx":88,"len":30,"col":[[1,2,3,4],[5,6,7,8]],"fx":42}],"rb":true}})
 }
 
 #[test]
@@ -55,6 +55,25 @@ fn active_preset_blocks_effect_but_not_target_health() {
     assert_eq!(Wled::verify_controller(device), Err(UNSUPPORTED));
 }
 
+#[tokio::test]
+async fn chase_restores_speed_and_background_on_cancellation() {
+    let (done, writes) = scenario(
+        json!({"preset":"chase","speed":174,"rgb":[0,128,255],"brightness":80,"flashMs":500}),
+        Some(1),
+        None,
+    )
+    .await;
+    assert!(matches!(done, ExecutionCompletion::Cancelled { .. }));
+    assert_eq!(writes.len(), 2);
+    assert_eq!(
+        writes[0]["seg"][0],
+        json!({"id":0,"fx":28,"sx":174,"col":[[0,128,255],[0,0,0]]})
+    );
+    assert_eq!(
+        writes[1]["seg"][0],
+        json!({"id":0,"fx":42,"sx":88,"col":[[1,2,3,4],[5,6,7,8]]})
+    );
+}
 fn flash() -> Value {
     json!({"flashMs":250,"repeatCount":2,"rgb":[0,128,255],"brightness":100})
 }

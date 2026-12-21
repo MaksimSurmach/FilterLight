@@ -5,6 +5,12 @@ export const ledAction = "led_flash";
 export const effectLimits = ledSchema.properties;
 
 export const effectPresets = {
+  chase: {
+    name: "Chase",
+    hint: "Moving WLED pair",
+    level: true,
+    repeat: false,
+  },
   flash: { name: "Flash", hint: "Sharp flashes", level: true, repeat: true },
   breathe: { name: "Breathe", hint: "Smooth fades", level: true, repeat: true },
   steady: {
@@ -66,6 +72,8 @@ export function effectSupport(item: DiscoveredEntity, preset: EffectPreset) {
   )
     return false;
   switch (preset) {
+    case "chase":
+      return false;
     case "pulse":
     case "toggle":
       return item.power === true;
@@ -96,6 +104,7 @@ export function effectDraft(
       selected?.entityId ??
       (typeof params?.entityId === "string" ? params.entityId : ""),
     preset,
+    speed: typeof params?.speed === "number" ? params.speed : 128,
     color: toHex(params?.rgb),
     useColor:
       selected?.color ??
@@ -143,6 +152,7 @@ export function effectParams(
   return {
     ...(!wled && { entityId }),
     ...(preset !== "flash" && { preset }),
+    ...(preset === "chase" && wled && { speed: draft.speed }),
     ...(rgb && { rgb }),
     ...(rgb && rgbByEvent !== undefined && { rgbByEvent }),
     ...(level && { brightness }),
@@ -160,6 +170,11 @@ export function validEffect(
   const { entityId, preset, useColor, color } = draft;
   const level = effectPresets[preset].level;
   if (
+    (preset === "chase" &&
+      (!wled ||
+        !Number.isInteger(draft.speed) ||
+        draft.speed < 1 ||
+        draft.speed > 255)) ||
     (!wled &&
       (!new RegExp(effectLimits.entityId.pattern).test(entityId) ||
         effectLimits.entityId.not.enum.includes(entityId) ||

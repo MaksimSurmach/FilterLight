@@ -1098,3 +1098,33 @@ textarea.small-code {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.recipe-library fieldset {
+  min-width: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .led-sample-strip [data-effect="chase"] {
+    animation-name: led-chase;
+    background: linear-gradient(
+      to right,
+      transparent 42%,
+      currentColor 43% 57%,
+      transparent 58%
+    );
+    background-size: 190% 100%;
+  }
+  @keyframes led-chase {
+    from {
+      opacity: 1;
+      background-position: 100% 0;
+    }
+    to {
+      opacity: 1;
+      background-position: 0 0;
+    }
+  }
+}

@@ -24,6 +24,7 @@ import {
   ledAction,
   validEffect,
 } from "./light-effects";
+import { RecipeLibrary } from "./RecipeLibrary";
 import { Trace } from "./Trace";
 
 export { ledAction } from "./light-effects";
@@ -72,8 +73,11 @@ function EffectSample({
           data-effect={preview ? preset : undefined}
           data-end-on={endOn || undefined}
           style={{
-            animationDuration: `${flashMs * (repeat ? 2 : 1)}ms`,
-            animationIterationCount: iterations,
+            animationDuration: `${preset === "chase" ? Math.max(100, 1100 - draft.speed * 4) : flashMs * (repeat ? 2 : 1)}ms`,
+            animationIterationCount:
+              preset === "chase"
+                ? flashMs / Math.max(100, 1100 - draft.speed * 4)
+                : iterations,
           }}
         />
       </div>
@@ -172,7 +176,12 @@ export function LedEditor({
                 onChange={(event) => {
                   setTargetId(event.currentTarget.value);
                   setPicked(undefined);
-                  change({ entityId: "", restore: true, useColor: true });
+                  change({
+                    entityId: "",
+                    restore: true,
+                    useColor: true,
+                    ...(preset === "chase" && { preset: "flash" }),
+                  });
                 }}
               >
                 {!target && <option value={targetId}>Choose a target</option>}
@@ -220,6 +229,7 @@ export function LedEditor({
         )}
         <fieldset className="led-presets" aria-label="Effect preset">
           {presets.map((id) => {
+            if (id === "chase" && !wled) return null;
             const option = effectPresets[id];
             const disabled = selected
               ? !effectSupport(selected, id)
@@ -238,6 +248,28 @@ export function LedEditor({
             );
           })}
         </fieldset>
+        <RecipeLibrary
+          draft={draft}
+          valid={!!valid}
+          actions={actions}
+          selected={selected}
+          wled={wled}
+          change={change}
+        />
+        {preset === "chase" && (
+          <Field label="Chase speed">
+            <input
+              type="range"
+              min={1}
+              max={255}
+              aria-valuetext={String(draft.speed)}
+              value={draft.speed}
+              onChange={(event) =>
+                change({ speed: Number(event.currentTarget.value) })
+              }
+            />
+          </Field>
+        )}
         <EffectSample draft={draft} colored={colored} preview={preview} />
         {level && !wled && (!selected || selected.color) && (
           <label className="check">

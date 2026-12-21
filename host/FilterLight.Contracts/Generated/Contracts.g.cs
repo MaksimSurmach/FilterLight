@@ -667,8 +667,51 @@ namespace FilterLight.Contracts.Generated
     public partial class UiConfig
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lightPresets")]
+        public LightRecipe[]? LightPresets { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("wizardCompleted")]
         public bool? WizardCompleted { get; set; }
+    }
+
+    public partial class LightRecipe
+    {
+        [JsonRequired]
+        [JsonPropertyName("brightness")]
+        public required long Brightness { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("color")]
+        public required string Color { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("flashMs")]
+        public required long FlashMs { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("preset")]
+        public required Preset Preset { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("repeatCount")]
+        public required long RepeatCount { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("restore")]
+        public required bool Restore { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("speed")]
+        public required long Speed { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("useColor")]
+        public required bool UseColor { get; set; }
     }
 
     /// <summary>
@@ -2211,6 +2254,8 @@ namespace FilterLight.Contracts.Generated
 
     public enum Plugin { HomeAssistant, Mqtt, Webhook, Wled };
 
+    public enum Preset { Breathe, Chase, Flash, Pulse, Steady, Toggle };
+
     /// <summary>
     /// Saved successful-load evidence from the user INI.
     ///
@@ -2372,6 +2417,7 @@ namespace FilterLight.Contracts.Generated
                 OnConflictConverter.Singleton,
                 MethodConverter.Singleton,
                 PluginConverter.Singleton,
+                PresetConverter.Singleton,
                 DeliveryConverter.Singleton,
                 SafeMessageParameterConverter.Singleton,
                 FaultKindConverter.Singleton,
@@ -3001,6 +3047,60 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly PluginConverter Singleton = new PluginConverter();
+    }
+
+    internal class PresetConverter : JsonConverter<Preset>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Preset);
+
+        public override Preset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "breathe":
+                    return Preset.Breathe;
+                case "chase":
+                    return Preset.Chase;
+                case "flash":
+                    return Preset.Flash;
+                case "pulse":
+                    return Preset.Pulse;
+                case "steady":
+                    return Preset.Steady;
+                case "toggle":
+                    return Preset.Toggle;
+            }
+            throw new Exception("Cannot unmarshal type Preset");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Preset value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Preset.Breathe:
+                    JsonSerializer.Serialize(writer, "breathe", options);
+                    return;
+                case Preset.Chase:
+                    JsonSerializer.Serialize(writer, "chase", options);
+                    return;
+                case Preset.Flash:
+                    JsonSerializer.Serialize(writer, "flash", options);
+                    return;
+                case Preset.Pulse:
+                    JsonSerializer.Serialize(writer, "pulse", options);
+                    return;
+                case Preset.Steady:
+                    JsonSerializer.Serialize(writer, "steady", options);
+                    return;
+                case Preset.Toggle:
+                    JsonSerializer.Serialize(writer, "toggle", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Preset");
+        }
+
+        public static readonly PresetConverter Singleton = new PresetConverter();
     }
 
     internal class DeliveryConverter : JsonConverter<Delivery>

@@ -301,8 +301,24 @@ export interface TSecretRefs {
 }
 
 export interface UIConfig {
+  lightPresets?: LightRecipe[];
   wizardCompleted?: boolean;
 }
+
+export interface LightRecipe {
+  brightness: number;
+  color: string;
+  flashMs: number;
+  name: string;
+  preset: Preset;
+  repeatCount: number;
+  restore: boolean;
+  speed: number;
+  useColor: boolean;
+}
+
+export type Preset =
+  "flash" | "breathe" | "steady" | "pulse" | "toggle" | "chase";
 
 /**
  * A revisioned, presentation-independent projection of core state. Clients can ignore extra

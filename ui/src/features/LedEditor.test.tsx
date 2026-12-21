@@ -192,3 +192,72 @@ test("WLED effects require no entity, preserve event colors, and invalidate stal
     false,
   );
 });
+
+test("user presets copy effect settings only and survive rename, duplication and removal", async () => {
+  const core = new MemoryCore(true);
+  const onApply = vi.fn();
+  render(
+    <LedEditor
+      targets={[
+        {
+          id: "strip",
+          name: "Strip",
+          plugin: "wled",
+          config: { address: "192.168.10.8" },
+        },
+      ]}
+      mode="LogOnly"
+      revision={core.config.revision}
+      actions={actionsFor(core)}
+      onApply={onApply}
+    />,
+  );
+  click(/Chase Moving/);
+  fireEvent.change(screen.getByLabelText("Chase speed"), {
+    target: { value: "201" },
+  });
+  click("My presets");
+  const name = await screen.findByLabelText("Preset name");
+  const enter = (value: string) =>
+    fireEvent.change(name, { target: { value } });
+  const select = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Saved preset"), {
+      target: { value },
+    });
+  enter("Rare");
+  click("Save preset");
+  await screen.findByRole("option", { name: "Rare" });
+  expect(core.config.ui?.lightPresets?.[0]).toMatchObject({
+    name: "Rare",
+    preset: "chase",
+    speed: 201,
+  });
+  expect(core.config.ui?.lightPresets?.[0]).not.toHaveProperty("entityId");
+  select("Rare");
+  enter("Second");
+  click("Duplicate preset");
+  await screen.findByRole("option", { name: "Second" });
+  select("Second");
+  enter("Third");
+  click("Rename preset");
+  await screen.findByRole("option", { name: "Third" });
+  select("Third");
+  vi.stubGlobal("confirm", () => true);
+  click("Delete preset");
+  await screen.findByText("Preset deleted.");
+  vi.unstubAllGlobals();
+  click("Triple flash");
+  select("Rare");
+  click("Apply preset");
+  click("Apply to pipeline");
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: expect.objectContaining({
+        preset: "chase",
+        speed: 201,
+        repeatCount: 1,
+      }),
+    }),
+  );
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});

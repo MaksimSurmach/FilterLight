@@ -222,7 +222,28 @@
       "title": "UiConfig",
       "type": "object",
       "additionalProperties": false,
-      "properties": { "wizardCompleted": { "type": "boolean", "default": false } }
+      "properties": {
+        "wizardCompleted": { "type": "boolean", "default": false },
+        "lightPresets": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "title": "LightRecipe",
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "preset", "brightness", "color", "useColor", "flashMs", "repeatCount", "restore", "speed"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+              "preset": { "type": "string", "enum": ["flash", "breathe", "steady", "pulse", "toggle", "chase"] },
+              "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "color": { "type": "string", "pattern": "^#[a-fA-F0-9]{6}$" },
+              "useColor": { "type": "boolean" },
+              "flashMs": { "type": "integer", "minimum": 250, "maximum": 3000 },
+              "repeatCount": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "restore": { "type": "boolean" },
+              "speed": { "type": "integer", "minimum": 1, "maximum": 255 }
+            }
+          }
+        }
+      }
     }
   }
 }
