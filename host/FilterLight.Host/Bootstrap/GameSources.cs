@@ -70,10 +70,19 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
             var relay = new ObservationRelay(game, generation, detector, rpc);
             var publisher = Publisher(game, detector);
-            var active = publish == true ? null : await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
-            // Startup and settings refresh may inspect an existing copy, never create one.
+            ActiveFilterGeneration? active = null;
+            if (publish != true)
+            {
+                try { active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+                {
+                    return new SourceStart(detector, [], Fault: publisher.HasPublishedCopy() ? "sound.restore_failed" : "filter.source_changed");
+                }
+            }
             if (publish == true)
             {
+                if (game.RecoveryHash is not null && !publisher.HasPublishedCopy())
+                    return new SourceStart(detector, [], Fault: "filter.source_changed");
                 string? error = await PublishAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
                 if (error is not null) return new SourceStart(detector, [], Fault: error);
                 if (game.Mode == "off") return new SourceStart("off", []);
@@ -89,7 +98,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
         catch (BootstrapException ex) when (revision.HasValue)
         {
-            return new SourceStart(detector ?? "unavailable", [], Fault: ex.Code);
+            return new SourceStart(detector ?? "unavailable", [], Fault: game.RecoveryHash is null ? ex.Code : "filter.source_changed");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             JsonException or FormatException or DllNotFoundException or EntryPointNotFoundException or BootstrapException or CoreException)
@@ -209,7 +218,8 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
     private FilterPublisher Publisher(GameSettings game, string detector) => new(game.Id, game.Sounds, game.OriginalFilter,
         game.GeneratedFilter ?? throw new BootstrapException("filter.publish_failed"), audio,
-        detector == "cloudfiles" ? (path, name) => PreparePlaceholder(game, path, name) : null);
+        detector == "cloudfiles" ? (path, name) => PreparePlaceholder(game, path, name) : null)
+    { RepairAllowed = game.RestoreMissing };
 
     private async Task<string?> SelectDetectorAsync(GameSettings game, EnvironmentFacts facts, long? revision, HostRpc rpc, CancellationToken ct)
     {
@@ -277,7 +287,11 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
             ["originalFilename"] = game.OriginalFilter is null ? HostRpc.Null : Path.GetFileName(game.OriginalFilter),
         };
         if (revision.HasValue) fields["revision"] = revision.Value;
+        if (game.RecoveryHash is not null) fields["recovery"] = true;
         var plan = await rpc.CallAsync("filters.plan", fields, ct).ConfigureAwait(false);
+        if (game.RecoveryHash is { } expected &&
+            expected != (GameSettings.Text(plan, "sourceSha256") ?? "template"))
+            return "filter.source_changed";
         var filename = GameSettings.Filename(GameSettings.RequiredText(plan, "filename"));
         if (!string.Equals(Path.GetFileName(game.GeneratedFilter), filename, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The planned filter destination changed.");
@@ -452,6 +466,7 @@ internal sealed class RunningSource(ObservationRelay relay, FilterPublisher publ
     IReadOnlyList<IAsyncDisposable> detectors, CloudSource? cloud) : IRunningSource
 {
     private bool cleanupComplete;
+    internal bool AssetsChanged => publisher.AssetsChanged();
     public void EnableObservations() => relay.Enable();
     public void DisableObservations() => relay.Disable();
 

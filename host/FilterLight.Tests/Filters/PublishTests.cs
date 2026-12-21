@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using FilterLight.Host.Bootstrap;
 using FilterLight.Platform.Audio;
 using FilterLight.Platform.Filters;
 using Xunit;
@@ -38,6 +39,54 @@ public sealed class PublishTests : IDisposable
         Assert.Equal(plan.FilterBytes, File.ReadAllBytes(Destination));
         Assert.Equal("Show", File.ReadAllText(Original));
         return plan;
+    }
+
+    [Fact]
+    public async Task MonitorDetectsChangesWithoutOpeningWatchedAudioAndRespectsEventPolicy()
+    {
+        var publisher = new FilterPublisher(GameId.Poe1, root, Original, Destination, new AudioImporter())
+        {
+            RepairAllowed = name => name != "a",
+        };
+        Assert.False(publisher.HasPublishedCopy());
+        var plan = await Publish();
+        Assert.True(publisher.HasPublishedCopy());
+        Assert.NotNull(await publisher.ReadActiveGenerationAsync(Token));
+        var watched = plan.Sounds[0].OwnedWavPath;
+        using (File.Open(watched, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.False(publisher.AssetsChanged());
+        File.Delete(watched);
+        Assert.True(publisher.AssetsChanged());
+        await Assert.ThrowsAsync<InvalidDataException>(() => publisher.ReadActiveGenerationAsync(Token));
+        Assert.False(File.Exists(watched));
+        Assert.Equal(Integrity.Restored, (await publisher.RestoreSoundAsync("a", Token)).State);
+        Assert.NotNull(await publisher.ReadActiveGenerationAsync(Token));
+        File.AppendAllText(Original, "\n# source edit");
+        Assert.True(publisher.AssetsChanged());
+        Assert.False((await publisher.ReadActiveGenerationAsync(Token))!.FilterCurrent);
+        File.AppendAllText(Destination, "\n# private user edit");
+        Assert.True(publisher.AssetsChanged());
+        Assert.False(publisher.HasPublishedCopy());
+        File.Delete(Destination);
+        Assert.True(publisher.HasPublishedCopy());
+    }
+
+    [Fact]
+    public void RecoveryWaitsForStableSnapshotsAndDoesNotLoopOnRejectedInput()
+    {
+        var watch = new FilterRecovery();
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        File.WriteAllText(Original, "");
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        File.WriteAllText(Original, "Show\n    BaseType");
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original)));
+        File.AppendAllText(Original, " Orb\n");
+        var final = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(final));
+        Assert.True(watch.Ready(final));
+        Assert.False(watch.Ready(final));
+        Assert.False(watch.Ready(null));
+        Assert.False(watch.Ready(final));
     }
 
     [Fact]

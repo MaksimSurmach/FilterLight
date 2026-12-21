@@ -382,6 +382,7 @@ impl Sources {
             // First setup can report no published generation between saving
             // the bindings and arming the new copy. Its files now match.
             issues.remove("filter.publish_failed");
+            issues.remove("sound.restore_failed");
         }
         self.configured = configured;
         self.active.insert(

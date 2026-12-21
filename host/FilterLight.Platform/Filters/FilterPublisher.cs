@@ -46,6 +46,32 @@ public sealed partial class FilterPublisher : IFilterPublisher
         Guid? Previous, bool Cloud, string JournalName);
     private readonly Dictionary<string, Stamp> checkedStamps = new(StringComparer.Ordinal);
     private Guid checkedGeneration;
+    private readonly Dictionary<string, Stamp?> observed = new(StringComparer.OrdinalIgnoreCase);
+    public Func<string, bool>? RepairAllowed { private get; init; }
+
+    // Metadata only. Opening a watched WAV would itself trigger an oplock break.
+    public bool AssetsChanged() => observed.Any(pair => Stamp.Read(pair.Key) != pair.Value);
+
+    public bool HasPublishedCopy()
+    {
+        try
+        {
+            using var lease = Acquire();
+            if (File.Exists(destination))
+            {
+                _ = ReadCandidate(Journal(DigestFile(destination)));
+                return true;
+            }
+            var pattern = Path.GetFileName(Journal(new string('?', 64)));
+            foreach (var journal in Directory.EnumerateFiles(owned, pattern).Take(32))
+            {
+                try { _ = ReadCandidate(journal); return true; }
+                catch (Exception ex) when (Recoverable(ex)) { continue; }
+            }
+        }
+        catch (Exception ex) when (Recoverable(ex)) { return false; }
+        return false;
+    }
     private readonly GameId game;
     private readonly string? original;
     private readonly string destination;
@@ -234,12 +260,20 @@ public sealed partial class FilterPublisher : IFilterPublisher
     {
         using var lease = Acquire();
         if (!File.Exists(destination)) return null;
+        observed.Clear();
+        observed[destination] = Stamp.Read(destination);
+        if (original is not null) observed[original] = Stamp.Read(original);
         var manifest = ReadCandidate(Journal(DigestFile(destination)));
         if (manifest.Cloud != (verifyPlaceholder != null)) throw new InvalidDataException("The active detector mode changed.");
         foreach (var name in manifest.Assets.Keys) ValidateName(name);
         var integrity = CheckCurrent(manifest, ct);
         if (integrity.Sounds.Any(check => check.State is Integrity.Failed or Integrity.Busy))
             throw new InvalidDataException("The active sound generation could not be verified.");
+        foreach (var name in manifest.Assets.Keys)
+        {
+            var path = Path.Combine(SoundDirectory(manifest.Generation), name + ".wav");
+            observed[path] = checkedStamps.GetValueOrDefault(name, manifest.Assets[name].Stamp);
+        }
         return new ActiveFilterGeneration(manifest.Generation, [.. manifest.Assets.Keys], manifest.Cloud, integrity.FilterCurrent);
     }, ct);
 
@@ -286,6 +320,11 @@ public sealed partial class FilterPublisher : IFilterPublisher
                 LocalFiles.Validate(path);
                 if (stamp == null || (stamp != checkedStamps.GetValueOrDefault(name, asset.Stamp) && DigestFile(path) != hash))
                 {
+                    if (eventName is null && RepairAllowed?.Invoke(name) == false)
+                    {
+                        checks.Add(new(name, Integrity.Failed));
+                        continue;
+                    }
                     using var backup = LocalFiles.Read(Path.Combine(BackupDirectory(manifest.Generation), name + ".wav"));
                     if (backup.Length > AudioImporter.Limit) throw new InvalidDataException();
                     var bytes = new byte[backup.Length];

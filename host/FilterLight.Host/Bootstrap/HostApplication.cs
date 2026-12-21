@@ -39,6 +39,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     private readonly CancellationTokenSource callbackLifetime = new();
     private readonly CancellationTokenSource platformLifetime = new();
     private Task? processPump;
+    private Task? recoveryPump;
     private Task? systemPump;
     private Task? callbackPump;
     private Task? platformPump;
@@ -76,7 +77,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
 
     internal async Task WaitForCompletionAsync(CancellationToken ct)
     {
-        var pumps = Task.WhenAny(new[] { processPump, callbackPump, systemPump, platformPump }.OfType<Task>());
+        var pumps = Task.WhenAny(new[] { recoveryPump, processPump, callbackPump, systemPump, platformPump }.OfType<Task>());
         var finished = await pumps.WaitAsync(ct).ConfigureAwait(false);
         try { await finished.ConfigureAwait(false); }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested) { }
@@ -130,6 +131,8 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             foreach (var activity in activities.Values) activity.Start(foreground.Token);
             if (watchSystem is not null) systemPump = watchSystem(PublishSystemAsync, foreground.Token);
             processPump = watcher.RunAsync(PublishProcessesAsync, foreground.Token);
+            if (sources is WindowsGameSources adapter)
+                recoveryPump = WatchFiltersAsync(adapter, foreground.Token);
         }
         finally { transition.Release(); }
     }
@@ -310,7 +313,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
         var detectorStop = Task.WhenAll(active.Select(activity => activity.DisposeAsync().AsTask()));
         try
         {
-            var pumps = new[] { processPump, systemPump, platformPump, cancellation }.OfType<Task>();
+            var pumps = new[] { recoveryPump, processPump, systemPump, platformPump, cancellation }.OfType<Task>();
             await Task.WhenAll(pumps).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested || platformLifetime.IsCancellationRequested) { }

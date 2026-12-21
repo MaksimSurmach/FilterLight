@@ -197,7 +197,7 @@ internal sealed partial class HostApplication
             if (games.TryGetValue(key, out var game) && game is not null)
             {
                 // Reopen the already published generation with the newly
-                // committed settings. Only an explicit command may publish.
+                // committed settings. Automatic recovery waits for a stable snapshot.
                 await ReplaceSourceAsync(adapter, key, game, projectedRevision, publish: false, ct).ConfigureAwait(false);
                 continue;
             }

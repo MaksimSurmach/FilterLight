@@ -80,7 +80,8 @@ impl<C: Send + 'static> Bootstrap<C> {
             json!({"firstRun":matches!(decision.origin,LoadOrigin::FirstRun|LoadOrigin::Setup),
         "needsSetup":matches!(decision.origin,LoadOrigin::FirstRun|LoadOrigin::Setup) || doc["ui"]["wizardCompleted"]!=true,
         "revision":doc["revision"],"games":doc["games"],"sources":doc.get("sources").cloned().unwrap_or(json!({})),
-        "filters":doc.get("filters").cloned().unwrap_or(json!({})),"problems":self.problems}),
+        "filters":doc.get("filters").cloned().unwrap_or(json!({})),
+        "sounds":doc.get("sounds").cloned().unwrap_or(json!({})),"problems":self.problems}),
         )
     }
     pub(super) fn patch(&mut self, p: &Value) -> Result<Value> {

@@ -10,6 +10,12 @@ internal sealed record GameSettings(
     string Key, GameId Id, string[] Executables, string GameDirectory, string Sounds,
     string Mode, string? OriginalFilter, string? GeneratedFilter, GameContextSettings Context, string[] Installations)
 {
+    internal bool Automatic { get; init; }
+    internal string? RecoveryHash { get; init; }
+    internal JsonElement SoundOptions { get; init; }
+    internal bool RestoreMissing(string name) =>
+        Property(Property(SoundOptions, name), "restoreMissing").ValueKind != JsonValueKind.False;
+
     internal static readonly string[] GameKeys = ["poe1", "poe2"];
 
     internal static bool Enabled(JsonElement config, string key) =>
@@ -63,7 +69,12 @@ internal sealed record GameSettings(
             TimeSpan.FromMilliseconds(poll.ValueKind == JsonValueKind.Number ? poll.GetInt32() : 250),
             Property(sources, "checkGameSettings").ValueKind != JsonValueKind.False,
             Text(game, "iniPath"));
-        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known]);
+        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known])
+        {
+            Automatic = Text(filter, "regeneration") == "automatic" && Property(filter, "bindings") is
+            { ValueKind: JsonValueKind.Array } bindings && bindings.GetArrayLength() > 0,
+            SoundOptions = Property(Property(config, "sounds"), key),
+        };
     }
 
     internal static string LocalPath(string path)
