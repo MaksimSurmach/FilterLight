@@ -60,6 +60,7 @@
       "/definitions/summary/properties/outcome",
       "/definitions/step/properties/phase",
       "/definitions/step/properties/decision",
+      "/definitions/step/properties/branch",
       "/definitions/intent/properties/state"
     ],
     "domain/state-delta": [],

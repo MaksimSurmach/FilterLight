@@ -1,6 +1,12 @@
 [
   {
     "fixture": "domain/run-trace/valid/mixed-delivery-results.json",
+    "path": "/steps/2/branch",
+    "value": "FuturePath",
+    "expected": "Unknown"
+  },
+  {
+    "fixture": "domain/run-trace/valid/mixed-delivery-results.json",
     "path": "/intents/3/delivery",
     "value": "FutureDelivery",
     "expected": "Unknown"

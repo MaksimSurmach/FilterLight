@@ -27,6 +27,7 @@
   "steps": [
     { "offsetMs": 0, "phase": "Verify" },
     { "offsetMs": 0, "phase": "Stage", "stageId": "merge-drops", "decision": "Continue" },
+    { "offsetMs": 1, "phase": "Stage", "stageId": "branch", "decision": "Continue", "branch": "Then" },
     { "offsetMs": 1, "phase": "Arbitrate", "state": "Scheduled" },
     { "offsetMs": 3042, "phase": "Complete", "intentId": "intent-2", "reason": "target.timeout" }
   ],

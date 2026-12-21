@@ -298,6 +298,7 @@ export const outputReaderMetadata: OutputReaderMetadata = {
       fields: {
         phase: "domain/run-trace#/definitions/step/properties/phase",
         state: "domain/run-trace#/definitions/runState",
+        branch: "domain/run-trace#/definitions/step/properties/branch",
         decision: "domain/run-trace#/definitions/step/properties/decision",
       },
     },
@@ -312,6 +313,9 @@ export const outputReaderMetadata: OutputReaderMetadata = {
         "Complete",
         "Restore",
       ],
+    },
+    "domain/run-trace#/definitions/step/properties/branch": {
+      values: ["Then", "Else", "Unknown"],
     },
     "domain/run-trace#/definitions/step/properties/decision": {
       values: ["Continue", "Drop", "Hold"],
@@ -705,6 +709,15 @@ export const outputReaderMetadata: OutputReaderMetadata = {
       schemaId:
         "https://filterlight.local/schemas/domain/run-trace.schema.json",
       path: ["definitions", "step", "properties", "decision"],
+      value: {
+        type: "string",
+        minLength: 1,
+      },
+    },
+    {
+      schemaId:
+        "https://filterlight.local/schemas/domain/run-trace.schema.json",
+      path: ["definitions", "step", "properties", "branch"],
       value: {
         type: "string",
         minLength: 1,
