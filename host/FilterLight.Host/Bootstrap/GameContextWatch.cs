@@ -14,10 +14,10 @@ internal sealed record VerifiedLifetime(uint Pid, string StartedAt);
 
 internal sealed class GameContextWatch(
     string game, ulong sourceGeneration, TimeSpan logPoll, HostRpc rpc,
-    IClientLogTail? log, IUserIniReader? ini, string? iniPath, TimeProvider time, Func<ulong>? nextGeneration = null)
+    IClientLogTail? log, IUserIniReader? ini, string? iniPath, TimeProvider time, Func<ulong>? nextGeneration = null, int iniSeconds = 30)
 {
     private const int MaxFrame = 64 * 1024;
-    private static readonly TimeSpan IniPoll = TimeSpan.FromSeconds(30);
+    private readonly TimeSpan iniPoll = TimeSpan.FromSeconds(iniSeconds);
     private readonly ContextGame iniGame = game == "poe1" ? ContextGame.Poe1 : ContextGame.Poe2;
     private VerifiedLifetime? observedSession;
     private VerifiedLifetime? activeSession;
@@ -79,7 +79,7 @@ internal sealed class GameContextWatch(
                 });
             }
         }
-        return new GameContextWatch(settings.Key, generation, context.LogPoll, rpc, log, ini, iniPath, TimeProvider.System, nextGeneration);
+        return new GameContextWatch(settings.Key, generation, context.LogPoll, rpc, log, ini, iniPath, TimeProvider.System, nextGeneration, context.IniSeconds);
     }
 
     private static bool PathFailure(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException;
@@ -118,7 +118,7 @@ internal sealed class GameContextWatch(
         if (ini is not null)
         {
             var stamp = ReadStamp(iniPath!);
-            if (changed || stamp != lastStamp || lastIni is null || time.GetElapsedTime(lastIni.Value, now) >= IniPoll)
+            if (changed || stamp != lastStamp || lastIni is null || time.GetElapsedTime(lastIni.Value, now) >= iniPoll)
             {
                 lastStamp = stamp;
                 lastIni = now;

@@ -166,6 +166,20 @@ impl LoopbackServer {
         }
     }
 
+    /// Only the configured loopback port and the operating system fallback are tried.
+    pub async fn start_preferred(
+        &self,
+        request: BindRequest,
+        preferred: Option<u16>,
+    ) -> Result<UiEndpoint, ServerFault> {
+        match preferred {
+            Some(port @ 1024..=65535) if port != FIRST_PORT => {
+                self.start_at(request, [port, 0].into_iter()).await
+            }
+            _ => self.start(request).await,
+        }
+    }
+
     async fn start_at(
         &self,
         request: BindRequest,

@@ -19,9 +19,12 @@ internal sealed partial class HostApplication
 
     private ulong NextGeneration() => (ulong)Interlocked.Increment(ref generation);
 
+    private int pollMilliseconds = 1000;
+
     private void UpdateExecutableBindings(Dictionary<string, GameSettings?> games)
     {
         var candidates = new HashSet<string>(games.Values.OfType<GameSettings>().SelectMany(game => game.Executables), StringComparer.OrdinalIgnoreCase);
+        Volatile.Write(ref pollMilliseconds, games.Values.OfType<GameSettings>().Select(game => game.ProcessPollMs).DefaultIfEmpty(1000).Min());
         Volatile.Write(ref executables, candidates);
         Volatile.Write(ref processFacts, makeProcessFacts(candidates));
     }
@@ -186,8 +189,10 @@ internal sealed partial class HostApplication
             return;
         }
 
+        static int IniSeconds(JsonElement config) => GameSettings.Interval(GameSettings.Property(config, "health"), "gameSettingsIntervalSec", 5, 300, 30);
         var changed = GameSettings.GameKeys.Where(key => GameSettings.Enabled(committed, key) != GameSettings.Enabled(projection, key) ||
-            GameSettings.Enabled(projection, key) && GameSections.Any(section => !SameSection(committed, projection, section, key))).ToArray();
+            GameSettings.Enabled(projection, key) && (IniSeconds(committed) != IniSeconds(projection) ||
+                GameSections.Any(section => !SameSection(committed, projection, section, key)))).ToArray();
         foreach (var key in changed)
             if (activities.TryGetValue(key, out var value)) value.StopObservations();
         var games = ReadGameSettings(projection);

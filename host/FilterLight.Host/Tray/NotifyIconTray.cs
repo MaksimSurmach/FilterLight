@@ -65,7 +65,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, exit]);
+        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, SignIn.Menu(updates.Available), exit]);
         toggle.Enabled = false;
         test.Enabled = false;
         icon = new NotifyIcon

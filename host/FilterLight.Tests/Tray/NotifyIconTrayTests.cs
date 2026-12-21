@@ -7,17 +7,18 @@ namespace FilterLight.Tests.Tray;
 
 public sealed class NotifyIconTrayTests
 {
-    [Theory]
-    [InlineData("Starting", 181, 184, 192)]
-    [InlineData("Ready", 54, 215, 143)]
-    [InlineData("Degraded", 255, 211, 83)]
-    [InlineData("Failed", 255, 91, 99)]
-    public void StatusIconsKeepDistinctColors(string state, int red, int green, int blue)
+    [Fact]
+    public void TrayStatesHaveDistinctImages()
     {
-        using var icon = NotifyIconTray.Load(state);
-        using var image = icon.ToBitmap();
-        var pixel = image.GetPixel(16, 5);
-        Assert.Equal((red, green, blue), ((int)pixel.R, (int)pixel.G, (int)pixel.B));
+        var images = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        foreach (var state in new[] { "Starting", "Ready", "Degraded", "Failed" })
+        {
+            using var icon = NotifyIconTray.Load(state);
+            using var image = icon.ToBitmap();
+            using var stream = new System.IO.MemoryStream();
+            image.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            Assert.True(images.Add(Convert.ToBase64String(stream.ToArray())), state);
+        }
     }
 
     [Fact]

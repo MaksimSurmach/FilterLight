@@ -439,7 +439,12 @@ impl<C: Send + 'static> Bootstrap<C> {
                     "unknown" => Ok(Reachability::Unknown),
                     _ => Err(Fault::Invalid),
                 };
+                let offset = utc_offset(p)?;
                 let observation = match fl_rpc::bootstrap::text(p, "kind")? {
+                    "offsetChanged" => {
+                        self.app.set_utc_offset(offset.ok_or(Fault::Invalid)?);
+                        return Ok(json!({}));
+                    }
                     "suspended" => SystemObservation::Suspended,
                     "resumed" => SystemObservation::Resumed,
                     "networkChanged" => SystemObservation::NetworkChanged(Network {
@@ -448,10 +453,16 @@ impl<C: Send + 'static> Bootstrap<C> {
                     }),
                     _ => return Err(Fault::Invalid),
                 };
+                if let Some(minutes) = offset {
+                    self.app.set_utc_offset(minutes);
+                }
                 self.app.system(observation);
                 Ok(json!({}))
             }
             "targets.start" if self.state.is_some() => {
+                if let Some(minutes) = utc_offset(p)? {
+                    self.app.set_utc_offset(minutes);
+                }
                 if let Some(pipelines) = self.deferred.take() {
                     self.app
                         .configure(&self.document, pipelines, self.generation);
@@ -515,6 +526,17 @@ impl<C: Send + 'static> Bootstrap<C> {
             _ => Err(Fault::Unknown),
         }
     }
+}
+
+fn utc_offset(p: &Value) -> Result<Option<i64>> {
+    p.get("utcOffsetMinutes")
+        .map(|value| {
+            value
+                .as_i64()
+                .filter(|minutes| (-840..=840).contains(minutes))
+                .ok_or(Fault::Invalid)
+        })
+        .transpose()
 }
 
 #[cfg(test)]

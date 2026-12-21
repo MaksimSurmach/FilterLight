@@ -24,7 +24,7 @@ internal enum HostProblem
 internal sealed record NotificationEpisode(string Id, RenderedMessage Message, IReadOnlyList<string> Actions);
 internal sealed record NotificationTray(int Count, Severity Severity, string Mode, IReadOnlyList<string> Games,
     DateTimeOffset? LatestEventAt, string? LatestEventName);
-internal sealed record NotificationView(NotificationTray Tray, IReadOnlyList<NotificationEpisode> Critical, bool GameFullscreen);
+internal sealed record NotificationView(NotificationTray Tray, IReadOnlyList<NotificationEpisode> Critical, bool GameFullscreen, HistoryOptions History);
 
 internal sealed class NotificationRouter
 {
@@ -95,7 +95,7 @@ internal sealed class NotificationRouter
         return new NotificationView(
             ReadTray(response.GetProperty("tray"u8)),
             critical,
-            response.GetProperty("gameFullscreen"u8).GetBoolean());
+            response.GetProperty("gameFullscreen"u8).GetBoolean(), HistoryOptions.Read(GameSettings.Property(response, "history")));
     }
 
     internal async Task ReportAsync(HostProblem kind, bool active, CancellationToken ct)

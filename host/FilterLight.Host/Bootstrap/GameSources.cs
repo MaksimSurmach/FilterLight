@@ -478,6 +478,12 @@ internal sealed class RunningSource(ObservationRelay relay, FilterPublisher publ
             throw new BootstrapException("source.oplock.worker_stalled");
     }
 
+    internal async Task CheckHealthAsync(CancellationToken ct)
+    {
+        try { await RecheckAsync(ct).ConfigureAwait(false); }
+        catch (BootstrapException ex) { relay.Report(ex.Code); }
+    }
+
     public async Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct)
     {
         if (cloud?.ProblemCode is string code) relay.Report(code);

@@ -59,6 +59,35 @@ fixed window per pipeline and game session, with optional separation by event na
 window runs the first event immediately and suppresses its followers. A trailing window waits
 until the end and runs with the batch count. A new event never extends the current window.
 
+Use a trailing five-second group followed by `{"event.count":{"op":"gte","value":3}}`
+to require at least three events. Available comparisons are `gte`, `gt`, `eq`, `lt` and `lte`
+against a positive 32-bit integer. Each event begins with a count of one. A leading group
+immediately passes its first input count unchanged. A trailing group adds incoming counts,
+saturating at 4,294,967,295. An event at the deadline starts a new group. Session exit
+discards pending groups before dispatching its own event. The trace shows up to eight
+evaluated count comparisons per stage, including the input count and result.
+
+A throttle admits the first run reaching it even if a later condition or action fails.
+Choose an interval of up to 24 hours (long enough for daily play, bounded to avoid stale
+multi-day timers), once per zone visit or once per game session. Zero disables an
+interval. All cooldowns are scoped to a game and session and optionally an event name.
+Sharing requires the same name, scope and grouping. Highest priority wins on a simultaneous
+event, then lowest pipeline ID. The winner sets the interval. A confirmed zone change
+resets visit cooldowns. Unknown or superseded zones skip by default, or pass without
+claiming a cooldown. The trace identifies a blocked cooldown by shared name or stage ID.
+Session exit clears active state before exit pipelines run.
+
+A condition can match a single exact `context.zone` or any of up to 32 exact
+`context.zones`. Both respect the unknown-context policy. `time.local` compares the
+local wall clock at event admission with an inclusive start minute and exclusive
+end minute. Earlier ends cross midnight, equal times span 24 hours. Optional weekdays
+refer to the start day (Monday = 1). The Windows host reports its current UTC offset
+with network facts and checks it every minute, including after resume. Changes apply
+to new events. A missing offset yields unknown. On a daylight saving transition a
+skipped time never matches and a repeated time matches on both visits once the offset
+is refreshed. Dry Run can substitute a local weekday and minute without changing the
+host clock, cooldowns or live actions.
+
 ## Windows detection and setup
 
 Opening setup requests local game discovery. Show detected installations, the My Games
@@ -117,7 +146,13 @@ or an explicit user request.
   Preview reads an owned copy outside the detector root. A verified backup can restore a damaged
   owned sound. [Audio preparation](../../host/FilterLight.Platform/Audio/README.md)
 - Report `filter.source_changed` when the original changes or when the published sound
-  generation disagrees with current bindings. Offer regeneration. A binding mismatch disables
+  generation disagrees with current bindings. Offer regeneration by default. In opt-in automatic
+  mode a previously published local copy can be rebuilt after two matching snapshots three
+  seconds apart. Require a final newline on a local source and an exact, unambiguous match
+  for every saved binding. Never overwrite an unrecognized file. Recheck the source hash at
+  publication. The player still needs to reload the copy in the game. Repair missing or damaged
+  owned sounds only from their verified backup, respecting each event's `restoreMissing`
+  preference. A binding mismatch disables
   only that game's sound source until a matching generation is accepted. Keep other sources and
   games operating.
 
