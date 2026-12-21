@@ -9,7 +9,7 @@
   "properties": {
     "id": { "$ref": "pipeline-config.schema.json#/definitions/identifier" },
     "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-    "plugin": { "type": "string", "enum": ["webhook", "home-assistant", "mqtt", "wled"] },
+    "plugin": { "type": "string", "enum": ["webhook", "home-assistant", "mqtt", "wled", "obs"] },
     "enabled": { "type": "boolean", "default": true },
     "config": { "type": "object" },
     "secrets": { "type": "object" },
@@ -25,6 +25,7 @@
     { "$ref": "#/definitions/webhookTarget" },
     { "$ref": "#/definitions/haTarget" },
     { "$ref": "#/definitions/wledTarget" },
+    { "$ref": "#/definitions/obsTarget" },
     { "$ref": "#/definitions/mqttTarget" }
   ],
   "definitions": {
@@ -105,6 +106,28 @@
           "propertyNames": { "$ref": "#/definitions/headerName" },
           "additionalProperties": { "$ref": "secret-ref.schema.json" }
         }
+      }
+    },
+    "obsTarget": {
+      "type": "object",
+      "required": ["secrets"],
+      "properties": {
+        "plugin": { "const": "obs" },
+        "config": {
+          "title": "ObsTargetSettings",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port"],
+          "properties": { "port": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 4455 } }
+        },
+        "secrets": {
+          "title": "ObsTargetSecretRefs",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["password"],
+          "properties": { "password": { "$ref": "secret-ref.schema.json" } }
+        },
+        "parallelism": { "const": 1 }
       }
     },
     "wledTarget": {

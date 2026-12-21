@@ -289,6 +289,7 @@ export interface TargetSettings {
   method?: Method;
   url?: string;
   address?: string;
+  port?: number;
   /**
    * DNS name or IP literal. The port and authentication references are separate fields.
    */
@@ -296,14 +297,13 @@ export interface TargetSettings {
   caPath?: string;
   clientId?: string;
   keepaliveSec?: number;
-  port?: number;
   tls?: boolean;
   username?: string;
 }
 
 export type Method = "POST";
 
-export type Plugin = "webhook" | "home-assistant" | "mqtt" | "wled";
+export type Plugin = "webhook" | "home-assistant" | "mqtt" | "wled" | "obs";
 
 export interface TSecretRefs {
   headers?: { [key: string]: string };
@@ -1041,6 +1041,7 @@ export interface LaggedParams {
 
 export interface LightInventory {
   entities: DiscoveredEntity[];
+  obsScenes?: ObsScene[];
   truncated: boolean;
 }
 
@@ -1056,6 +1057,11 @@ export interface DiscoveredEntity {
   reason: string;
   restore: boolean;
   transition?: boolean;
+}
+
+export interface ObsScene {
+  name: string;
+  sources: string[];
 }
 
 export interface RPCNotification {

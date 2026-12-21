@@ -621,6 +621,9 @@ pub struct TargetSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<i64>,
+
     /// DNS name or IP literal. The port and authentication references are separate fields.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub broker: Option<String>,
@@ -633,9 +636,6 @@ pub struct TargetSettings {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keepalive_sec: Option<i64>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub port: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls: Option<bool>,
@@ -657,6 +657,8 @@ pub enum Plugin {
     HomeAssistant,
 
     Mqtt,
+
+    Obs,
 
     Webhook,
 
@@ -2072,8 +2074,12 @@ pub struct LaggedParams {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LightInventory {
     pub entities: Vec<DiscoveredEntity>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub obs_scenes: Option<Vec<ObsScene>>,
 
     pub truncated: bool,
 }
@@ -2105,6 +2111,13 @@ pub struct DiscoveredEntity {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transition: Option<bool>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ObsScene {
+    pub name: String,
+
+    pub sources: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

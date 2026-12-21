@@ -630,6 +630,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("address")]
         public string? Address { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("port")]
+        public long? Port { get; set; }
+
         /// <summary>
         /// DNS name or IP literal. The port and authentication references are separate fields.
         /// </summary>
@@ -648,10 +652,6 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("keepaliveSec")]
         public long? KeepaliveSec { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("port")]
-        public long? Port { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("tls")]
@@ -2132,6 +2132,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("entities")]
         public required DiscoveredEntity[] Entities { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("obsScenes")]
+        public ObsScene[]? ObsScenes { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("truncated")]
         public required bool Truncated { get; set; }
@@ -2182,6 +2186,17 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("transition")]
         public bool? Transition { get; set; }
+    }
+
+    public partial class ObsScene
+    {
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("sources")]
+        public required string[] Sources { get; set; }
     }
 
     public partial class RpcNotification
@@ -2301,7 +2316,7 @@ namespace FilterLight.Contracts.Generated
 
     public enum Method { Post };
 
-    public enum Plugin { HomeAssistant, Mqtt, Webhook, Wled };
+    public enum Plugin { HomeAssistant, Mqtt, Obs, Webhook, Wled };
 
     public enum Preset { Breathe, Chase, Flash, Pulse, Steady, Toggle };
 
@@ -3117,6 +3132,8 @@ namespace FilterLight.Contracts.Generated
                     return Plugin.HomeAssistant;
                 case "mqtt":
                     return Plugin.Mqtt;
+                case "obs":
+                    return Plugin.Obs;
                 case "webhook":
                     return Plugin.Webhook;
                 case "wled":
@@ -3134,6 +3151,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case Plugin.Mqtt:
                     JsonSerializer.Serialize(writer, "mqtt", options);
+                    return;
+                case Plugin.Obs:
+                    JsonSerializer.Serialize(writer, "obs", options);
                     return;
                 case Plugin.Webhook:
                     JsonSerializer.Serialize(writer, "webhook", options);

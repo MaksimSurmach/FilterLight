@@ -4,6 +4,24 @@
   "title": "LightInventory",
   "type": "object",
   "properties": {
+    "obsScenes": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "title": "ObsScene",
+        "type": "object",
+        "required": ["name", "sources"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 96 },
+          "sources": {
+            "type": "array",
+            "maxItems": 64,
+            "items": { "type": "string", "minLength": 1, "maxLength": 96 }
+          }
+        }
+      }
+    },
     "entities": {
       "type": "array",
       "maxItems": 100,
