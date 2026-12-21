@@ -276,3 +276,38 @@ test("WLED preset maps an entire strip directly through its local target", async
   expect(imported?.actions[0].target).toBe("local-wled");
   expect(imported?.actions[0].params).not.toHaveProperty("entityId");
 });
+
+test("a stale import requires a fresh preview and confirmation", async () => {
+  const core = new MemoryCore(true);
+  const count = core.config.pipelines.length;
+  core.conflictOnce = true;
+  await setup(core);
+  fireEvent.click(button("Loot color preset"));
+
+  async function review() {
+    fireEvent.click(button("Preview profile"));
+    await screen.findByRole("heading", { name: "Loot light colors" });
+    expect(button("Import disabled").disabled).toBe(true);
+    enter("Local target for target-1", "ha-fixture");
+    enter(
+      "Light or switch entity for Loot light colors · action 1",
+      "light.local_strip",
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I reviewed the rules and destinations.",
+      }),
+    );
+    fireEvent.click(button("Import disabled"));
+  }
+
+  await review();
+  await screen.findByText(
+    "The saved configuration changed. Refresh the revision and review your edits before saving again.",
+  );
+  expect(core.config.pipelines).toHaveLength(count);
+  expect(button("Import disabled").disabled).toBe(true);
+  await review();
+  await screen.findByText("Profile imported. Its pipelines are disabled.");
+  expect(core.config.pipelines).toHaveLength(count + 1);
+});

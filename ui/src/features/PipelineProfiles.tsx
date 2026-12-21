@@ -148,7 +148,7 @@ function ShareProfile({ config, selected }: ProfileProps) {
 
 interface PreviewState {
   profile: PipelineProfile;
-  revision: number;
+  base: ConfigDocument;
 }
 
 function fieldFor(plugin: string, action: string) {
@@ -198,18 +198,18 @@ function ImportReview({
 }: Pick<ProfileProps, "config" | "manifests" | "actions" | "onImported"> & {
   preview: PreviewState;
 }) {
-  const { profile, revision } = preview;
+  const { profile, base } = preview;
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [local, setLocal] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const task = useTask();
   const conflict =
-    revision !== config.revision ||
+    config.revision > base.revision ||
     task.error?.code === "config.revision_conflict";
   const candidates = profile.targets.map(({ slot, plugin }) => ({
     slot,
     plugin,
-    targets: config.targets.filter(
+    targets: base.targets.filter(
       (target) =>
         target.plugin === plugin &&
         target.enabled !== false &&
@@ -268,7 +268,7 @@ function ImportReview({
       <ul className="profile-pipeline-list">
         {profile.pipelines.map(({ id, name, trigger, actions }) => {
           const known = (trigger.game ? [trigger.game] : games).flatMap(
-            (game) => eventsForGame(config, game),
+            (game) => eventsForGame(base, game),
           );
           const unbound =
             trigger.type === "drop"
@@ -406,12 +406,12 @@ function ImportReview({
           void task.run(async () => {
             const imported = importedPipelines(
               profile,
-              config.pipelines,
+              base.pipelines,
               localize,
             );
-            const pipelines = [...config.pipelines, ...imported];
-            await validateConfig(actions, { ...config, pipelines });
-            await patchConfig(actions, revision, [
+            const pipelines = [...base.pipelines, ...imported];
+            await validateConfig(actions, { ...base, pipelines });
+            await patchConfig(actions, base.revision, [
               { op: "replace", path: "/pipelines", value: pipelines },
             ]);
             onImported(imported[0]);
@@ -425,7 +425,7 @@ function ImportReview({
 }
 
 function ImportProfile(props: ProfileProps) {
-  const { config, mode } = props;
+  const { actions, config, mode } = props;
   const [code, setCode] = useState("");
   const [game, setGame] = useState<Game>(
     config.games.poe2?.enabled && !config.games.poe1?.enabled ? "poe2" : "poe1",
@@ -529,7 +529,10 @@ function ImportProfile(props: ProfileProps) {
                 const profile = preset
                   ? lootColorProfile(game, plugin)
                   : readProfile(code);
-                setPreview({ profile, revision: config.revision });
+                const base = actions.can("config.get")
+                  ? await actions.refresh()
+                  : config;
+                setPreview({ profile, base });
                 setReview(review + 1);
               })
             }
