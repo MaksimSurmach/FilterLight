@@ -197,8 +197,8 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             api.Register(owned);
             Assert.Equal(RootState.Owned, api.Inspect(owned));
             log.WriteLine("Temporary provider registration confirmed.");
-            var id = api.Prepare(owned, sound);
-            Assert.Equal(id, api.Prepare(owned, sound));
+            var id = owned.PrepareOwnedSound(api, sound);
+            Assert.Equal(id, owned.PrepareOwnedSound(api, sound));
             var opened = new TaskCompletionSource<CloudOpen>(TaskCreationOptions.RunContinuationsAsynchronously);
             int hostOpens = 0;
             await using var source = new CloudSource(owned, fact =>

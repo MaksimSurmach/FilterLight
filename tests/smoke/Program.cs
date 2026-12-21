@@ -3,6 +3,7 @@ using System.Text.Json;
 using FilterLight.Host.Bootstrap;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
+using FilterLight.Platform.Filters;
 using FilterLight.Platform.Probes;
 using FilterLight.Platform.Storage;
 
@@ -17,6 +18,30 @@ internal static class Program
     private const int HandleAllowance = 3;
     private const int SampleWorkers = 6;
     private const int FixtureRevision = 1;
+
+    private sealed class TimedProbe : IEnvironmentProbe
+    {
+        private readonly EnvironmentProbe probe = new();
+
+        public async Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var facts = await probe.InspectAsync(paths, ct);
+            Console.WriteLine($"Environment {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms {facts}");
+            return facts;
+        }
+
+        public async Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound sound, CancellationToken ct)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var result = await probe.ProbeOpenAsync(kind, sound, ct);
+            Console.WriteLine($"Probe {kind} {result.Outcome} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
+            return result;
+        }
+
+        public Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>
+            probe.CheckFilterAsync(publisher, game, ct);
+    }
 
     // Normal startup only reopens an existing generation. Explicitly publish
     // the disposable fixture's first copy through the production adapter.
@@ -158,7 +183,7 @@ internal static class Program
             {
                 var phase = warmupCycles == 0 ? "warm-up" : "measured";
                 Console.WriteLine($"Starting {mode} {phase} cycle {cycle + 1}");
-                var adapter = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
+                var adapter = new WindowsGameSources(new TimedProbe(), new AudioImporter(), root);
                 IGameSources sources = cycle == 0 ? new FirstPublication(adapter) : adapter;
                 CoreClient? core = null;
                 await using (var host = new HostApplication(callback => core = new CoreClient(callback), store, secrets, sources, root, _ => facts))

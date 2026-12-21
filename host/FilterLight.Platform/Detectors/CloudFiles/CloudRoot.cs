@@ -53,11 +53,22 @@ public sealed class CloudRoot
     }
 
     /// <summary>Registers the owned root if needed and verifies one hydrated placeholder.</summary>
-    public void PrepareOwnedSound(CloudSound sound)
+    public void PrepareOwnedSound(CloudSound sound) => PrepareOwnedSound(new WindowsCloudApi(), sound);
+
+    internal long PrepareOwnedSound(ICloudApi api, CloudSound sound)
     {
-        var api = new WindowsCloudApi();
-        if (api.Inspect(this) == RootState.Missing) api.Register(this);
-        _ = api.Prepare(this, sound);
+        if (EnsureRegistered(api) != RootState.Owned) throw new IOException("Root registration changed.");
+        return api.PrepareVerified(this, sound);
+    }
+
+    internal RootState EnsureRegistered(ICloudApi api)
+    {
+        // Inspect starts an isolated apphost. Only registration changes the
+        // state between this query and preparation of the first sound.
+        var state = api.Inspect(this);
+        if (state != RootState.Missing) return state;
+        api.Register(this);
+        return api.Inspect(this);
     }
 
     internal static void EnsureLocal(string path)
@@ -96,7 +107,7 @@ internal interface ICloudApi
 {
     RootState Inspect(CloudRoot root);
     void Register(CloudRoot root);
-    long Prepare(CloudRoot root, CloudSound sound);
+    long PrepareVerified(CloudRoot root, CloudSound sound);
     IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure);
 }
 
@@ -137,9 +148,9 @@ internal sealed unsafe class WindowsCloudApi : ICloudApi
             Check(CfRegisterSyncRoot(root.DirectoryPath, &reg, &policies, 0));
         }
     }
-    public long Prepare(CloudRoot root, CloudSound sound)
+    long ICloudApi.PrepareVerified(CloudRoot root, CloudSound sound)
     {
-        if (Inspect(root) != RootState.Owned) throw new IOException("Root registration changed.");
+        root.Verify();
         if (string.IsNullOrEmpty(sound.Name) || sound.Name != Path.GetFileName(sound.Name) || sound.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             !sound.Name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(sound.Id)) throw new ArgumentException("Invalid sound name.", nameof(sound));
         var path = Path.Combine(root.DirectoryPath, sound.Name);
