@@ -1,3 +1,5 @@
+import pipelineSchema from "../../../schemas/config/pipeline-config.schema.json";
+import { isRecord, RpcError, schema, strictValidator } from "../api/contracts";
 import type {
   ConfigDocument,
   EventType,
@@ -9,6 +11,49 @@ import type {
 } from "../generated/contracts";
 import { gameNames } from "../shared/ui";
 import { defaultAction } from "./action-defaults";
+
+export const identifier = new RegExp(
+  pipelineSchema.definitions.identifier.pattern,
+);
+
+export function readPipeline(value: unknown): PipelineConfig {
+  const validator = strictValidator();
+  if (!validator.isValid(schema.pipeline, value)) {
+    throw new RpcError(
+      "rpc.invalid_params",
+      validator
+        .validate(schema.pipeline, value)
+        .violations.map(({ path }) => path),
+    );
+  }
+  return value;
+}
+
+export type Rgb = [number, number, number];
+
+export function isRgb(value: unknown): value is Rgb {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every(
+      (part: unknown) =>
+        typeof part === "number" &&
+        Number.isInteger(part) &&
+        part >= 0 &&
+        part <= 255,
+    )
+  );
+}
+
+export function isEventColorMap(value: unknown): value is Record<string, Rgb> {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length <= 32 &&
+    Object.entries(value).every(
+      ([name, rgb]) => identifier.test(name) && isRgb(rgb),
+    )
+  );
+}
 
 const events = [
   ["drop", "Item drop"],

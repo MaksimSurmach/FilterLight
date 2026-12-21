@@ -145,3 +145,42 @@ test("visual edits preserve hidden legacy stages, priorities and advanced action
     ],
   });
 });
+
+test("an LED action keeps its base color and adds distinct colors by event name", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add LED flash");
+  enter("Light entity", "light.fixture_strip");
+  enter("Event name for color", "divine");
+  click("Add event color");
+  enter("Color for divine", "#0a141e");
+  enter("Event name for color", "chaos");
+  click("Add event color");
+  enter("Color for chaos", "#102030");
+  click("Apply to pipeline");
+  click("Edit LED flash");
+  expect(screen.getByLabelText("Color for divine")).toHaveProperty(
+    "value",
+    "#0a141e",
+  );
+  expect(screen.getByLabelText("Color for chaos")).toHaveProperty(
+    "value",
+    "#102030",
+  );
+  click("Remove color for chaos");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines[0].actions.at(-1)).toMatchObject({
+    target: "ha-fixture",
+    action: "led_flash",
+    params: {
+      entityId: "light.fixture_strip",
+      rgb: [255, 181, 46],
+      rgbByEvent: { divine: [10, 20, 30] },
+    },
+  });
+  expect(core.calls.some(({ method }) => method === "plugins.testAction")).toBe(
+    false,
+  );
+});

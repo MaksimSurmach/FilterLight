@@ -146,3 +146,44 @@
   border-top: 1px solid var(--border);
   border-bottom: 0;
 }
+
+.pipeline-event-colors,
+.profile-mapping {
+  display: grid;
+  gap: 8px;
+}
+
+.pipeline-color-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pipeline-color-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-mapping legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.profile-code {
+  min-height: 220px;
+}
+
+.profile-download {
+  color: var(--mint);
+}
+
+.profile-pipeline-list {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  padding-left: 20px;
+}
+
+.profile-pipeline-list span {
+  display: block;
+}

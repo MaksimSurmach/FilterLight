@@ -3,6 +3,7 @@ import { isRecord, RpcError } from "../api/contracts";
 import type {
   ModeEnum,
   PipelineAction,
+  Plugin,
   PluginManifest,
   TargetConfig,
 } from "../generated/contracts";
@@ -17,9 +18,19 @@ import { useTask } from "../shared/useTask";
 import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
 import type { ConfigActions } from "./configuration";
 import { LedEditor, ledAction } from "./LedEditor";
-import { actionIds, actionLabel } from "./pipeline-editor-model";
+import { PipelineEventColors } from "./PipelineEventColors";
+import {
+  actionIds,
+  actionLabel,
+  isEventColorMap,
+  type Rgb,
+} from "./pipeline-editor-model";
 
 type Params = PipelineAction["params"];
+
+export function isLightingPlugin(plugin: Plugin | undefined) {
+  return plugin === "home-assistant" || plugin === "wled";
+}
 
 const textFields: Record<string, readonly (readonly [string, string])[]> = {
   publish: [["topic", "Topic"]],
@@ -58,6 +69,7 @@ export function PipelineActionEditor({
   mode,
   initial,
   led,
+  eventNames,
   onApply,
   onCancel,
 }: {
@@ -68,6 +80,7 @@ export function PipelineActionEditor({
   mode: ModeEnum | undefined;
   initial?: PipelineAction;
   led?: boolean;
+  eventNames: string[];
   onApply(value: PipelineAction): void;
   onCancel(): void;
 }) {
@@ -97,6 +110,11 @@ export function PipelineActionEditor({
       ? params.payload
       : textValue(params.payload ?? null);
   });
+  const [colors, setColors] = useState<Record<string, Rgb>>(() =>
+    isEventColorMap(initial?.params.rgbByEvent)
+      ? initial.params.rgbByEvent
+      : {},
+  );
   const task = useTask();
   const ids = target ? actionIds(target, manifests) : [];
   const strip = target ? miBoxerAction(target.plugin, action) : undefined;
@@ -115,17 +133,36 @@ export function PipelineActionEditor({
     setPayloadAsJson(false);
   }
 
-  if (led || (action === ledAction && target?.plugin === "home-assistant")) {
+  if (led || (action === ledAction && isLightingPlugin(target?.plugin))) {
+    const lightingTargets = available.filter(
+      (target) =>
+        isLightingPlugin(target.plugin) &&
+        actionIds(target, manifests).includes(ledAction),
+    );
+    const source =
+      initial?.action === ledAction
+        ? initial
+        : {
+            target: lightingTargets.some((entry) => entry.id === target?.id)
+              ? targetId
+              : (lightingTargets[0]?.id ?? ""),
+            action: ledAction,
+            params: {},
+          };
+    const params = { ...source.params };
+    if (Object.keys(colors).length) params.rgbByEvent = colors;
+    else delete params.rgbByEvent;
     return (
       <LedEditor
-        targets={available.filter((t) => t.plugin === "home-assistant")}
+        targets={lightingTargets}
         revision={revision}
-        initial={
-          initial?.action === ledAction
-            ? initial
-            : target?.plugin === "home-assistant"
-              ? { target: target.id, action: ledAction, params: {} }
-              : undefined
+        initial={{ ...source, params }}
+        colorOptions={
+          <PipelineEventColors
+            value={colors}
+            names={eventNames}
+            onChange={setColors}
+          />
         }
         mode={mode}
         actions={actions}

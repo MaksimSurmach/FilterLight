@@ -1,0 +1,552 @@
+import { useState } from "react";
+import { isRecord, RpcError } from "../api/contracts";
+import type {
+  ConfigDocument,
+  Game,
+  PipelineAction,
+  PipelineConfig,
+  PluginManifest,
+} from "../generated/contracts";
+import {
+  ErrorNotice,
+  Field,
+  gameNames,
+  Panel,
+  parseJson,
+  pluginNames,
+  textValue,
+} from "../shared/ui";
+import { useTask } from "../shared/useTask";
+import {
+  type ConfigActions,
+  patchConfig,
+  validateConfig,
+} from "./configuration";
+import {
+  actionIds,
+  actionLabel,
+  eventsForGame,
+  gameOptions,
+  games,
+} from "./pipeline-editor-model";
+import {
+  exportProfile,
+  importedPipelines,
+  lootColorProfile,
+  type PipelineProfile,
+  profileJsonLimit,
+  profilePipelineLimit,
+  readProfile,
+} from "./pipeline-profile";
+
+export type ProfileMode = "share" | "import" | "preset";
+
+interface ProfileProps {
+  config: ConfigDocument;
+  manifests: PluginManifest[];
+  actions: ConfigActions;
+  selected: string;
+  mode: ProfileMode;
+  onImported(pipeline: PipelineConfig): void;
+}
+
+function ProfileCode({ code }: { code: string }) {
+  return (
+    <Field label="Shareable profile JSON">
+      <textarea
+        className="small-code profile-code"
+        value={code}
+        readOnly
+        spellCheck={false}
+        onFocus={(event) => event.currentTarget.select()}
+      />
+    </Field>
+  );
+}
+
+function ShareProfile({ config, selected }: ProfileProps) {
+  const [name, setName] = useState(
+    () => config.pipelines.find(({ id }) => id === selected)?.name ?? "",
+  );
+  const [ids, setIds] = useState<string[]>(selected ? [selected] : []);
+  const [code, setCode] = useState("");
+  const task = useTask();
+  const chosen = config.pipelines.filter(({ id }) => ids.includes(id));
+
+  return (
+    <Panel title="Share an automation profile">
+      <div className="pipeline-section">
+        <p>
+          Choose the saved pipelines to include and review their names and rules
+          in the share code. Target settings, device IDs, and custom action
+          payloads stay local.
+        </p>
+        <Field label="Profile name">
+          <input
+            value={name}
+            maxLength={100}
+            onChange={(event) => {
+              setName(event.currentTarget.value);
+              setCode("");
+            }}
+          />
+        </Field>
+        <fieldset className="pipeline-events">
+          <legend>Pipelines to share</legend>
+          <div className="pipeline-event-list">
+            {config.pipelines.map(({ id, name }) => (
+              <label className="check" key={id}>
+                <input
+                  type="checkbox"
+                  checked={ids.includes(id)}
+                  disabled={
+                    !ids.includes(id) && chosen.length >= profilePipelineLimit
+                  }
+                  onChange={(event) => {
+                    setIds(
+                      event.currentTarget.checked
+                        ? [...ids, id]
+                        : ids.filter((entry) => entry !== id),
+                    );
+                    setCode("");
+                  }}
+                />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <ErrorNotice error={task.error} />
+        <div className="toolbar">
+          <button
+            type="button"
+            className="primary"
+            disabled={!name.trim() || !chosen.length || task.busy}
+            onClick={() =>
+              void task.run(async () => {
+                setCode(exportProfile(name, chosen, config));
+              })
+            }
+          >
+            View share code
+          </button>
+          {code && (
+            <a
+              className="profile-download"
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(code)}`}
+              download="filterlight-profile.json"
+            >
+              Download JSON
+            </a>
+          )}
+        </div>
+        {code && <ProfileCode code={code} />}
+      </div>
+    </Panel>
+  );
+}
+
+interface PreviewState {
+  profile: PipelineProfile;
+  revision: number;
+}
+
+function fieldFor(plugin: string, action: string) {
+  if (plugin === "home-assistant") {
+    if (action === "led_flash")
+      return {
+        key: "entityId",
+        label: "Light or switch entity",
+        placeholder: "light.desk_strip",
+      };
+    if (action === "miboxer_flash")
+      return {
+        key: "entityId",
+        label: "Light entity",
+        placeholder: "light.desk_strip",
+      };
+    if (action === "miboxer_scene")
+      return {
+        key: "entityId",
+        label: "Scene entity",
+        placeholder: "scene.desk_strip_flash",
+      };
+  }
+  if (plugin === "mqtt" && action === "miboxer_blink")
+    return { key: "device", label: "Device name", placeholder: "desk_strip" };
+}
+
+function needsLocalJson(plugin: string, action: string) {
+  return (
+    !(plugin === "wled" && action === "led_flash") && !fieldFor(plugin, action)
+  );
+}
+
+const localExamples: Record<string, string> = {
+  call_service:
+    '{"domain":"light","service":"turn_on","entityId":"light.desk_strip"}',
+  fire_event: '{"event":"loot_alert"}',
+  publish: '{"topic":"filterlight/events","payload":"Loot alert"}',
+};
+
+function ImportReview({
+  config,
+  manifests,
+  actions,
+  preview,
+  onImported,
+}: Pick<ProfileProps, "config" | "manifests" | "actions" | "onImported"> & {
+  preview: PreviewState;
+}) {
+  const { profile, revision } = preview;
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  const [local, setLocal] = useState<Record<string, string>>({});
+  const [confirmed, setConfirmed] = useState(false);
+  const task = useTask();
+  const conflict =
+    revision !== config.revision ||
+    task.error?.code === "config.revision_conflict";
+  const candidates = profile.targets.map(({ slot, plugin }) => ({
+    slot,
+    plugin,
+    targets: config.targets.filter(
+      (target) =>
+        target.plugin === plugin &&
+        target.enabled !== false &&
+        profile.pipelines.every((pipeline) =>
+          pipeline.actions.every(
+            (action) =>
+              action.target !== slot ||
+              actionIds(target, manifests).includes(action.action),
+          ),
+        ),
+    ),
+  }));
+  const entries = profile.pipelines.flatMap((pipeline, index) =>
+    pipeline.actions.map((action, actionIndex) => ({
+      action,
+      id: `${index}-${actionIndex}`,
+      name: pipeline.name,
+      position: actionIndex + 1,
+      plugin:
+        profile.targets.find(({ slot }) => slot === action.target)?.plugin ??
+        "",
+    })),
+  );
+  const complete =
+    candidates.every(({ slot, targets: choices }) =>
+      choices.some(({ id }) => id === targets[slot]),
+    ) &&
+    entries.every(
+      ({ plugin, action, id }) =>
+        !fieldFor(plugin, action.action) || local[id]?.trim(),
+    );
+
+  function localize(action: PipelineAction, id: string): PipelineAction {
+    const plugin =
+      profile.targets.find(({ slot }) => slot === action.target)?.plugin ?? "";
+    const field = fieldFor(plugin, action.action);
+    const input = local[id]?.trim();
+    const optional =
+      input && needsLocalJson(plugin, action.action) ? parseJson(input) : {};
+    if (!isRecord(optional))
+      throw new RpcError("rpc.invalid_params", ["/params"]);
+    return {
+      ...action,
+      target: targets[action.target],
+      params: {
+        ...action.params,
+        ...optional,
+        ...(field ? { [field.key]: input } : {}),
+      },
+    };
+  }
+
+  return (
+    <div className="pipeline-section">
+      <h3>{profile.name}</h3>
+      <ul className="profile-pipeline-list">
+        {profile.pipelines.map(({ id, name, trigger, actions }) => {
+          const known = (trigger.game ? [trigger.game] : games).flatMap(
+            (game) => eventsForGame(config, game),
+          );
+          const unbound =
+            trigger.type === "drop"
+              ? trigger.name?.filter((name) => !known.includes(name))
+              : undefined;
+          return (
+            <li key={id}>
+              <strong>{name}</strong>
+              <span>
+                {trigger.game ? gameNames[trigger.game] : "Both games"} ·{" "}
+                {trigger.type} · {trigger.name?.join(", ") ?? "Any event name"}
+              </span>
+              <span>
+                {actions.map((action) => actionLabel(action.action)).join(", ")}
+              </span>
+              {!!unbound?.length && (
+                <span className="muted">
+                  Set up bindings for {unbound.join(", ")} before enabling this
+                  pipeline.
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <details>
+        <summary>Review profile JSON</summary>
+        <ProfileCode code={textValue(profile)} />
+      </details>
+      <fieldset
+        className="pipeline-form profile-mapping"
+        disabled={task.busy || conflict}
+      >
+        <legend>Map the imported actions</legend>
+        {candidates.map(({ slot, plugin, targets: choices }) => {
+          const displayName =
+            manifests.find(({ id }) => id === plugin)?.name ??
+            Object.entries(pluginNames).find(([id]) => id === plugin)?.[1] ??
+            plugin;
+          return (
+            <div key={slot}>
+              <Field label={`Local target for ${slot}`}>
+                <select
+                  value={targets[slot] ?? ""}
+                  onChange={(event) => {
+                    setTargets({
+                      ...targets,
+                      [slot]: event.currentTarget.value,
+                    });
+                    setConfirmed(false);
+                  }}
+                >
+                  <option value="">Choose a target ({displayName})</option>
+                  {choices.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {!choices.length && (
+                <p className="muted">
+                  Add an enabled {displayName} target that supports the listed
+                  actions.
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {entries.map(({ action, id, plugin, name, position }) => {
+          const field = fieldFor(plugin, action.action);
+          const label = `${name} · action ${position}`;
+          function change(value: string) {
+            setLocal({ ...local, [id]: value });
+            setConfirmed(false);
+          }
+          if (field)
+            return (
+              <Field key={id} label={`${field.label} for ${label}`}>
+                <input
+                  placeholder={field.placeholder}
+                  spellCheck={false}
+                  value={local[id] ?? ""}
+                  onChange={(event) => change(event.currentTarget.value)}
+                />
+              </Field>
+            );
+          if (!needsLocalJson(plugin, action.action)) return null;
+          return (
+            <Field key={id} label={`Local parameters (JSON) for ${label}`}>
+              <textarea
+                className="small-code"
+                placeholder={localExamples[action.action] ?? "{}"}
+                spellCheck={false}
+                value={local[id] ?? ""}
+                onChange={(event) => change(event.currentTarget.value)}
+              />
+            </Field>
+          );
+        })}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            disabled={!complete}
+            onChange={(event) => setConfirmed(event.currentTarget.checked)}
+          />
+          I reviewed the rules and destinations.
+        </label>
+      </fieldset>
+      <p className="muted">
+        Imported pipelines are saved disabled. Enable each one in its pipeline
+        editor when ready.
+      </p>
+      {conflict && (
+        <p className="notice warning" role="alert">
+          The saved revision changed. Preview the profile again to review the
+          current targets.
+        </p>
+      )}
+      <ErrorNotice error={task.error} />
+      <button
+        type="button"
+        className="primary"
+        disabled={
+          !actions.enabled ||
+          !actions.can("config.validate") ||
+          !actions.can("config.patch") ||
+          !complete ||
+          !confirmed ||
+          task.busy ||
+          conflict
+        }
+        onClick={() =>
+          void task.run(async () => {
+            const imported = importedPipelines(
+              profile,
+              config.pipelines,
+              localize,
+            );
+            const pipelines = [...config.pipelines, ...imported];
+            await validateConfig(actions, { ...config, pipelines });
+            await patchConfig(actions, revision, [
+              { op: "replace", path: "/pipelines", value: pipelines },
+            ]);
+            onImported(imported[0]);
+          })
+        }
+      >
+        Import disabled
+      </button>
+    </div>
+  );
+}
+
+function ImportProfile(props: ProfileProps) {
+  const { config, mode } = props;
+  const [code, setCode] = useState("");
+  const [game, setGame] = useState<Game>(
+    config.games.poe2?.enabled && !config.games.poe1?.enabled ? "poe2" : "poe1",
+  );
+  const [plugin, setPlugin] = useState("home-assistant");
+  const [preview, setPreview] = useState<PreviewState>();
+  const [review, setReview] = useState(0);
+  const task = useTask();
+  const preset = mode === "preset";
+
+  return (
+    <Panel
+      title={
+        preset ? "Loot light colors preset" : "Import an automation profile"
+      }
+    >
+      <div className="pipeline-section">
+        {preset ? (
+          <>
+            <p>
+              Create one pipeline that flashes amber for <code>currency</code>,
+              violet for <code>unique</code>, and cyan for <code>valuable</code>
+              . Use those event names when setting up your filter bindings.
+            </p>
+            <div className="pipeline-fields">
+              <Field label="Preset game">
+                <select
+                  value={game}
+                  onChange={(event) => {
+                    setGame(
+                      event.currentTarget.value === "poe2" ? "poe2" : "poe1",
+                    );
+                    setPreview(undefined);
+                  }}
+                >
+                  {gameOptions().map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Lighting integration">
+                <select
+                  value={plugin}
+                  onChange={(event) => {
+                    setPlugin(event.currentTarget.value);
+                    setPreview(undefined);
+                  }}
+                >
+                  <option value="home-assistant">Home Assistant</option>
+                  <option value="wled">WLED</option>
+                </select>
+              </Field>
+            </div>
+          </>
+        ) : (
+          <>
+            <Field label="Open a profile JSON file">
+              <input
+                type="file"
+                accept=".json,application/json"
+                disabled={task.busy}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  setPreview(undefined);
+                  setCode("");
+                  void task.run(async () => {
+                    if (file.size > profileJsonLimit)
+                      throw new RpcError("rpc.invalid_params", ["/"]);
+                    setCode(await file.text());
+                  });
+                }}
+              />
+            </Field>
+            <Field label="Profile JSON to import">
+              <textarea
+                className="small-code profile-code"
+                value={code}
+                spellCheck={false}
+                disabled={task.busy}
+                onChange={(event) => {
+                  setCode(event.currentTarget.value);
+                  setPreview(undefined);
+                }}
+              />
+            </Field>
+          </>
+        )}
+        <ErrorNotice error={task.error} />
+        <div className="toolbar">
+          <button
+            type="button"
+            className="primary"
+            disabled={task.busy || (!preset && !code.trim())}
+            onClick={() =>
+              void task.run(async () => {
+                setPreview(undefined);
+                const profile = preset
+                  ? lootColorProfile(game, plugin)
+                  : readProfile(code);
+                setPreview({ profile, revision: config.revision });
+                setReview(review + 1);
+              })
+            }
+          >
+            Preview profile
+          </button>
+        </div>
+      </div>
+      {preview && <ImportReview key={review} {...props} preview={preview} />}
+    </Panel>
+  );
+}
+
+export function PipelineProfiles(props: ProfileProps) {
+  return props.mode === "share" ? (
+    <ShareProfile {...props} />
+  ) : (
+    <ImportProfile {...props} />
+  );
+}

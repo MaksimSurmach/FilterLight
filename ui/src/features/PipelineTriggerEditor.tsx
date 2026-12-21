@@ -1,5 +1,4 @@
 import { useState } from "react";
-import pipelineSchema from "../../../schemas/config/pipeline-config.schema.json";
 import type { ConfigDocument, PipelineTrigger } from "../generated/contracts";
 import { Field, gameNames } from "../shared/ui";
 import {
@@ -7,9 +6,8 @@ import {
   eventsForGame,
   gameOptions,
   games,
+  identifier,
 } from "./pipeline-editor-model";
-
-const identifier = new RegExp(pipelineSchema.definitions.identifier.pattern);
 
 export function PipelineTriggerEditor({
   value,

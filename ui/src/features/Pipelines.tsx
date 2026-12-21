@@ -1,10 +1,5 @@
 import { useId, useRef, useState } from "react";
-import {
-  type EventRequest,
-  RpcError,
-  schema,
-  strictValidator,
-} from "../api/contracts";
+import { type EventRequest, RpcError } from "../api/contracts";
 import type {
   ConfigDocument,
   ModeEnum,
@@ -21,31 +16,22 @@ import {
 } from "./configuration";
 import { EventControls } from "./EventControls";
 import { ledAction } from "./LedEditor";
-import { PipelineActionEditor } from "./PipelineActionEditor";
+import { isLightingPlugin, PipelineActionEditor } from "./PipelineActionEditor";
+import { PipelineProfiles, type ProfileMode } from "./PipelineProfiles";
+import { PipelineStageEditor } from "./PipelineStageEditor";
+import { PipelineTriggerEditor } from "./PipelineTriggerEditor";
 import {
   actionIds,
   actionLabel,
+  eventsForGame,
+  games,
   moveEntry,
   newStage,
+  readPipeline,
   stageLabels,
   starter,
 } from "./pipeline-editor-model";
-import { PipelineStageEditor } from "./PipelineStageEditor";
-import { PipelineTriggerEditor } from "./PipelineTriggerEditor";
 import "./pipelines.css";
-
-function readPipeline(value: unknown): PipelineConfig {
-  const validator = strictValidator();
-  if (!validator.isValid(schema.pipeline, value)) {
-    throw new RpcError(
-      "rpc.invalid_params",
-      validator
-        .validate(schema.pipeline, value)
-        .violations.map(({ path }) => path),
-    );
-  }
-  return value;
-}
 
 function PipelineJson({
   value,
@@ -155,7 +141,7 @@ function PipelineEditor({
   const canAddLed = base.targets.some(
     (target) =>
       target.enabled !== false &&
-      target.plugin === "home-assistant" &&
+      isLightingPlugin(target.plugin) &&
       actionIds(target, manifests).includes(ledAction),
   );
   const canAddAction = plan.actions.length < 32 || suggested;
@@ -494,6 +480,16 @@ function PipelineEditor({
                       editing.add ? undefined : plan.actions[editing.index]
                     }
                     led={editing.led}
+                    eventNames={
+                      plan.trigger.name ?? [
+                        ...new Set(
+                          (plan.trigger.game
+                            ? [plan.trigger.game]
+                            : games
+                          ).flatMap((game) => eventsForGame(base, game)),
+                        ),
+                      ]
+                    }
                     mode={mode}
                     actions={actions}
                     onCancel={() => setEditing(undefined)}
@@ -587,11 +583,19 @@ export function Pipelines({
     config.pipelines.find((pipeline) => pipeline.id === id),
   );
   const [saved, setSaved] = useState(false);
+  const [profileMode, setProfileMode] = useState<ProfileMode>();
+  const [imported, setImported] = useState(false);
 
   function choosePipeline(id: string) {
     setId(id);
     setOriginal(config.pipelines.find((pipeline) => pipeline.id === id));
     setSaved(false);
+    setImported(false);
+  }
+
+  function showProfile(mode: ProfileMode) {
+    setProfileMode(profileMode === mode ? undefined : mode);
+    setImported(false);
   }
 
   return (
@@ -618,7 +622,51 @@ export function Pipelines({
             Add pipeline
           </button>
         )}
+        <button
+          type="button"
+          disabled={!config.pipelines.length}
+          aria-expanded={profileMode === "share"}
+          onClick={() => showProfile("share")}
+        >
+          Share profile
+        </button>
+        <button
+          type="button"
+          aria-expanded={profileMode === "import"}
+          onClick={() => showProfile("import")}
+        >
+          Import profile
+        </button>
+        <button
+          type="button"
+          aria-expanded={profileMode === "preset"}
+          onClick={() => showProfile("preset")}
+        >
+          Loot color preset
+        </button>
       </div>
+      {profileMode && (
+        <PipelineProfiles
+          key={profileMode}
+          mode={profileMode}
+          config={config}
+          selected={id}
+          manifests={manifests}
+          actions={actions}
+          onImported={(pipeline) => {
+            setOriginal(pipeline);
+            setId(pipeline.id);
+            setProfileMode(undefined);
+            setSaved(false);
+            setImported(true);
+          }}
+        />
+      )}
+      {imported && (
+        <p className="feedback" role="status">
+          Profile imported. Its pipelines are disabled.
+        </p>
+      )}
       {saved && (
         <p className="feedback" role="status">
           Pipeline saved.
@@ -635,6 +683,7 @@ export function Pipelines({
           setOriginal(next);
           setId(next.id);
           setSaved(true);
+          setImported(false);
         }}
       />
     </>
