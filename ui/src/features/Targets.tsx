@@ -30,7 +30,7 @@ import { LedEditor, ledAction } from "./LedEditor";
 import { LightDiscovery, ServerSearch } from "./LightDiscovery";
 import { Trace } from "./Trace";
 
-const pluginKeys = ["webhook", "home-assistant", "mqtt"] as const;
+const pluginKeys = ["webhook", "home-assistant", "mqtt", "wled"] as const;
 function LightSteps({ step }: { step: number }) {
   return (
     <ol className="light-steps" aria-label="Lighting setup">
@@ -97,8 +97,21 @@ function TargetTest({
 
   const discover =
     target.plugin === "home-assistant" && actions.can("plugins.discover");
+  if (target.plugin === "wled")
+    return (
+      <Panel title="WLED effects">
+        <div className="event-controls">
+          <LedEditor
+            revision={revision}
+            targets={[target]}
+            mode={mode}
+            actions={actions}
+          />
+        </div>
+      </Panel>
+    );
   return (
-    <Panel title={discover ? "Home Assistant & MiBoxer" : "Test action"}>
+    <Panel title={discover ? "Home Assistant lighting" : "Test action"}>
       {discover && <LightSteps step={action === ledAction || strip ? 2 : 1} />}
       <div className="event-controls">
         {target.plugin === "home-assistant" && (
@@ -315,9 +328,9 @@ function TargetForm({
   );
   const [privateUrl, setPrivateUrl] = useState(!!original?.secrets?.url);
   const secretInput = useRef<HTMLInputElement>(null);
-  const { key, label } = credential[draft.plugin];
-  const stored = draft.secrets?.[key];
-  const wantsSecret = draft.plugin !== "webhook" || privateUrl;
+  const secret = draft.plugin === "wled" ? undefined : credential[draft.plugin];
+  const stored = secret && draft.secrets?.[secret.key];
+  const wantsSecret = secret && (draft.plugin !== "webhook" || privateUrl);
   const task = useTask();
   const busy = task.busy || !actions.enabled;
   const conflict =
@@ -337,9 +350,11 @@ function TargetForm({
       config: { ...draft.config },
       secrets: { ...draft.secrets },
     };
-    if (wantsSecret && reference)
-      target.secrets = { ...target.secrets, [key]: reference };
-    else if (target.secrets) delete target.secrets[key];
+    if (secret) {
+      if (wantsSecret && reference)
+        target.secrets = { ...target.secrets, [secret.key]: reference };
+      else if (target.secrets) delete target.secrets[secret.key];
+    }
     if (draft.plugin === "webhook" && privateUrl) delete target.config.url;
     if (target.secrets && Object.keys(target.secrets).length === 0)
       delete target.secrets;
@@ -355,8 +370,9 @@ function TargetForm({
   return (
     <Panel
       title={
-        !editing && draft.plugin === "home-assistant"
-          ? "Connect Home Assistant"
+        !editing &&
+        (draft.plugin === "home-assistant" || draft.plugin === "wled")
+          ? `Connect ${pluginNames[draft.plugin]}`
           : "Target details"
       }
       tools={
@@ -420,7 +436,7 @@ function TargetForm({
             // version. Actual credential bytes only go to secrets.set.
             candidate(replacement ? "secret://targets/provisional/v1" : stored);
             let reference = stored;
-            if (replacement && input) {
+            if (replacement && input && secret) {
               if (!actions.can("secrets.set"))
                 throw new RpcError("rpc.forbidden");
               const logicalId = btoa(draft.id)
@@ -428,14 +444,14 @@ function TargetForm({
                 .replaceAll("/", "_")
                 .replace(/=+$/, "");
               const response = actions.client.call("secrets.set", {
-                id: `targets/id-${logicalId}/${key}`,
+                id: `targets/id-${logicalId}/${secret.key}`,
                 value: input.value,
               });
               input.value = "";
               reference = (await response).reference;
               setDraft({
                 ...draft,
-                secrets: { ...draft.secrets, [key]: reference },
+                secrets: { ...draft.secrets, [secret.key]: reference },
               });
             }
             const target = candidate(reference);
@@ -454,11 +470,34 @@ function TargetForm({
       >
         <div className="form-grid">
           {!editing && draft.plugin === "home-assistant" && !busy && (
+            <>
+              <ServerSearch
+                actions={actions}
+                choose={(url) => {
+                  if (secretInput.current) secretInput.current.value = "";
+                  setDraft({ ...draft, config: { url }, secrets: undefined });
+                }}
+              />
+              <details className="light-setup">
+                <summary>Set up a Philips Hue bridge</summary>
+                <p className="muted">
+                  Add the bridge in Home Assistant and connect to Home Assistant
+                  here.
+                </p>
+                <ServerSearch actions={actions} service="hue" />
+              </details>
+            </>
+          )}
+          {draft.plugin === "wled" && !busy && (
             <ServerSearch
               actions={actions}
+              service="wled"
               choose={(url) => {
-                if (secretInput.current) secretInput.current.value = "";
-                setDraft({ ...draft, config: { url }, secrets: undefined });
+                if (!URL.canParse(url)) return;
+                setDraft({
+                  ...draft,
+                  config: { address: new URL(url).hostname },
+                });
               }}
             />
           )}
@@ -594,6 +633,27 @@ function TargetForm({
                 Use TLS
               </label>
             </>
+          ) : draft.plugin === "wled" ? (
+            <div>
+              <Field label="WLED IPv4 address">
+                <input
+                  required
+                  value={draft.config.address ?? ""}
+                  disabled={busy}
+                  placeholder="192.168.1.50"
+                  spellCheck={false}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: { address: event.currentTarget.value },
+                    })
+                  }
+                />
+              </Field>
+              <small className="muted">
+                Use your controller’s private IPv4 address.
+              </small>
+            </div>
           ) : (
             !privateUrl && (
               <Field
@@ -622,11 +682,13 @@ function TargetForm({
               </Field>
             )
           )}
-          {wantsSecret && (
+          {wantsSecret && secret && (
             <div className="secret-field">
               <Field
                 label={
-                  stored ? `Replace ${label.toLowerCase()} (optional)` : label
+                  stored
+                    ? `Replace ${secret.label.toLowerCase()} (optional)`
+                    : secret.label
                 }
               >
                 <input
@@ -716,7 +778,9 @@ export function Targets({
   const [id, setId] = useState(
     (lighting
       ? config.targets.find(
-          (t) => t.plugin === "home-assistant" && t.enabled !== false,
+          (t) =>
+            (t.plugin === "home-assistant" || t.plugin === "wled") &&
+            t.enabled !== false,
         )
       : config.targets[0]
     )?.id ?? "",

@@ -3,13 +3,16 @@ import type { DiscoveredEntity, LightInventory } from "../generated/contracts";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
+import { effectSupport } from "./light-effects";
 
 export function ServerSearch({
   actions,
+  service = "home-assistant",
   choose,
 }: {
   actions: ConfigActions;
-  choose(url: string): void;
+  service?: "home-assistant" | "wled" | "hue";
+  choose?(url: string): void;
 }) {
   const [results, setResults] = useState<string[]>();
   const [cooling, setCooling] = useState(false);
@@ -20,10 +23,19 @@ export function ServerSearch({
   }, [cooling]);
   const task = useTask();
   if (!actions.can("discovery.scan")) return null;
+  const homeAssistant = service === "home-assistant";
+  const wled = service === "wled";
+  const label = homeAssistant
+    ? "Home Assistant"
+    : wled
+      ? "WLED"
+      : "Hue bridges";
   return (
-    <section className="discovery" aria-label="Home Assistant discovery">
+    <section className="discovery" aria-label={`${label} discovery`}>
       <div className="discovery-head">
-        <strong>Find Home Assistant</strong>
+        <strong>
+          {homeAssistant ? "Find Home Assistant" : `${label} on this network`}
+        </strong>
         <button
           type="button"
           className="outline"
@@ -31,49 +43,67 @@ export function ServerSearch({
           onClick={() =>
             void task.run(async () => {
               setCooling(true);
-              const { urls } = await actions.client.call("discovery.scan", {});
+              setResults(undefined);
+              const { urls } = await actions.client.call(
+                "discovery.scan",
+                homeAssistant ? {} : { service },
+              );
               setResults(urls);
               return undefined;
             })
           }
         >
-          {task.busy ? "Searching…" : results ? "Scan again" : "Scan network"}
+          {task.busy
+            ? "Searching…"
+            : results
+              ? "Scan again"
+              : homeAssistant
+                ? "Scan network"
+                : wled
+                  ? "Find WLED"
+                  : "Find Hue bridges"}
         </button>
       </div>
       <p className="muted">
         Search private Wi-Fi and Ethernet for local announcements. Windows may
-        ask for firewall access. Allow ten seconds between scans or enter an
-        endpoint below.
+        ask for firewall access. Allow ten seconds between scans.
       </p>
       <ErrorNotice error={task.error} />
       {results &&
         (results.length ? (
           <>
             <p className="trust-note">
-              Unverified addresses. Check the address against your server before
-              entering a token. HTTP is unencrypted. Enter your trusted HTTPS
-              address manually if available.
+              {homeAssistant
+                ? "Unverified addresses. Check the address against your server before entering a token. HTTP is unencrypted. Enter your trusted HTTPS address manually if available."
+                : wled
+                  ? "Check the address against your WLED controller before selecting it."
+                  : "Check the address against your Hue bridge. Add the bridge in Home Assistant and look for the exposed light under Find lights."}
             </p>
             {results.map((url) => (
               <div key={url} className="discovery-head">
                 <code>{url}</code>
-                <button
-                  type="button"
-                  disabled={task.busy}
-                  onClick={() => {
-                    choose(url);
-                    setResults(undefined);
-                  }}
-                >
-                  Use address
-                </button>
+                {choose && (
+                  <button
+                    type="button"
+                    disabled={task.busy}
+                    onClick={() => {
+                      choose(url);
+                      setResults(undefined);
+                    }}
+                  >
+                    Use address
+                  </button>
+                )}
               </div>
             ))}
           </>
         ) : (
           <p role="status">
-            No servers found. Enter your Home Assistant address manually or try
-            again on its private network.
+            {homeAssistant
+              ? "No servers found. Enter your Home Assistant address manually or try again on its private network."
+              : wled
+                ? "No WLED controllers found. Enter the controller’s IPv4 address manually."
+                : "No Hue bridges found. Check discovery in Home Assistant for options to add your bridge."}
           </p>
         ))}
     </section>
@@ -83,9 +113,9 @@ export function ServerSearch({
 const notes = new Map([
   ["unavailable", "Unavailable in Home Assistant"],
   ["group", "Group · select one light instead"],
-  ["effect", "Active effect · stop it before using the LED editor"],
-  ["color", "Color control unavailable"],
-  ["restore", "Previous state cannot be restored · ends off"],
+  ["effect", "Active effect · stop it before using light effects"],
+  ["color", ""],
+  ["restore", "Previous state cannot be restored"],
   ["services", "Required Home Assistant services unavailable"],
   ["scene", "Runs the entire scene and may use the cloud"],
   ["ready", ""],
@@ -104,7 +134,8 @@ function routes(item: DiscoveredEntity): [LightRoute, string][] {
   if (item.kind === "scene")
     return item.reason === "scene" ? [["miboxer_scene", "Use scene"]] : [];
   const options: [LightRoute, string][] = [];
-  if (item.color) options.push(["led_flash", "Edit LED"]);
+  if (effectSupport(item, "flash") || effectSupport(item, "pulse"))
+    options.push(["led_flash", "Edit LED"]);
   if (item.flash) options.push(["miboxer_flash", "Short flash"]);
   return options;
 }
@@ -130,7 +161,7 @@ export function LightDiscovery({
   if (!actions.can("plugins.discover")) return null;
   const items = inventory?.entities.filter(
     (item) =>
-      (!ledOnly || item.kind === "light") &&
+      (!ledOnly || item.kind === "light" || item.kind === "switch") &&
       `${item.name} ${item.entityId}`
         .toLowerCase()
         .includes(filter.trim().toLowerCase()),
@@ -138,7 +169,9 @@ export function LightDiscovery({
   return (
     <section className="discovery" aria-label="Light compatibility">
       <div className="discovery-head">
-        <strong>{ledOnly ? "Choose a color light" : "Lights & scenes"}</strong>
+        <strong>
+          {ledOnly ? "Choose a light or switch" : "Lights, switches & scenes"}
+        </strong>
         <button
           type="button"
           className="outline"
@@ -165,9 +198,28 @@ export function LightDiscovery({
         </button>
       </div>
       <p className="muted">
-        Read-only check through the saved Home Assistant connection. MiBoxer
-        names are hints. Verify that only your strip responds.
+        Read-only check through the saved Home Assistant connection.
       </p>
+      {!ledOnly && (
+        <details className="light-setup">
+          <summary>Find a missing device</summary>
+          <ul>
+            <li>
+              For MiBoxer paired with Smart Life, set up Tuya in Home Assistant.
+              Look for an individual light or a Smart Life Tap-to-Run scene.
+            </li>
+            <li>
+              For WLED or Philips Hue, add the controller or bridge in Home
+              Assistant to use its exposed lights here.
+            </li>
+            <li>
+              For OpenRGB, use a bridge that exposes an individual light in Home
+              Assistant.
+            </li>
+          </ul>
+          <ServerSearch actions={actions} service="hue" />
+        </details>
+      )}
       <ErrorNotice error={task.error} />
       {inventory && items && (
         <>
@@ -206,7 +258,16 @@ export function LightDiscovery({
                       <strong dir="auto">{item.name || item.entityId}</strong>
                       <code>{item.entityId}</code>
                       <div className="light-tags">
-                        {item.color && <span>Color & brightness</span>}
+                        {item.color ? (
+                          <span>Color & brightness</span>
+                        ) : item.brightness ? (
+                          <span>Dimmable</span>
+                        ) : item.power ? (
+                          <span>
+                            {item.kind === "switch" ? "Switch" : "On / off"}
+                          </span>
+                        ) : null}
+                        {item.transition && <span>Fade</span>}
                         {item.restore && <span>Restore</span>}
                         {item.flash && <span>Native flash</span>}
                         {note && <small>{note}</small>}

@@ -96,6 +96,7 @@ export const pluginNames = {
   webhook: "Webhook",
   mqtt: "MQTT",
   "home-assistant": "Home Assistant",
+  wled: "WLED",
 };
 
 export function timeLabel(iso: string) {

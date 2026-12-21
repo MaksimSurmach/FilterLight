@@ -636,7 +636,7 @@ textarea.small-code {
   padding: 0;
   border: none;
 }
-.led-editor fieldset {
+.led-editor > fieldset {
   display: grid;
   gap: 12px;
   padding: 0;
@@ -653,41 +653,118 @@ textarea.small-code {
   gap: 10px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 }
+.light-setup summary {
+  color: var(--mint);
+  cursor: pointer;
+}
+.light-setup ul {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+.led-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 94px), 1fr));
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+.led-presets button {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  padding: 8px 10px;
+  text-align: left;
+}
+.led-presets button[aria-pressed="true"] {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: var(--mint-bg);
+}
+.led-presets small {
+  color: var(--muted);
+}
 .led-sample {
+  display: grid;
+  gap: 16px;
+  padding: 12px 14px 18px;
   background: #101311;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 26px 8%;
-  overflow: hidden;
 }
-.led-sample span {
+.led-sample-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.led-sample-strip {
+  border-radius: 6px;
+  background: #343a36;
+}
+.led-sample-strip span {
   display: block;
-  height: 6px;
-  background: currentColor;
-  border-radius: 8px;
-  box-shadow:
-    0 0 9px currentColor,
-    0 0 30px currentColor;
+  height: 9px;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 7px,
+    transparent 7px 10px
+  );
+  border-radius: inherit;
+  filter: drop-shadow(0 0 6px currentColor);
 }
-.led-sample .pulsing {
-  visibility: hidden;
-  animation-delay: 200ms;
-  animation-name: led-pulse;
+.led-sample-strip [data-effect],
+.led-sample-strip:where([data-idle-off]) span {
+  opacity: 0;
+}
+.led-sample-strip [data-end-on] {
+  opacity: 1;
+}
+.led-sample-strip :is([data-effect="flash"], [data-effect="pulse"]) {
+  animation-name: led-preview-flash;
   animation-timing-function: step-end;
-  animation-fill-mode: forwards;
 }
-@keyframes led-pulse {
-  0%,
-  100% {
-    visibility: visible;
+.led-sample-strip [data-effect="breathe"] {
+  animation-name: led-preview-fade;
+  animation-timing-function: linear;
+}
+.led-sample-strip :is([data-effect="steady"], [data-effect="toggle"]) {
+  animation-name: led-preview-hold;
+}
+@keyframes led-preview-flash {
+  0% {
+    opacity: 1;
   }
   50% {
-    visibility: hidden;
+    opacity: 0;
+  }
+}
+@keyframes led-preview-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes led-preview-hold {
+  0%,
+  100% {
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .led-sample .pulsing {
+  .led-sample-strip [data-effect] {
     animation: none;
-    visibility: visible;
+    opacity: 1;
   }
 }
 .led-colors .field {

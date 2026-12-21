@@ -1,15 +1,17 @@
-import rulesExample from "../../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 import ledSchema from "../../../schemas/plugins/home-assistant/led-flash.json";
 import flashSchema from "../../../schemas/plugins/home-assistant/miboxer-flash.json";
 import sceneSchema from "../../../schemas/plugins/home-assistant/miboxer-scene.json";
 import mqttSchema from "../../../schemas/plugins/mqtt/config.json";
 import blinkSchema from "../../../schemas/plugins/mqtt/miboxer-blink.json";
 import publishSchema from "../../../schemas/plugins/mqtt/publish-params.json";
+import wledSchema from "../../../schemas/plugins/wled/config.json";
+import wledLedSchema from "../../../schemas/plugins/wled/led-flash.json";
 import complete from "../../../tests/contracts/fixtures/config/config-document/valid/complete-v1.json";
 import firstRun from "../../../tests/contracts/fixtures/config/config-document/valid/first-run.json";
 import appSnapshot from "../../../tests/contracts/fixtures/domain/app-view/valid/application-snapshot.json";
 import runTrace from "../../../tests/contracts/fixtures/domain/run-trace/valid/mixed-delivery-results.json";
 import haManifest from "../../../tests/contracts/fixtures/plugins/plugin-manifest/valid/home-assistant.json";
+import rulesExample from "../../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 import type { Connection, CoreClient } from "../api/client";
 import {
   decodeResult,
@@ -40,6 +42,8 @@ export class MemoryCore implements CoreClient {
   rules: unknown = rulesExample;
   conflictOnce = false;
   servers = ["http://192.168.10.8:8123"];
+  wledServers = ["http://192.168.10.9:80"];
+  hueServers = ["http://192.168.10.10:80"];
   inventory: unknown = {
     entities: [
       {
@@ -48,6 +52,9 @@ export class MemoryCore implements CoreClient {
         kind: "light",
         available: true,
         color: true,
+        power: true,
+        brightness: true,
+        transition: true,
         restore: true,
         flash: false,
         reason: "ready",
@@ -58,6 +65,9 @@ export class MemoryCore implements CoreClient {
         kind: "light",
         available: true,
         color: false,
+        power: true,
+        brightness: false,
+        transition: false,
         restore: false,
         flash: true,
         reason: "color",
@@ -231,7 +241,14 @@ export class MemoryCore implements CoreClient {
           throw new RpcError("rpc.invalid_params", ["/filters"]);
         return null;
       case "discovery.scan":
-        return { urls: this.servers };
+        return {
+          urls:
+            params.service === "wled"
+              ? this.wledServers
+              : params.service === "hue"
+                ? this.hueServers
+                : this.servers,
+        };
       case "plugins.discover":
         return this.inventory;
       case "plugins.list": {
@@ -267,6 +284,21 @@ export class MemoryCore implements CoreClient {
             actions: [
               instant("publish", publishSchema),
               instant("miboxer_blink", blinkSchema),
+            ],
+          },
+          {
+            id: "wled",
+            name: "WLED",
+            version: "1.0.0",
+            kind: "action",
+            connection: "local_push",
+            configSchema: wledSchema,
+            actions: [
+              {
+                ...instant("led_flash", wledLedSchema),
+                execution: "effect",
+                supportsCancel: true,
+              },
             ],
           },
         ];

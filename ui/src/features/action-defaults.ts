@@ -7,6 +7,16 @@ const pluginActions = {
     params: { topic: "filterlight/events", payload: "FilterLight test" },
   },
   "home-assistant": { id: "fire_event", params: { event: "filterlight_test" } },
+  wled: {
+    id: "led_flash",
+    params: {
+      rgb: [255, 181, 46],
+      brightness: 70,
+      flashMs: 500,
+      repeatCount: 2,
+      restore: true,
+    },
+  },
 } satisfies Record<Plugin, { id: string; params: Record<string, unknown> }>;
 
 export function defaultAction(plugin: Plugin) {

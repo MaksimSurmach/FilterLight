@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import ledSchema from "../../../schemas/plugins/home-assistant/led-flash.json";
+import { type ReactNode, useEffect, useState } from "react";
 import type {
+  DiscoveredEntity,
   ModeEnum,
   PipelineAction,
   RunTrace,
@@ -9,42 +9,77 @@ import type {
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
-import { Trace } from "./Trace";
 import { LightDiscovery } from "./LightDiscovery";
-import type { DiscoveredEntity } from "../generated/contracts";
+import {
+  defaultEffect,
+  type EffectDraft,
+  type EffectPreset,
+  effectColors,
+  effectCounts,
+  effectDraft,
+  effectLimits,
+  effectParams,
+  effectPresets,
+  effectSupport,
+  ledAction,
+  validEffect,
+} from "./light-effects";
+import { Trace } from "./Trace";
 
-export const ledAction = "led_flash";
-const limits = ledSchema.properties;
-const lightId = new RegExp(limits.entityId.pattern);
-const presets = {
-  Gold: "#ffb52e",
-  Coral: "#ff5047",
-  Violet: "#aa67ff",
-  Blue: "#359cff",
-  Mint: "#42efac",
-  White: "#ffffff",
-};
+export { ledAction } from "./light-effects";
 
-function toHex(value: unknown) {
-  if (
-    !Array.isArray(value) ||
-    value.length !== 3 ||
-    !value.every(
-      (n: unknown) =>
-        typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 255,
-    )
-  )
-    return presets.Gold;
-  return (
-    "#" + value.map((n: number) => n.toString(16).padStart(2, "0")).join("")
-  );
-}
-
+const presets = Object.keys(effectPresets).filter((key): key is EffectPreset =>
+  Object.hasOwn(effectPresets, key),
+);
 const sliders = [
   ["brightness", "Brightness", "%"],
   ["flashMs", "Flash duration (ms)", " ms"],
   ["repeatCount", "Repeat count", "×"],
 ] as const;
+
+function EffectSample({
+  draft,
+  colored,
+  preview,
+}: {
+  draft: EffectDraft;
+  colored: boolean;
+  preview: number;
+}) {
+  const { preset, brightness, flashMs, restore } = draft;
+  const { repeatCount, totalMs } = effectCounts(draft);
+  const { level, repeat } = effectPresets[preset];
+  const alternating = preset === "flash" || preset === "pulse";
+  const iterations = alternating ? repeatCount - 0.5 : repeatCount;
+  const endOn = !restore && !repeat;
+  return (
+    <div className="led-sample">
+      <div className="led-sample-info">
+        <span>On-screen preview</span>
+        <span>{totalMs} ms total</span>
+      </div>
+      <div
+        className="led-sample-strip"
+        data-idle-off={!preview && preset === "toggle" ? true : undefined}
+        style={{
+          color: colored ? draft.color : "#fff3d4",
+          opacity: level ? brightness / 100 : 1,
+        }}
+        aria-hidden="true"
+      >
+        <span
+          key={preview}
+          data-effect={preview ? preset : undefined}
+          data-end-on={endOn || undefined}
+          style={{
+            animationDuration: `${flashMs * (repeat ? 2 : 1)}ms`,
+            animationIterationCount: iterations,
+          }}
+        />
+      </div>
+    </div>
+  );
+}
 
 export function LedEditor({
   targets,
@@ -53,6 +88,7 @@ export function LedEditor({
   initial,
   actions,
   mode,
+  colorOptions,
   onApply,
   onCancel,
 }: {
@@ -62,96 +98,107 @@ export function LedEditor({
   initial?: PipelineAction;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
+  colorOptions?: ReactNode;
   onApply?(value: PipelineAction): void;
   onCancel?(): void;
 }) {
-  const p = initial?.params;
   const [targetId, setTargetId] = useState(
     initial?.target ?? targets[0]?.id ?? "",
   );
-  const target = targets.find((t) => t.id === targetId);
-  const [entityId, setEntity] = useState(
-    selectedLight?.entityId ??
-      (typeof p?.entityId === "string" ? p.entityId : ""),
-  );
-  const [color, setColor] = useState(toHex(p?.rgb));
-  const [values, setValues] = useState({
-    brightness: typeof p?.brightness === "number" ? p.brightness : 70,
-    flashMs: typeof p?.flashMs === "number" ? p.flashMs : 500,
-    repeatCount: typeof p?.repeatCount === "number" ? p.repeatCount : 2,
-  });
-  const [restore, setRestore] = useState(
-    selectedLight?.restore ?? p?.restore !== false,
+  const [draft, setDraft] = useState(() => effectDraft(initial, selectedLight));
+  const [picked, setPicked] = useState(
+    selectedLight ? { item: selectedLight, revision } : undefined,
   );
   const [preview, setPreview] = useState(0);
-  const [confirm, setConfirm] = useState(false);
+  const [confirmationRevision, setConfirmationRevision] = useState<number>();
   const [trace, setTrace] = useState<RunTrace>();
   const task = useTask();
-  const { brightness, flashMs, repeatCount } = values;
-  const valid =
-    target &&
-    lightId.test(entityId) &&
-    entityId !== limits.entityId.not.const &&
-    sliders.every(
-      ([key]) =>
-        Number.isInteger(values[key]) &&
-        values[key] >= limits[key].minimum &&
-        values[key] <= limits[key].maximum,
-    );
+  const target = targets.find((entry) => entry.id === targetId);
+  const wled = target?.plugin === "wled";
+  const selected = picked?.revision === revision ? picked.item : undefined;
+  const { entityId, preset, color, flashMs, restore } = draft;
+  const { level, repeat } = effectPresets[preset];
+  const { repeatCount } = effectCounts(draft);
+  const colored = level && (wled || draft.useColor);
+  const rgbByEvent = initial?.params.rgbByEvent;
+  const finalState = restore
+    ? "Restores the reported previous state."
+    : repeat
+      ? "Ends off."
+      : preset === "toggle"
+        ? "Leaves power reversed."
+        : "Leaves the light at this setting.";
+  const valid = target && validEffect(draft, wled, selected);
   const live =
-    valid && actions.can("plugins.testAction") && mode === "Live" && !task.busy;
+    !!valid &&
+    actions.can("plugins.testAction") &&
+    mode === "Live" &&
+    !task.busy;
+  const confirm = live && confirmationRevision === revision;
+
   useEffect(() => {
-    if (!live) setConfirm(false);
+    if (!live) setConfirmationRevision(undefined);
   }, [live]);
-  const rgb = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
-  const params = { entityId, rgb, ...values, restore };
+
   function reset() {
     setTrace(undefined);
-    setConfirm(false);
+    setConfirmationRevision(undefined);
     setPreview(0);
+  }
+
+  function change(patch: Partial<EffectDraft>) {
+    reset();
+    setDraft({ ...draft, ...patch });
+  }
+
+  function changeEntity(value: string) {
+    setPicked(undefined);
+    change({
+      entityId: value,
+      ...(selected && { restore: true, useColor: true }),
+      ...(value.startsWith("switch.") && level && { preset: "pulse" }),
+    });
   }
 
   return (
     <div className="led-editor">
       <fieldset disabled={task.busy}>
-        <legend>LED flash</legend>
+        <legend>Light effects</legend>
         <div className="led-destination">
           {onApply && (
-            <Field label="Home Assistant target">
+            <Field label="Lighting target">
               <select
                 value={targetId}
-                onChange={(e) => {
-                  reset();
-                  setTargetId(e.currentTarget.value);
-                  setEntity("");
+                onChange={(event) => {
+                  setTargetId(event.currentTarget.value);
+                  setPicked(undefined);
+                  change({ entityId: "", restore: true, useColor: true });
                 }}
               >
                 {!target && <option value={targetId}>Choose a target</option>}
-                {targets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+                {targets.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
                   </option>
                 ))}
               </select>
             </Field>
           )}
-          <Field label="Light entity">
-            <input
-              value={entityId}
-              placeholder="light.desk_strip"
-              spellCheck={false}
-              onChange={(e) => {
-                reset();
-                setEntity(e.currentTarget.value);
-              }}
-            />
-          </Field>
+          {!wled && (
+            <Field label="Light entity">
+              <input
+                value={entityId}
+                placeholder="light.desk_strip or switch.desk_lamp"
+                spellCheck={false}
+                onChange={(event) => changeEntity(event.currentTarget.value)}
+              />
+            </Field>
+          )}
         </div>
-        <p className="muted">
-          Choose a single color light in Home Assistant. Groups and scenes are
-          unsupported.
-        </p>
-        {target && onApply && (
+        {!wled && (
+          <p className="muted">Choose one light or switch in Home Assistant.</p>
+        )}
+        {target && !wled && onApply && (
           <LightDiscovery
             key={`${target.id}-${revision}`}
             ledOnly
@@ -159,121 +206,168 @@ export function LedEditor({
             revision={revision}
             actions={actions}
             choose={(item) => {
-              reset();
-              setEntity(item.entityId);
-              setRestore(item.restore);
+              setPicked({ item, revision });
+              change({
+                entityId: item.entityId,
+                preset: effectSupport(item, preset)
+                  ? preset
+                  : defaultEffect(item),
+                useColor: item.color,
+                restore: item.restore,
+              });
             }}
           />
         )}
-        <div className="led-sample" aria-hidden="true">
-          <span
-            key={preview}
-            className={preview ? "pulsing" : ""}
-            style={{
-              color,
-              opacity: brightness / 100,
-              animationDuration: `${flashMs * 2}ms`,
-              animationIterationCount: repeatCount - 0.5,
-            }}
-          />
-        </div>
-        <div className="toolbar led-colors">
-          <Field label="Color">
+        <fieldset className="led-presets" aria-label="Effect preset">
+          {presets.map((id) => {
+            const option = effectPresets[id];
+            const disabled = selected
+              ? !effectSupport(selected, id)
+              : !wled && entityId.startsWith("switch.") && option.level;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={disabled}
+                aria-pressed={preset === id}
+                onClick={() => change({ preset: id })}
+              >
+                <strong>{option.name}</strong>
+                <small>{option.hint}</small>
+              </button>
+            );
+          })}
+        </fieldset>
+        <EffectSample draft={draft} colored={colored} preview={preview} />
+        {level && !wled && (!selected || selected.color) && (
+          <label className="check">
             <input
-              type="color"
-              value={color}
-              onChange={(e) => {
-                reset();
-                setColor(e.currentTarget.value);
-              }}
+              type="checkbox"
+              checked={draft.useColor}
+              onChange={(event) =>
+                change({ useColor: event.currentTarget.checked })
+              }
             />
-          </Field>
-          <code>{color.toUpperCase()}</code>
-          {Object.entries(presets).map(([name, value]) => (
-            <button
-              type="button"
-              aria-label={name}
-              title={name}
-              aria-pressed={color === value}
-              key={name}
-              style={{ backgroundColor: value }}
-              onClick={() => {
-                reset();
-                setColor(value);
-              }}
-            />
-          ))}
-        </div>
-        {sliders.map(([key, label, unit]) => (
-          <div className="led-slider" key={key}>
-            <Field label={label}>
+            Set color
+          </label>
+        )}
+        {colored && (
+          <div className="toolbar led-colors">
+            <Field label="Color">
               <input
-                type="range"
-                min={limits[key].minimum}
-                max={limits[key].maximum}
-                value={values[key]}
-                aria-valuetext={values[key] + unit}
-                onChange={(e) => {
-                  reset();
-                  setValues({
-                    ...values,
-                    [key]: Number(e.currentTarget.value),
-                  });
-                }}
+                type="color"
+                value={color}
+                onChange={(event) =>
+                  change({ color: event.currentTarget.value })
+                }
               />
             </Field>
-            <strong>
-              {values[key]}
-              {unit}
-            </strong>
+            <code>{color.toUpperCase()}</code>
+            {Object.entries(effectColors).map(([name, value]) => (
+              <button
+                type="button"
+                aria-label={name}
+                title={name}
+                aria-pressed={color === value}
+                key={name}
+                style={{ backgroundColor: value }}
+                onClick={() => change({ color: value })}
+              />
+            ))}
           </div>
-        ))}
+        )}
+        {colored && colorOptions}
+        {sliders.map(([key, defaultLabel, unit]) => {
+          if (
+            (key === "brightness" && !level) ||
+            (key === "repeatCount" && !repeat)
+          )
+            return null;
+          const label =
+            key !== "flashMs" || preset === "flash"
+              ? defaultLabel
+              : preset === "breathe"
+                ? "Fade duration (ms)"
+                : preset === "pulse"
+                  ? "Pulse duration (ms)"
+                  : "Hold duration (ms)";
+          return (
+            <div className="led-slider" key={key}>
+              <Field label={label}>
+                <input
+                  type="range"
+                  min={effectLimits[key].minimum}
+                  max={effectLimits[key].maximum}
+                  value={draft[key]}
+                  aria-valuetext={draft[key] + unit}
+                  onChange={(event) =>
+                    change({ [key]: Number(event.currentTarget.value) })
+                  }
+                />
+              </Field>
+              <strong>
+                {draft[key]}
+                {unit}
+              </strong>
+            </div>
+          );
+        })}
         <label className="check">
           <input
             type="checkbox"
             checked={restore}
-            onChange={(e) => {
-              reset();
-              setRestore(e.currentTarget.checked);
-            }}
+            disabled={selected?.restore === false}
+            onChange={(event) =>
+              change({ restore: event.currentTarget.checked })
+            }
           />
           Restore previous state
         </label>
         <p className="muted">
-          {repeatCount > 1 && `${flashMs} ms off between flashes. `}
-          {(2 * repeatCount - 1) * flashMs} ms total before network delays.{" "}
-          {restore
-            ? "Returns to the reported color and brightness, or off if it started off."
-            : "Turns the light off after the last flash."}
+          {selected?.restore === false &&
+            "Home Assistant could not verify restoration. "}
+          {(preset === "flash" || preset === "pulse") &&
+            repeatCount > 1 &&
+            `${flashMs} ms off between pulses. `}
+          {preset === "breathe" && "Fade in and out at this duration. "}
+          {preset === "toggle" && "The on-screen preview starts from off. "}
+          {finalState}
         </p>
         <div className="toolbar">
-          <button type="button" onClick={() => setPreview((n) => n + 1)}>
+          <button
+            type="button"
+            onClick={() => setPreview((count) => count + 1)}
+          >
             Preview
           </button>
           <button
             type="button"
             disabled={!live}
-            onClick={() => setConfirm(true)}
+            onClick={() => setConfirmationRevision(revision)}
           >
             Preview on light
           </button>
         </div>
         <p className="muted">
-          Preview runs on screen only. Physical preview requires Live mode and
-          confirmation.
+          Physical preview requires Live mode and confirmation. Device and
+          network delays can affect timing.
+          {colored &&
+            rgbByEvent !== undefined &&
+            " Preview uses the base color."}
         </p>
-        {confirm && live && (
+        {confirm && target && (
           <div className="confirm">
             <p>
-              Flash {entityId} through {target.name}{" "}
-              {repeatCount === 1 ? "once" : `${repeatCount} times`} at{" "}
-              {brightness}%?{" "}
-              {restore
-                ? "If the connection fails, you may need to restore it manually."
-                : "The light will turn off after the last flash."}
+              Run {effectPresets[preset].name} on{" "}
+              {wled ? target.name : `${entityId} through ${target.name}`}?{" "}
+              {finalState}
+              {restore && " A connection failure can leave the light changed."}
             </p>
             <div className="toolbar">
-              <button type="button" onClick={() => setConfirm(false)}>
+              <button
+                type="button"
+                onClick={() => setConfirmationRevision(undefined)}
+              >
                 Cancel
               </button>
               <button
@@ -281,12 +375,12 @@ export function LedEditor({
                 className="primary"
                 onClick={() =>
                   void task.run(async () => {
-                    setConfirm(false);
+                    setConfirmationRevision(undefined);
                     setTrace(
                       await actions.client.call("plugins.testAction", {
                         targetId,
                         action: ledAction,
-                        params,
+                        params: effectParams(draft, wled),
                         confirmed: true,
                         revision,
                       }),
@@ -311,7 +405,7 @@ export function LedEditor({
                   ...initial,
                   target: targetId,
                   action: ledAction,
-                  params,
+                  params: effectParams(draft, wled, rgbByEvent),
                 })
               }
             >
