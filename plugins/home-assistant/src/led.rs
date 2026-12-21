@@ -240,6 +240,7 @@ async fn run<T: HaTransport>(
         evidence = read => evidence.map_err(failed)?,
     };
     let plan = effect.plan(&evidence.evidence).map_err(failed)?;
+    let mut last_context = None;
     let sequence = async {
         for phase in 0..phases {
             let power = if phase % 2 == 0 {
@@ -251,7 +252,7 @@ async fn run<T: HaTransport>(
                 .operation(&effect.entity_id, plan.fade)
                 .ok_or_else(|| failed(INVALID_CONFIGURATION))?;
             let prepare = worker.prepare(&target, operation, io_deadline(phases - phase));
-            let request = tokio::select! {
+            let mut request = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(Stopped::Cancelled),
                 request = prepare => request.map_err(failed)?,
@@ -260,9 +261,16 @@ async fn run<T: HaTransport>(
                 return Err(Stopped::Cancelled);
             }
             // Let the bounded in-flight POST finish before selecting the final state.
-            post(worker, &target, request, delivery)
+            // Only the last phase needs optional HA changed-state evidence.
+            if effect.restore && phase + 1 == phases {
+                request.response_limit = 64 * 1024;
+            }
+            let changed = post(worker, &target, request, delivery)
                 .await
                 .map_err(failed)?;
+            if effect.restore && phase + 1 == phases {
+                last_context = changed_context(&changed, &effect.entity_id, power);
+            }
             let hold_left = work_deadline.0.saturating_sub(worker.clock.now().0);
             if hold_left < effect.hold() {
                 return Err(failed(TIMED_OUT));
@@ -289,6 +297,28 @@ async fn run<T: HaTransport>(
             return Err(failed(RESTORE_FAILED));
         };
         let deadline = worker.clock.now().after(reserve).min(execution.deadline);
+        // The check shares the cleanup deadline. A successful phone edit supersedes
+        // restoration, even if the same HA user owns both sessions.
+        if let Some(context) = last_context {
+            let state = worker
+                .read(
+                    &target,
+                    Operation::State {
+                        entity: effect.entity_id.clone(),
+                        not_found: UNSUPPORTED,
+                    },
+                    worker.clock.now().after(reserve / 2).min(deadline),
+                )
+                .await
+                .map_err(|_| failed(RESTORE_FAILED))?;
+            if user_override(&state.evidence, &effect.entity_id, &context).map_err(failed)? {
+                return if sequence.is_ok() && cancellation.is_cancelled() {
+                    Err(Stopped::Cancelled)
+                } else {
+                    sequence
+                };
+            }
+        }
         let request = worker
             .prepare(&target, operation, deadline)
             .await
@@ -303,12 +333,50 @@ async fn run<T: HaTransport>(
     sequence
 }
 
+// Service replies can also contain unrelated changes. Retain only the matching
+// context ID in this worker, never the state list or any user's ID.
+fn changed_context(bytes: &[u8], entity: &str, power: &Power) -> Option<String> {
+    let states: Vec<Value> = serde_json::from_slice(bytes).ok()?;
+    let mut matching = states.iter().filter(|s| s["entity_id"] == entity);
+    let state = matching.next()?;
+    let expected = if matches!(power, Power::Off) {
+        "off"
+    } else {
+        "on"
+    };
+    if matching.next().is_some() || state["state"] != expected {
+        return None;
+    }
+    state
+        .pointer("/context/id")?
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 128)
+        .map(str::to_owned)
+}
+
+fn user_override(bytes: &[u8], entity: &str, context: &str) -> Result<bool, PluginFault> {
+    let state: Value = serde_json::from_slice(bytes).map_err(|_| RESTORE_FAILED)?;
+    if state["entity_id"] != entity || !matches!(state["state"].as_str(), Some("on" | "off")) {
+        return Err(RESTORE_FAILED);
+    }
+    let current = &state["context"];
+    let id = current["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or(RESTORE_FAILED)?;
+    Ok(id != context
+        && current["parent_id"] != context
+        && current["user_id"]
+            .as_str()
+            .is_some_and(|user| !user.is_empty()))
+}
+
 async fn post<T: HaTransport>(
     worker: &Worker<T>,
     target: &Target,
     request: crate::HaRequest,
     delivery: &mut Delivery,
-) -> Result<(), PluginFault> {
+) -> Result<Vec<u8>, PluginFault> {
     let (result, observed) = match worker.send(request).await {
         Ok(response) => {
             let result = target
@@ -321,7 +389,7 @@ async fn post<T: HaTransport>(
             } else {
                 Delivery::Unknown
             };
-            (result, observed)
+            (result.map(|_| response.evidence), observed)
         }
         Err(error) => {
             let (fault, observed) = transport_fault(error);

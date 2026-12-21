@@ -98,12 +98,18 @@ impl HaTransport for LedTransport {
             });
             requests.len() == 3
         };
-        let reply = self
+        let mut reply = self
             .replies
             .lock()
             .unwrap()
             .pop_front()
             .expect("unexpected request");
+        if request.method == HaMethod::Post && request.response_limit == 0 {
+            // The real transport discards POST bodies unless explicitly requested.
+            if let Ok(response) = &mut reply {
+                response.evidence.clear();
+            }
+        }
         let interrupt = self.interruption.clone().filter(|_| first_post);
         let delay = if first_post {
             self.first_post_delay
@@ -661,4 +667,67 @@ async fn first_auth_or_rate_rejection_never_writes_cleanup() {
         assert_eq!(result.outcome, ExecutionOutcome::Failed(fault));
         assert_eq!(requests.lock().unwrap().len(), 3);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn final_restore_preserves_an_independent_user_edit_including_a_same_user_color_change() {
+    for entity in ["switch.fixture", "light.fixture"] {
+        for (context, user, parent, restore) in [
+            ("phone", Some("same-user"), None, false),
+            ("effect", Some("same-user"), None, true),
+            ("reported", None, None, true),
+            ("child", Some("same-user"), Some("effect"), true),
+        ] {
+            let switch = entity.starts_with("switch.");
+            let state = if switch {
+                json!({"entity_id":entity,"state":"off","attributes":{}})
+            } else {
+                rgb_light()
+            };
+            let params = if switch {
+                json!({"entityId":entity,"preset":"toggle","flashMs":500})
+            } else {
+                json!({"entityId":entity,"preset":"steady","brightness":70,"flashMs":500})
+            };
+            let changed = json!([{"entity_id":"light.other","context":{"id":"other"}},{"entity_id":entity,"state":"on","context":{"id":"effect","user_id":"same-user"}}]);
+            let current = json!({"entity_id":entity,"state":if switch && !restore {"off"} else {"on"},"attributes":{"rgb_color":[2,255,1]},"context":{"id":context,"user_id":user,"parent_id":parent}});
+            let (plugin, requests) = plugin(LedTransport::new(
+                state,
+                [
+                    evidence_response(changed.to_string().as_bytes()),
+                    evidence_response(current.to_string().as_bytes()),
+                    status_response(200),
+                ],
+            ));
+            let target = setup(&plugin, FIXTURE_URL, 1).await;
+            let result = finished(plugin.execute(led_execution(&target, params)).await);
+            assert_eq!(result.outcome, ExecutionOutcome::Success);
+            assert_eq!(result.delivery, Delivery::Accepted);
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests[3].method, HaMethod::Get);
+            assert_eq!(requests[3].path, format!("/api/states/{entity}"));
+            assert_eq!(requests.len(), if restore { 5 } else { 4 });
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn unsafe_refresh_after_observing_the_effect_never_posts_a_blind_restore() {
+    let mut params = parameters();
+    params["repeatCount"] = json!(1);
+    let (plugin, requests) = plugin(LedTransport::new(
+        rgb_light(),
+        [
+            evidence_response(
+                br#"[{"entity_id":"light.fixture","state":"on","context":{"id":"effect"}}]"#,
+            ),
+            status_response(503),
+        ],
+    ));
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(led_execution(&target, params)).await);
+    assert!(
+        matches!(result.outcome, ExecutionOutcome::Failed(fault) if fault.code==HA_LED_RESTORE_FAILED.0)
+    );
+    assert_eq!(requests.lock().unwrap().len(), 4);
 }
