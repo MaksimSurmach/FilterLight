@@ -20,21 +20,20 @@ import type {
 } from "./generated/contracts";
 import { ErrorNotice, Notice, Signal } from "./shared/ui";
 
-const sections = ["Status", "Pipelines", "Targets", "Runs"] as const;
+const sections = ["Status", "Pipelines", "Settings"] as const;
 type Section = (typeof sections)[number];
 
 const icons: Record<Section, string> = {
   Status: "M3 11l9-8 9 8M6 9v12h4v-6h4v6h4V9",
   Pipelines: "M3 8l9-5 9 5-9 5-9-5zm0 4 9 5 9-5M3 16l9 5 9-5",
-  Targets: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4",
-  Runs: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  Settings: "M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z",
 };
 
 const descriptions: Record<Section, string> = {
   Status: "Game sessions, detector readiness, and integration health.",
   Pipelines: "Edit the rules that connect game events to target actions.",
-  Targets: "Manage the connections your pipelines can send actions to.",
-  Runs: "Inspect recent events, pipeline decisions, and target delivery.",
+  Settings:
+    "Manage connections, review activity and check for software updates.",
 };
 
 function NavigationIcon({ section }: { section: Section }) {
@@ -64,6 +63,9 @@ export function App({ client }: { client: CoreClient }) {
   );
   const { status, view } = connection;
   const [section, setSection] = useState<Section>("Status");
+  const [settings, setSettings] = useState<"Targets" | "Activity" | "Updates">(
+    "Targets",
+  );
   const [setup, setSetup] = useState(false);
   const [lighting, setLighting] = useState(false);
   const [generatedCopies, setGeneratedCopies] = useState<
@@ -136,6 +138,7 @@ export function App({ client }: { client: CoreClient }) {
 
   function navigate(next: Section) {
     setLighting(false);
+    if (next === "Settings") setSettings("Targets");
     setSection(next);
     if (next === "Status") setSetup(false);
   }
@@ -232,7 +235,8 @@ export function App({ client }: { client: CoreClient }) {
                 <Setup
                   openLighting={() => {
                     setLighting(true);
-                    setSection("Targets");
+                    setSection("Settings");
+                    setSettings("Targets");
                   }}
                   generatedCopies={generatedCopies}
                   onGenerated={(game, copy) =>
@@ -243,7 +247,7 @@ export function App({ client }: { client: CoreClient }) {
                   }
                   config={config}
                   actions={actions}
-                  openTargets={() => navigate("Targets")}
+                  openTargets={() => navigate("Settings")}
                   openPipelines={() => navigate("Pipelines")}
                   close={() => setSetup(false)}
                 />
@@ -253,22 +257,60 @@ export function App({ client }: { client: CoreClient }) {
                   actions={actions}
                   view={view}
                   openSetup={() => setSetup(true)}
-                  openTargets={() => navigate("Targets")}
+                  openTargets={() => navigate("Settings")}
                 />
               ))}
             {section === "Pipelines" && config && (
               <Pipelines
-                ledAvailable={manifests.some(
-                  (m) =>
-                    m.id === "home-assistant" &&
-                    m.actions?.some((a) => a.id === "led_flash"),
-                )}
+                manifests={manifests}
                 config={config}
                 actions={actions}
                 mode={view.summary.mode}
               />
             )}
-            {section === "Targets" && config && (
+            {section === "Settings" && (
+              <div
+                className="event-controls"
+                role="group"
+                aria-label="Settings pages"
+              >
+                {(["Targets", "Activity", "Updates"] as const).map((page) => (
+                  <button
+                    type="button"
+                    className={settings === page ? "primary" : "outline"}
+                    key={page}
+                    aria-pressed={settings === page}
+                    onClick={() => {
+                      setLighting(false);
+                      setSettings(page);
+                    }}
+                  >
+                    {page}
+                  </button>
+                ))}
+              </div>
+            )}
+            {section === "Settings" && settings === "Updates" && (
+              <section className="panel">
+                <div className="panel-body">
+                  <h2>Software updates</h2>
+                  <p>
+                    Portable edition · Use Check for updates in the Windows tray
+                    menu to compare this build with GitHub Releases.
+                  </p>
+                  <p>
+                    When installed through an App Installer feed, Windows
+                    manages updates instead.
+                  </p>
+                  <p>
+                    For a portable build, download the new EXE, exit FilterLight
+                    from the tray, then open the new file. Your profile stays on
+                    this PC.
+                  </p>
+                </div>
+              </section>
+            )}
+            {section === "Settings" && settings === "Targets" && config && (
               <>
                 <ErrorNotice error={manifestError} />
                 <Targets
@@ -281,16 +323,18 @@ export function App({ client }: { client: CoreClient }) {
                 />
               </>
             )}
-            {section === "Runs" && (
+            {section === "Settings" && settings === "Activity" && (
               <Runs view={view} config={config} actions={actions} />
             )}
-            {(section === "Pipelines" || section === "Targets") && !config && (
-              <p className="empty">
-                {canRead
-                  ? "Waiting for configuration…"
-                  : "This connection does not provide configuration editing."}
-              </p>
-            )}
+            {(section === "Pipelines" ||
+              (section === "Settings" && settings === "Targets")) &&
+              !config && (
+                <p className="empty">
+                  {canRead
+                    ? "Waiting for configuration…"
+                    : "This connection does not provide configuration editing."}
+                </p>
+              )}
           </>
         )}
       </main>

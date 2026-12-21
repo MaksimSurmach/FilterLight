@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>FilterLight</AssemblyName>
+    <Version>0.2.0-preview.1</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
@@ -35,10 +36,15 @@
   </Target>
   <Target Name="PublishNativeCore" BeforeTargets="ComputeFilesToPublish">
     <Error Condition="!Exists('$(FilterLightCorePath)')" Text="Build fl-ffi or supply FilterLightCorePath before publishing the Windows host." />
-    <ItemGroup>
+    <ItemGroup Condition="'$(PublishSingleFile)' != 'true'">
       <ResolvedFileToPublish Include="$(FilterLightCorePath)" RelativePath="filterlight_core.dll" CopyToPublishDirectory="Always" />
     </ItemGroup>
   </Target>
+  <ItemGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <Content Include="$(FilterLightCorePath)" Link="filterlight_core.dll" CopyToPublishDirectory="Always" />
+    <Content Include="$(FilterLightNotices)" Link="licenses/NOTICES.txt" CopyToPublishDirectory="Always"
+             Condition="'$(FilterLightNotices)' != ''" />
+  </ItemGroup>
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/../../ui/dist/index.html')">
     <Content Include="../../ui/dist/**/*"
              Link="ui/%(RecursiveDir)%(Filename)%(Extension)"

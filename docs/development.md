@@ -27,9 +27,19 @@ For UI work without a running game or smart-home connection, use the [dashboard 
 
 ## Windows preview packaging
 
-The [0.1.0 preview](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.2) is a self-contained, single-file Release build for `win-x64`. The executable extracts its bundled runtime, native core, dashboard and notices under the current user profile. The embedded dashboard uses the installed WebView2 Runtime.
+The [0.2.0 preview](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.2.0-preview.1) is a self-contained, single-file Release build for `win-x64`. The executable extracts its bundled runtime, native core, dashboard and notices under the current user profile. The embedded dashboard uses the installed WebView2 Runtime.
 
-The preview used a local MSBuild publish override to include the optimized `filterlight_core.dll` and notices as content before bundling. A plain `dotnet publish` can leave the native DLL beside the EXE. Check a single-file package by launching it from an empty directory with a disposable profile and verifying the extracted files against the build outputs.
+Build the UI before publishing. Pass absolute paths to the optimized Rust DLL and the audited notices file for the locked dependencies. Use a disposable checkout for the runtime-specific restore. Never replace the committed platform-neutral locks with publish-only changes.
+
+```powershell
+dotnet publish host/FilterLight.Host -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -p:DebugType=None `
+  -p:FilterLightCorePath=$nativeDll -p:FilterLightNotices=$notices `
+  -p:RestoreLockedMode=false -o $output
+```
+
+Check the executable from an empty directory with a disposable profile and verify the extracted files against the build outputs. The portable check reads public GitHub release metadata on request and offers a browser link. Windows handles installed updates through the [signed App Installer channel](../tools/packaging/README.md).
 
 ## Verify changes
 

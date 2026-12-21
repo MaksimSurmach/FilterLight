@@ -133,6 +133,7 @@ test("invalid_pipeline_preserves_draft", async () => {
   const core = new MemoryCore(true);
   await setup(core);
   click("Pipelines");
+  click("Advanced JSON");
   enter("Pipeline JSON", '{"id":');
   click("Validate");
   const alert = await screen.findByRole("alert");
@@ -157,6 +158,7 @@ test("revision_conflict_requires_refresh", async () => {
   const core = new MemoryCore(true);
   await setup(core);
   click("Pipelines");
+  click("Advanced JSON");
   const draft = JSON.stringify({
     ...core.config.pipelines[0],
     name: "Reviewed alert",
@@ -183,7 +185,7 @@ test("revision_conflict_requires_refresh", async () => {
 test("refreshing a deleted target cannot turn an edit into a new target", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Targets");
+  click("Settings");
   enter("Name", "Edited target");
   core.conflictOnce = true;
   click("Save target");
@@ -211,7 +213,7 @@ test("refreshing a deleted target cannot turn an edit into a new target", async 
 test("secret_field_never_displays_saved_value", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Targets");
+  click("Settings");
   const target = core.config.targets.find(
     ({ plugin }) => plugin === "home-assistant",
   );
@@ -261,7 +263,7 @@ test.each([
   async ({ name, targetId, action, label, key, value }) => {
     const core = new MemoryCore(true);
     await setup(core);
-    click("Targets");
+    click("Settings");
     click(new RegExp(name));
     await screen.findAllByRole("option", { name: /MiBoxer/ });
     enter("Action", action);
@@ -300,7 +302,7 @@ test.each([
 test("LED editor keeps local preview offline and confirms the current effect only", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Targets");
+  click("Settings");
   click(/Fixture Home Assistant/);
   await screen.findByRole("option", { name: "LED flash" });
   enter("Action", "led_flash");
@@ -416,7 +418,8 @@ test("LED pipeline edits round-trip with other actions intact in Log only", asyn
 test("paused_mode_cannot_silently_send_test", async () => {
   const core = new MemoryCore(true, "Paused");
   await setup(core);
-  click("Runs");
+  click("Settings");
+  click("Activity");
   click("Test Event");
   click("Test Event");
   expect(
@@ -477,7 +480,8 @@ test("stored_feedback_follows_the_run_even_when_intent_ids_repeat", async () => 
 test("run_trace_explains_coalesced_and_failed_intents", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Runs");
+  click("Settings");
+  click("Activity");
   expect(
     await screen.findByText("7 events coalesced into one run."),
   ).toBeDefined();
@@ -557,7 +561,7 @@ test("discovery preserves manual setup when no server announces", async () => {
   const core = new MemoryCore();
   core.servers = [];
   await setup(core);
-  click("Targets");
+  click("Settings");
   enter("Integration", "home-assistant");
   enter("Home Assistant endpoint", "https://home.example.test");
   click("Scan network");
@@ -604,6 +608,7 @@ test("pipeline picker handles unknown capabilities and unavailable restore witho
     false,
   );
   click("Apply to pipeline");
+  click("Advanced JSON");
   expect(
     screen.getByLabelText<HTMLTextAreaElement>("Pipeline JSON").value,
   ).toContain("light.desk_strip");
@@ -703,6 +708,66 @@ test("online selection requires a local choice and class suggestions explain bro
   expect(core.config.filters?.poe2?.bindings).toEqual([
     { blockId: "test-block", eventName: "currency" },
   ]);
+});
+
+test("switching filters reuses reviewed exact matches and rejects changed snapshots", async () => {
+  const core = new MemoryCore();
+  const folder = "C:\\Test\\My Games\\Path of Exile";
+  core.config.games = {
+    poe1: { enabled: true, installPath: "C:\\Games\\PoE", myGamesPath: folder },
+  };
+  core.config.filters = {
+    poe1: {
+      source: { kind: "local", path: folder + "\\Strict.filter" },
+      generatedName: "FilterLight.filter",
+      bindings: [
+        { blockId: "divine", eventName: "gold" },
+        { blockId: "alchemy", eventName: "green" },
+      ],
+    },
+  };
+  const page = {
+    blocks: [],
+    importLines: [],
+    sourceSha256: "A".repeat(64),
+    coverage: ["divine", "alchemy"].map((id, i) => ({
+      line: i + 1,
+      blockId: id,
+      kind: i ? "Hide" : "Show",
+      category: "currency",
+      tier: "s",
+      classes: [],
+      unique: false,
+      conditions: [],
+      memberCount: 1,
+      audio: "builtin",
+      audioKey: "builtin",
+      reason: i ? "hidden" : "",
+      earlier: [],
+      members: [{ name: id, blockId: id, range: "1+", reason: "" }],
+    })),
+  };
+  core.rules = page;
+  await setup(core);
+  click("Set up FilterLight");
+  enter("Original filter path", folder + "\\VeryStrict.filter");
+  fireEvent.click(screen.getByLabelText(/Replace the saved bindings/));
+  click("Save paths and inspect filter");
+  await screen.findByText("Compare with previous filter");
+  click("Compare with previous filter");
+  await screen.findByText(/1 of 2 exact rule matches/);
+  fireEvent.click(screen.getByLabelText(/Reuse these exact bindings/));
+  click("Add matching bindings");
+  expect(screen.getByLabelText("Remove gold binding")).toBeDefined();
+  expect(screen.queryByLabelText("Remove green binding")).toBeNull();
+  core.rules = { ...page, sourceSha256: "B".repeat(64) };
+  click("Generate filter copy");
+  await screen.findByText(/This filter changed/);
+  expect(core.calls.some((c) => c.method === "filters.generate")).toBe(false);
+  expect(screen.getByText("Generate filter copy")).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 
 test("manual rule pages stay reachable when item search has no suggestions", async () => {

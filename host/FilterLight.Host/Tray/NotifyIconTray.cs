@@ -1,5 +1,9 @@
 using System;
 using System.Drawing;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
@@ -29,6 +33,13 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     private readonly ToolStripMenuItem browser;
     private readonly ToolStripMenuItem toggle;
     private readonly ToolStripMenuItem test;
+    private readonly ToolStripMenuItem updates;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly HttpClient github = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(12),
+        MaxResponseContentBufferSize = 1024 * 1024,
+    };
     private string status = "FilterLight";
     private string games = string.Empty;
     private string latestEvent = string.Empty;
@@ -47,11 +58,13 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         browser = Item("Open in browser", () => BrowserRequested?.Invoke());
         toggle = Item("Pause", () => TogglePauseRequested?.Invoke());
         test = Item("Test Drop", () => TestDropRequested?.Invoke());
+        updates = Item("Check for updates", CheckUpdates);
+        updates.Available = !System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "AppxManifest.xml"));
         var diagnostics = Item("Copy diagnostics", () => DiagnosticsRequested?.Invoke());
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, exit]);
+        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, exit]);
         toggle.Enabled = false;
         test.Enabled = false;
         icon = new NotifyIcon
@@ -62,6 +75,36 @@ internal sealed class NotifyIconTray : ITray, IDisposable
             Visible = true,
         };
         icon.MouseDoubleClick += OpenOnDoubleClick;
+    }
+
+    private async void CheckUpdates()
+    {
+        if (disposed || !updates.Enabled) return;
+        updates.Enabled = false;
+        try
+        {
+            var tag = await ReleaseCheck.FindAsync(github, ReleaseCheck.Installed, lifetime.Token).ConfigureAwait(true);
+            if (disposed) return;
+            if (tag is null)
+            {
+                MessageBox.Show($"No newer Windows build found for {ReleaseCheck.Installed}.", "FilterLight");
+                return;
+            }
+            if (MessageBox.Show($"FilterLight {tag} is available. Open GitHub Releases in your browser?",
+                "FilterLight", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            {
+                using var browserProcess = Process.Start(new ProcessStartInfo(ReleaseCheck.Releases + "/tag/" + tag)
+                {
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException
+            or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            if (!disposed) MessageBox.Show(ReleaseCheck.Unavailable, "FilterLight", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { if (!disposed) updates.Enabled = true; }
     }
 
     /// <summary>Keep the tray and Exit accessible even if the loopback dashboard is unavailable.</summary>
@@ -154,6 +197,9 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        lifetime.Cancel();
+        github.Dispose();
+        lifetime.Dispose();
         icon.Visible = false;
         icon.MouseDoubleClick -= OpenOnDoubleClick;
         icon.Dispose();
