@@ -110,6 +110,7 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
 
 fn effect_duration(plugin: &str, action: &str, params: &Value) -> Duration {
     match plugin {
+        "wled" => fl_plugin_wled::effect_duration(action, params),
         "home-assistant" => fl_plugin_home_assistant::effect_duration(action, params),
         _ => Duration::ZERO,
     }
@@ -157,6 +158,12 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         };
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
+        match fl_plugin_wled::Wled::new(clock.clone()) {
+            Ok(plugin) => plugins.push((plugin.manifest(), Arc::new(plugin))),
+            Err(_) => {
+                problems.insert("wled.unavailable");
+            }
+        }
         let ui = controller::Services::new(&plugins, executor.clone(), ha);
         let RegisteredPlugins {
             registry,

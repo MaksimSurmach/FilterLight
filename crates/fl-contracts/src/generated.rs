@@ -514,7 +514,7 @@ pub struct TargetConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arbiter: Option<ArbiterConfig>,
 
-    pub config: TTargetSettings,
+    pub config: TargetSettings,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect_timeout_ms: Option<i64>,
@@ -574,7 +574,7 @@ pub enum OnConflict {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TTargetSettings {
+pub struct TargetSettings {
     /// When omitted, any 2xx status is accepted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_statuses: Option<Vec<i64>>,
@@ -590,6 +590,9 @@ pub struct TTargetSettings {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 
     /// DNS name or IP literal. The port and authentication references are separate fields.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -629,6 +632,8 @@ pub enum Plugin {
     Mqtt,
 
     Webhook,
+
+    Wled,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1995,6 +2000,9 @@ pub struct LightInventory {
 pub struct DiscoveredEntity {
     pub available: bool,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<bool>,
+
     pub color: bool,
 
     pub entity_id: String,
@@ -2005,9 +2013,15 @@ pub struct DiscoveredEntity {
 
     pub name: String,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power: Option<bool>,
+
     pub reason: String,
 
     pub restore: bool,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<bool>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -26,6 +26,21 @@
       "template": "Home Assistant requested fewer calls. FilterLight will wait before sending new requests. Reduce the action frequency if this keeps happening.",
       "parameters": {}
     },
+    "wled.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "WLED could not confirm the request. Check the controller address and local network before retrying.",
+      "parameters": {}
+    },
+    "wled.unsupported": {
+      "defaultSeverity": "Error",
+      "template": "WLED cannot safely run this effect. Use one active RGB segment and stop streaming, presets, playlists, freezes and timers.",
+      "parameters": {}
+    },
+    "wled.restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "WLED could not confirm restoration. Check the strip and restore its settings manually.",
+      "parameters": {}
+    },
     "ha.unavailable": {
       "defaultSeverity": "Error",
       "template": "Home Assistant could not confirm the request. The action may have run. Check the server connection before trying again.",
@@ -43,17 +58,17 @@
     },
     "ha.light_unavailable": {
       "defaultSeverity": "Error",
-      "template": "Home Assistant cannot determine the current light state. No flash was sent. Check the light connection and try again when it is available.",
+      "template": "Home Assistant cannot read the current light or switch state. No effect was sent. Check the device connection and try again.",
       "parameters": {}
     },
     "ha.led_unsupported": {
       "defaultSeverity": "Error",
-      "template": "FilterLight could not verify a single color light or capture its current settings. No flash was sent. Choose an available RGB light and stop any active effect.",
+      "template": "FilterLight could not verify the device capabilities or capture its settings. No effect was sent. Choose a compatible light or switch and stop any active effect.",
       "parameters": {}
     },
     "ha.led_restore_failed": {
       "defaultSeverity": "Error",
-      "template": "FilterLight could not confirm the final light command after a flash. Check the light in Home Assistant and set its state manually.",
+      "template": "FilterLight could not confirm the final effect command. Check the device in Home Assistant and set its state manually.",
       "parameters": {}
     },
     "mqtt.invalid_config": {
@@ -452,6 +467,11 @@
     "ui.invalid_json": {
       "defaultSeverity": "Error",
       "template": "The draft contains invalid JSON. Correct the syntax and try again.",
+      "parameters": {}
+    },
+    "ui.profile_private_text": {
+      "defaultSeverity": "Error",
+      "template": "The profile contains text that looks like a credential, address, or local path. Remove it before sharing or importing the profile.",
       "parameters": {}
     },
     "ui.target_id_in_use": {

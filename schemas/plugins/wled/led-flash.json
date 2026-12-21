@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run a timed effect on one WLED controller",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "flashMs"
+  ],
+  "properties": {
+    "preset": {
+      "type": "string",
+      "enum": [
+        "flash",
+        "breathe",
+        "steady",
+        "pulse",
+        "toggle"
+      ],
+      "default": "flash"
+    },
+    "rgb": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      }
+    },
+    "rgbByEvent": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "$ref": "#/properties/rgb"
+      }
+    },
+    "brightness": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "flashMs": {
+      "type": "integer",
+      "minimum": 250,
+      "maximum": 3000
+    },
+    "repeatCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "default": 1
+    },
+    "restore": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "dependencies": {
+    "rgbByEvent": [
+      "rgb"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "enum": [
+              "pulse",
+              "toggle"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "brightness": false,
+          "rgb": false
+        }
+      },
+      "else": {
+        "required": [
+          "brightness",
+          "rgb"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "enum": [
+              "steady",
+              "toggle"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "repeatCount": {
+            "const": 1
+          }
+        }
+      }
+    }
+  ]
+}

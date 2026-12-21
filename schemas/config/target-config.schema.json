@@ -9,7 +9,7 @@
   "properties": {
     "id": { "$ref": "pipeline-config.schema.json#/definitions/identifier" },
     "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-    "plugin": { "type": "string", "enum": ["webhook", "home-assistant", "mqtt"] },
+    "plugin": { "type": "string", "enum": ["webhook", "home-assistant", "mqtt", "wled"] },
     "enabled": { "type": "boolean", "default": true },
     "config": { "type": "object" },
     "secrets": { "type": "object" },
@@ -24,6 +24,7 @@
   "oneOf": [
     { "$ref": "#/definitions/webhookTarget" },
     { "$ref": "#/definitions/haTarget" },
+    { "$ref": "#/definitions/wledTarget" },
     { "$ref": "#/definitions/mqttTarget" }
   ],
   "definitions": {
@@ -104,6 +105,21 @@
           "propertyNames": { "$ref": "#/definitions/headerName" },
           "additionalProperties": { "$ref": "secret-ref.schema.json" }
         }
+      }
+    },
+    "wledTarget": {
+      "type": "object",
+      "properties": {
+        "plugin": { "const": "wled" },
+        "config": {
+          "title": "WledTargetSettings",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["address"],
+          "properties": {"address":{"type":"string","maxLength":15,"pattern":"^(?:10[.](?:0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])|172[.](?:1[6-9]|2[0-9]|3[01])|192[.]168)(?:[.](?:0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])){2}(?![\\s\\S])"}}
+        },
+        "secrets": { "type": "object", "maxProperties": 0 },
+        "parallelism": { "const": 1 }
       }
     },
     "haTarget": {

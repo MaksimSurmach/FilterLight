@@ -241,7 +241,7 @@ export type FilterSoundMode = "auto" | "cloudfiles" | "oplock" | "off";
  */
 export interface TargetConfig {
   arbiter?: ArbiterConfig;
-  config: TTargetSettings;
+  config: TargetSettings;
   connectTimeoutMs?: number;
   enabled?: boolean;
   healthIntervalSec?: number;
@@ -265,7 +265,7 @@ export interface ArbiterConfig {
 
 export type OnConflict = "priority";
 
-export interface TTargetSettings {
+export interface TargetSettings {
   /**
    * When omitted, any 2xx status is accepted.
    */
@@ -274,6 +274,7 @@ export interface TTargetSettings {
   idempotencyKeyHeader?: string;
   method?: Method;
   url?: string;
+  address?: string;
   /**
    * DNS name or IP literal. The port and authentication references are separate fields.
    */
@@ -288,7 +289,7 @@ export interface TTargetSettings {
 
 export type Method = "POST";
 
-export type Plugin = "webhook" | "home-assistant" | "mqtt";
+export type Plugin = "webhook" | "home-assistant" | "mqtt" | "wled";
 
 export interface TSecretRefs {
   headers?: { [key: string]: string };
@@ -296,6 +297,7 @@ export interface TSecretRefs {
   url?: string;
   token?: string;
   password?: string;
+  [property: string]: unknown;
 }
 
 export interface UIConfig {
@@ -1002,13 +1004,16 @@ export interface LightInventory {
 
 export interface DiscoveredEntity {
   available: boolean;
+  brightness?: boolean;
   color: boolean;
   entityId: string;
   flash: boolean;
   kind: string;
   name: string;
+  power?: boolean;
   reason: string;
   restore: boolean;
+  transition?: boolean;
 }
 
 export interface RPCNotification {

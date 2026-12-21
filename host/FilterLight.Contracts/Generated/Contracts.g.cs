@@ -510,7 +510,7 @@ namespace FilterLight.Contracts.Generated
 
         [JsonRequired]
         [JsonPropertyName("config")]
-        public required TTargetSettings Config { get; set; }
+        public required TargetSettings Config { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("connectTimeoutMs")]
@@ -580,7 +580,7 @@ namespace FilterLight.Contracts.Generated
         public long? StartDeadlineMs { get; set; }
     }
 
-    public partial class TTargetSettings
+    public partial class TargetSettings
     {
         /// <summary>
         /// When omitted, any 2xx status is accepted.
@@ -604,6 +604,10 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("url")]
         public string? Url { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("address")]
+        public string? Address { get; set; }
 
         /// <summary>
         /// DNS name or IP literal. The port and authentication references are separate fields.
@@ -2049,6 +2053,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("available")]
         public required bool Available { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("brightness")]
+        public bool? Brightness { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("color")]
         public required bool Color { get; set; }
@@ -2069,6 +2077,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("name")]
         public required string Name { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("power")]
+        public bool? Power { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("reason")]
         public required string Reason { get; set; }
@@ -2076,6 +2088,10 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("restore")]
         public required bool Restore { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("transition")]
+        public bool? Transition { get; set; }
     }
 
     public partial class RpcNotification
@@ -2193,7 +2209,7 @@ namespace FilterLight.Contracts.Generated
 
     public enum Method { Post };
 
-    public enum Plugin { HomeAssistant, Mqtt, Webhook };
+    public enum Plugin { HomeAssistant, Mqtt, Webhook, Wled };
 
     /// <summary>
     /// Saved successful-load evidence from the user INI.
@@ -2958,6 +2974,8 @@ namespace FilterLight.Contracts.Generated
                     return Plugin.Mqtt;
                 case "webhook":
                     return Plugin.Webhook;
+                case "wled":
+                    return Plugin.Wled;
             }
             throw new Exception("Cannot unmarshal type Plugin");
         }
@@ -2974,6 +2992,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case Plugin.Webhook:
                     JsonSerializer.Serialize(writer, "webhook", options);
+                    return;
+                case Plugin.Wled:
+                    JsonSerializer.Serialize(writer, "wled", options);
                     return;
             }
             throw new Exception("Cannot marshal type Plugin");

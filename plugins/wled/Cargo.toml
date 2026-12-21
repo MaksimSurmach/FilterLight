@@ -1,0 +1,17 @@
+[package]
+name = "fl-plugin-wled"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fl-domain = { version = "0.1.0", path = "../../crates/fl-domain" }
+reqwest = { version = "=0.13.5", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.54.2", features = ["macros", "time"] }
+
+[dev-dependencies]
+fl-testkit = { version = "0.1.0", path = "../../crates/fl-testkit" }
+tokio = { version = "1.54.2", features = ["io-util", "net", "rt", "sync", "test-util"] }

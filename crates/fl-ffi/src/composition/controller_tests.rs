@@ -285,6 +285,18 @@ fn discovery_uses_only_saved_enabled_home_assistant_targets_and_current_revision
 }
 
 #[test]
+fn lighting_discovery_only_allows_known_services() {
+    for service in ["wled", "hue"] {
+        Fixture::run(|f| {
+            let bad = f.request(OWNER, "discovery.scan", json!({"service":"_http._tcp"}));
+            assert!(bad["error"].is_object());
+            let receipt = f.call("discovery.scan", json!({"service":service}));
+            assert!(receipt["operationId"].is_string());
+        });
+    }
+}
+
+#[test]
 fn scan_dispatches_one_bounded_platform_operation_without_configuration() {
     Fixture::run(|f| {
         let receipt = f.call("discovery.scan", json!({}));
@@ -330,6 +342,40 @@ fn scan_dispatches_one_bounded_platform_operation_without_configuration() {
             scans,
             [json!({"operationId":id,"method":"discovery.scan","params":{}})]
         );
+    });
+}
+
+#[test]
+fn installed_wled_target_validates_the_profile_and_effect_budget_without_connecting() {
+    Fixture::run(|f| {
+        let target = json!({"id":"desk","name":"Fixture","plugin":"wled","enabled":false,"config":{"address":"192.168.3.15"}});
+        let mut document = config();
+        document["targets"] = json!([target]);
+        f.call("config.validate", json!({"document":document}));
+        let bindings = f.actor.bindings();
+        let target = serde_json::from_value(target).unwrap();
+        let params = json!({"preset":"breathe","rgb":[255,120,0],"rgbByEvent":{"unique":[170,103,255]},"brightness":70,"flashMs":500,"repeatCount":3});
+        let action = ActionId("led_flash".into());
+        assert_eq!(
+            bindings
+                .bind(&target, &action, &params)
+                .unwrap()
+                .default_duration,
+            Duration::from_secs(3)
+        );
+        document["targets"][0]["enabled"] = json!(true);
+        document["pipelines"] = json!([{"id":"test","name":"Effect","trigger":{"game":"poe1","type":"drop","name":["currency","unique"]},"stages":[],"actions":[{"target":"desk","action":"led_flash","params":params}]}]);
+        let compile = |doc: Value| {
+            fl_engine::pipeline::compile(
+                &serde_json::from_value(doc).unwrap(),
+                &bindings,
+                fl_engine::pipeline::CompileMode::LivePatch,
+            )
+        };
+        assert_eq!(compile(document.clone()).unwrap().active_count(), 1);
+        document["pipelines"][0]["actions"][0]["params"]["rgbByEvent"]["unique"] =
+            json!([999, 0, 0]);
+        assert!(compile(document).is_err());
     });
 }
 

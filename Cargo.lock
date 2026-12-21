@@ -381,6 +381,7 @@ dependencies = [
  "fl-plugin-home-assistant",
  "fl-plugin-mqtt",
  "fl-plugin-webhook",
+ "fl-plugin-wled",
  "fl-rpc",
  "fl-runtime",
  "fl-web",
@@ -437,6 +438,18 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "fl-plugin-wled"
+version = "0.1.0"
+dependencies = [
+ "fl-domain",
+ "fl-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
