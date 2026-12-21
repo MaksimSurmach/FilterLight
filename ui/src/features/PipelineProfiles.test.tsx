@@ -65,9 +65,15 @@ test("sharing multiple pipelines keeps portable rules and excludes connection an
   const code = (
     await share.findByLabelText<HTMLTextAreaElement>("Shareable profile JSON")
   ).value;
-  expect(
-    share.getByRole("link", { name: "Download JSON" }).getAttribute("download"),
-  ).toBe("filterlight-profile.json");
+  fireEvent.click(button("Select JSON"));
+  const output = share.getByLabelText<HTMLTextAreaElement>(
+    "Shareable profile JSON",
+  );
+  expect(document.activeElement).toBe(output);
+  expect([output.selectionStart, output.selectionEnd]).toEqual([
+    0,
+    code.length,
+  ]);
   expect(code).not.toMatch(
     /secret:\/\/|authorization|private|ha-fixture|fixture-pipeline|fixture\/drop|example\.invalid|Fixture\\\\/i,
   );
@@ -225,6 +231,18 @@ test("loot preset saves one disabled rule with three event colors and a local li
       },
     ],
   });
+});
+
+test("profile limits use UTF-8 bytes and reject recognizable private addresses", () => {
+  expect(() => readProfile("色".repeat(17000))).toThrow(
+    new RpcError("rpc.request_too_large"),
+  );
+  const profile = lootColorProfile("poe1", "wled");
+  for (const name of ["me@example.test", "lamp.local", "[fd00::7]"]) {
+    expect(() => readProfile(JSON.stringify({ ...profile, name }))).toThrow(
+      new RpcError("ui.profile_private_text"),
+    );
+  }
 });
 
 test("sharing rejects credential-shaped event names without echoing them", async () => {

@@ -17,7 +17,8 @@ import {
 const profileFormat = "filterlight-profile";
 export const profilePipelineLimit = 32;
 const targetLimit = 128;
-export const profileJsonLimit = 128 * 1024;
+// Leave room in a 64 KiB RPC for the envelope and local mappings.
+export const profileJsonLimit = 48 * 1024;
 const depthLimit = 32;
 
 export interface TargetSlot {
@@ -38,6 +39,9 @@ function invalid(path: string): never {
 }
 
 const privateText = [
+  /@[^\s@.]+\.[^\s@]+/,
+  /(?:^|[\s[])(?:[\da-f]{0,4}:){2,}[\da-f:]{0,39}(?=$|[\s\]])/i,
+  /\b[a-z0-9-]+\.(?:local|lan|home|internal|com|net|org|io|site)\b/i,
   /\b[a-z][a-z0-9+.-]*:\/\//i,
   /(?:^|\s)[a-z]:[\\/]|\\\\/i,
   /\b(?:\d{1,3}\.){3}\d{1,3}\b/,
@@ -108,7 +112,11 @@ function portableParams(plugin: string, action: PipelineAction) {
 }
 
 export function readProfile(text: string): PipelineProfile {
-  if (text.length > profileJsonLimit) invalid("/");
+  if (
+    text.length > profileJsonLimit ||
+    new TextEncoder().encode(text).length > profileJsonLimit
+  )
+    throw new RpcError("rpc.request_too_large");
   const value = parseJson(text);
   checkProfileText(value, 0);
   if (

@@ -173,10 +173,6 @@
   min-height: 220px;
 }
 
-.profile-download {
-  color: var(--mint);
-}
-
 .profile-pipeline-list {
   display: grid;
   gap: 10px;

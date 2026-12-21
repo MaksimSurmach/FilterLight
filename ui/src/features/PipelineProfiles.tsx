@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isRecord, RpcError } from "../api/contracts";
 import type {
   ConfigDocument,
@@ -50,11 +50,18 @@ interface ProfileProps {
   onImported(pipeline: PipelineConfig): void;
 }
 
-function ProfileCode({ code }: { code: string }) {
+function ProfileCode({
+  code,
+  output,
+}: {
+  code: string;
+  output?: React.Ref<HTMLTextAreaElement>;
+}) {
   return (
     <Field label="Shareable profile JSON">
       <textarea
         className="small-code profile-code"
+        ref={output}
         value={code}
         readOnly
         spellCheck={false}
@@ -65,6 +72,7 @@ function ProfileCode({ code }: { code: string }) {
 }
 
 function ShareProfile({ config, selected }: ProfileProps) {
+  const output = useRef<HTMLTextAreaElement>(null);
   const [name, setName] = useState(
     () => config.pipelines.find(({ id }) => id === selected)?.name ?? "",
   );
@@ -131,16 +139,21 @@ function ShareProfile({ config, selected }: ProfileProps) {
             View share code
           </button>
           {code && (
-            <a
-              className="profile-download"
-              href={`data:application/json;charset=utf-8,${encodeURIComponent(code)}`}
-              download="filterlight-profile.json"
-            >
-              Download JSON
-            </a>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  output.current?.focus();
+                  output.current?.select();
+                }}
+              >
+                Select JSON
+              </button>
+              <span>Press Ctrl+C to copy the selected profile.</span>
+            </>
           )}
         </div>
-        {code && <ProfileCode code={code} />}
+        {code && <ProfileCode code={code} output={output} />}
       </div>
     </Panel>
   );
@@ -497,7 +510,7 @@ function ImportProfile(props: ProfileProps) {
                   setCode("");
                   void task.run(async () => {
                     if (file.size > profileJsonLimit)
-                      throw new RpcError("rpc.invalid_params", ["/"]);
+                      throw new RpcError("rpc.request_too_large");
                     setCode(await file.text());
                   });
                 }}
