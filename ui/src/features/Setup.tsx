@@ -75,7 +75,8 @@ export function Setup({
   >({});
   const [matches, setMatches] = useState<FilterBinding[]>();
   const [reuse, setReuse] = useState(false);
-  const prior = previous[game] ?? [];
+  const prior = previous[game] ?? base.filters?.[game]?.bindings ?? [];
+  const [soundOptions, setSoundOptions] = useState(config.sounds);
   const previousEvents = [
     ...new Set(prior.map((binding) => binding.eventName)),
   ];
@@ -169,11 +170,17 @@ export function Setup({
   }
 
   async function save(nextFilter: FilterConfig) {
-    const next = writeSetup(base, game, paths, nextFilter);
+    const next = {
+      ...writeSetup(base, game, paths, nextFilter),
+      ...(soundOptions && { sounds: soundOptions }),
+    };
     await validateConfig(actions, next);
     const saved = await patchConfig(actions, base.revision, [
       { op: "add", path: "/games", value: next.games },
       { op: "add", path: "/filters", value: next.filters },
+      ...(soundOptions
+        ? [{ op: "add" as const, path: "/sounds", value: soundOptions }]
+        : []),
     ]);
     setBase(saved);
   }
@@ -264,7 +271,9 @@ export function Setup({
             disabled={busy}
             onClick={() =>
               void task.run(async () => {
-                setBase(await actions.refresh());
+                const refreshed = await actions.refresh();
+                setBase(refreshed);
+                setSoundOptions(refreshed.sounds);
                 setInspection(undefined);
                 setResetApproved(false);
                 return "Revision refreshed. Review your edits before continuing.";
@@ -407,6 +416,51 @@ export function Setup({
             />
           </Field>
         </div>
+        <div className="event-controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={filter.regeneration === "automatic"}
+              disabled={busy}
+              onChange={(event) =>
+                editFilter({
+                  ...filter,
+                  regeneration: event.currentTarget.checked
+                    ? "automatic"
+                    : "notify",
+                })
+              }
+            />{" "}
+            Automatically rebuild this copy
+          </label>
+          <p>
+            After the first publication, rebuild only when every rule matches
+            exactly. Reload the filter in the game after recovery. An edited
+            copy needs a new output name.
+          </p>
+          {Object.entries(soundOptions?.[game] ?? {}).map(([name, option]) => (
+            <label key={name}>
+              <input
+                type="checkbox"
+                checked={option.restoreMissing !== false}
+                disabled={busy}
+                onChange={(event) =>
+                  setSoundOptions({
+                    ...soundOptions,
+                    [game]: {
+                      ...soundOptions?.[game],
+                      [name]: {
+                        ...option,
+                        restoreMissing: event.currentTarget.checked,
+                      },
+                    },
+                  })
+                }
+              />{" "}
+              Repair missing or damaged {name} audio from its verified backup
+            </label>
+          ))}
+        </div>
         {resetting && (
           <label className="event-controls">
             <span>
@@ -418,8 +472,8 @@ export function Setup({
                   setResetApproved(event.currentTarget.checked)
                 }
               />{" "}
-              Replace the saved bindings for this game when saving the new
-              source
+              Replace the saved bindings only after reviewing the new source.
+              Automatic recovery can reuse exact matches.
             </span>
           </label>
         )}
@@ -447,7 +501,11 @@ export function Setup({
                     ...old,
                     [game]: savedFilter.bindings,
                   }));
-                await save(filter);
+                await save(
+                  resetting && savedFilter
+                    ? { ...filter, bindings: savedFilter.bindings }
+                    : filter,
+                );
                 const result = await actions.client.call("filters.inspect", {
                   game,
                   path,
@@ -487,6 +545,15 @@ export function Setup({
                   {matches.length} of {prior.length} exact rule matches. Select
                   changed or hidden branches manually where available.
                 </p>
+                {matches.length < prior.length && (
+                  <p>
+                    Needs review:{" "}
+                    {prior
+                      .filter((binding) => !matches.includes(binding))
+                      .map(({ eventName }) => eventName)
+                      .join(", ")}
+                  </p>
+                )}
                 {matches.length > 0 && (
                   <>
                     <p>

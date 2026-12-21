@@ -726,6 +726,7 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
       ],
     },
   };
+  core.config.sounds = { poe1: { gold: { mode: "default" } } };
   const page = {
     blocks: [],
     importLines: [],
@@ -750,12 +751,20 @@ test("switching filters reuses reviewed exact matches and rejects changed snapsh
   core.rules = page;
   await setup(core);
   click("Set up FilterLight");
+  fireEvent.click(screen.getByLabelText("Automatically rebuild this copy"));
+  fireEvent.click(
+    screen.getByLabelText(/Repair missing or damaged gold audio/),
+  );
   enter("Original filter path", folder + "\\VeryStrict.filter");
   fireEvent.click(screen.getByLabelText(/Replace the saved bindings/));
   click("Save paths and inspect filter");
   await screen.findByText("Compare with previous filter");
+  expect(core.config.filters?.poe1?.regeneration).toBe("automatic");
+  expect(core.config.sounds?.poe1?.gold.restoreMissing).toBe(false);
+  expect(core.config.filters?.poe1?.bindings).toHaveLength(2);
   click("Compare with previous filter");
   await screen.findByText(/1 of 2 exact rule matches/);
+  expect(screen.getByText("Needs review: green")).toBeDefined();
   fireEvent.click(screen.getByLabelText(/Reuse these exact bindings/));
   click("Add matching bindings");
   expect(screen.getByLabelText("Remove gold binding")).toBeDefined();
