@@ -180,6 +180,40 @@ public sealed class HostBootstrapTests
         Assert.Throws<InvalidDataException>(() => GameSettings.Read(installWrites, "poe1", workspace.Root));
     }
 
+    [Fact]
+    public void OriginalAudioStaysInsideTheConfirmedGameFolder()
+    {
+        var root = Directory.CreateTempSubdirectory("FilterLight-References-");
+        try
+        {
+            var folder = root.CreateSubdirectory("Game").FullName;
+            var install = root.CreateSubdirectory(Path.Combine("Game", "install")).FullName;
+            var sibling = root.CreateSubdirectory("GameOther").FullName;
+            var game = GameSettings.Read(JsonSerializer.SerializeToElement(new
+            {
+                games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = folder } }
+            }), "poe1", root.FullName);
+            foreach (string directory in new[] { folder, sibling, install })
+                File.WriteAllBytes(Path.Combine(directory, "local.WAV"), [1]);
+            File.WriteAllBytes(Path.Combine(folder, "settings.ini"), [2]);
+            var allowed = Path.Combine(folder, "local.WAV");
+            Assert.Equal(allowed, WindowsGameSources.OriginalAudio(game, allowed.Replace('\\', '/')));
+            Assert.Equal(allowed, WindowsGameSources.OriginalAudio(game, "local.WAV"));
+            foreach (string rejected in new[]
+            {
+                Path.Combine(sibling, "local.WAV"), Path.Combine(install, "local.WAV"),
+                @"..\GameOther\local.WAV", "local.WAV:other.wav", "settings.ini", @"\local.WAV",
+                "C:local.WAV", @"\\example.invalid\share\local.wav", @"\\.\pipe\audio.wav",
+                @"\\?\" + allowed
+            })
+            {
+                var error = Assert.Throws<BootstrapException>(() => WindowsGameSources.OriginalAudio(game, rejected));
+                Assert.Equal("sound.invalid_audio", error.Code);
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     private static void AssertOrdered(ConcurrentQueue<string> queue, params string[] expected)
     {
         var entries = queue.ToArray();

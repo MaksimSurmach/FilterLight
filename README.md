@@ -66,6 +66,7 @@ This example sends the text `Currency drop` to an MQTT broker. Replace `desk-bro
 | Symptom | What to check |
 | --- | --- |
 | Dry Run works, but a drop produces no event | Check the game session and detector on **Status**. Confirm that the game loaded the generated copy. Regenerate it after changing the source filter or bindings. |
+| An original sound fails to import | Keep the WAV or MP3 in the selected game's **My Games** folder or one of its subfolders. In the development build after preview 2, both relative and absolute local paths work. For a virtual sound provider, choose the filter that points to ordinary local files. |
 | An event appears without an action | Open **Runs** and check the trigger, pipeline stages and execution mode. **Log only** suppresses delivery. |
 | A request was accepted but the light stayed off | Check the scene or device in the receiving service. Acceptance alone cannot confirm a physical effect. |
 

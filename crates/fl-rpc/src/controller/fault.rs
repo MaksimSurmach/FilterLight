@@ -16,6 +16,7 @@ pub enum RpcFault {
     ModeSuppressed,
     Timeout,
     ResponseTooLarge,
+    InvalidAudio,
     Plugin(PluginFault),
     Internal,
 }
@@ -40,6 +41,7 @@ impl RpcFault {
             Self::ModeSuppressed => "app.execution_suppressed",
             Self::Timeout => "rpc.timeout",
             Self::ResponseTooLarge => "rpc.response_too_large",
+            Self::InvalidAudio => "sound.invalid_audio",
             Self::Plugin(fault) => fault.code.0,
             Self::Internal => "rpc.internal",
         }
@@ -81,6 +83,7 @@ impl RpcFault {
             Self::Timeout => (-32006, "Operation completion was not confirmed"),
             Self::ResponseTooLarge => (-32007, "Response exceeded the message size limit"),
             Self::Plugin(_) => (-32008, "Plugin operation failed"),
+            Self::InvalidAudio => (-32009, "Audio import failed"),
             Self::Internal => (-32603, "Internal error"),
         };
         Error {

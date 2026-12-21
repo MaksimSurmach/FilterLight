@@ -131,6 +131,87 @@ public sealed class NativeDashboardTests
         Assert.Equal(CoreStatus.Ok, client.FinalHealth);
     }
 
+    [Theory]
+    [InlineData("poe1", true)]
+    [InlineData("poe2", true)]
+    [InlineData("poe1", false)]
+    [InlineData("poe2", false)]
+    public async Task OriginalWavSurvivesDashboardGeneration(string game, bool absolute)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("FilterLight-Wave-");
+        try
+        {
+            var folder = root.CreateSubdirectory("My Games").FullName;
+            var audio = Directory.CreateDirectory(Path.Combine(folder, "Custom audio")).FullName;
+            var wave = Path.Combine(audio, "Alert.wav");
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "default-whistle.wav"), ct);
+            bytes[^2] ^= 0x37; // Distinguish the original from a fallback to the bundled sound.
+            await File.WriteAllBytesAsync(wave, bytes, ct);
+            string reference = absolute ? wave : "Custom audio/Alert.wav";
+            var original = $"Show\r\n    Class \"Currency\"\r\n    CustomAlertSound \"{reference}\" 37 # keep\r\n";
+            var path = Path.Combine(folder, "Original.filter");
+            await File.WriteAllTextAsync(path, original, ct);
+            await File.WriteAllTextAsync(Path.Combine(root.FullName, "index.html"), FixturePage, ct);
+            using var store = WindowsConfigStore.ForProfile(root.FullName);
+            await using var application = new HostApplication(callback => new CoreClient(callback), store, new TestSecrets(),
+                new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root.FullName), root.FullName, _ => new NoProcesses());
+            await application.StartAsync(ct);
+            Assert.Null(await application.StartDashboardAsync(ct, root.FullName));
+            using var socket = new ClientWebSocket();
+            await AuthenticateAsync(Assert.IsType<Dashboard>(application.Interface), socket, ct);
+            int id = 0;
+            async Task<JsonElement> Run(string method, object args)
+            {
+                var receipt = await CallAsync(socket, ++id, method, args, ct);
+                return await WaitForOperationAsync(socket, receipt.GetProperty("operationId"u8).GetString()!, ct);
+            }
+
+            var config = await CallAsync(socket, ++id, "config.get", new { }, ct);
+            object PerGame(object value) => new System.Collections.Generic.Dictionary<string, object> { [game] = value };
+            var saved = await Run("config.patch", new
+            {
+                revision = config.GetProperty("revision"u8).GetInt64(),
+                patch = new object[]
+                {
+                    new { op = "add", path = "/games", value = PerGame(new { enabled = true, installPath = Path.Combine(root.FullName, "install"), myGamesPath = folder }) },
+                    new { op = "add", path = "/sources", value = PerGame(new { filterSound = new { mode = "off" }, clientLog = new { enabled = false }, checkGameSettings = false }) },
+                    new { op = "add", path = "/filters", value = PerGame(new { source = new { kind = "local", path }, generatedName = "Test.filter", bindings = Array.Empty<object>() }) }
+                }
+            });
+            var inspected = await Run("filters.inspect", new { game, path });
+            var blockId = inspected.GetProperty("blocks"u8)[0].GetProperty("blockId"u8).GetString();
+            await Run("config.patch", new
+            {
+                revision = saved.GetProperty("revision"u8).GetInt64(),
+                patch = new[] { new { op = "replace", path = $"/filters/{game}/bindings", value = new[] { new { blockId, eventName = "currency" } } } }
+            });
+            await Run("filters.generate", new { game });
+            string copy = Path.Combine(folder, "Test.filter");
+            string generated = await File.ReadAllTextAsync(copy, ct);
+            var owned = generated.Split('"')[3];
+            Assert.True(GameSettings.Contains(root.FullName, owned));
+            Assert.False(GameSettings.Contains(folder, owned));
+            Assert.Equal(original.Replace(reference, owned, StringComparison.Ordinal), generated);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(owned, ct));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(wave, ct));
+            Assert.Equal(original, await File.ReadAllTextAsync(path, ct));
+
+            File.Delete(wave);
+            var retry = await CallAsync(socket, ++id, "filters.generate", new { game }, ct);
+            var completed = await WaitForCompletionAsync(socket, retry.GetProperty("operationId"u8).GetString()!, ct);
+            Assert.Equal("sound.invalid_audio", completed.GetProperty("error"u8).GetProperty("data"u8).GetProperty("code"u8).GetString());
+            Assert.DoesNotContain("Alert.wav", completed.ToString(), StringComparison.Ordinal);
+            Assert.Equal(generated, await File.ReadAllTextAsync(copy, ct));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(owned, ct));
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+            await application.StopAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     private static async Task AuthenticateAsync(Dashboard dashboard, ClientWebSocket socket, CancellationToken ct)
     {
         var originAddress = dashboard.Origin;
@@ -405,14 +486,20 @@ public sealed class NativeDashboardTests
 
     private static async Task<JsonElement> WaitForOperationAsync(ClientWebSocket socket, string operationId, CancellationToken ct)
     {
+        var parameters = await WaitForCompletionAsync(socket, operationId, ct);
+        Assert.False(parameters.TryGetProperty("error"u8, out _), "The dashboard operation failed.");
+        return parameters.GetProperty("result"u8);
+    }
+
+    private static async Task<JsonElement> WaitForCompletionAsync(ClientWebSocket socket, string operationId, CancellationToken ct)
+    {
         while (true)
         {
             var message = await ReceiveAsync(socket, ct);
             if (!message.TryGetProperty("method"u8, out var method) || !method.ValueEquals("operation.completed"u8)) continue;
             var parameters = message.GetProperty("params"u8);
             Assert.Equal(operationId, parameters.GetProperty("operationId"u8).GetString());
-            Assert.False(parameters.TryGetProperty("error"u8, out _), "The dashboard operation failed.");
-            return parameters.GetProperty("result"u8);
+            return parameters;
         }
     }
 

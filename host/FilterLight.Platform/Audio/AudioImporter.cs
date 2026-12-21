@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using NAudio.Wave;
@@ -56,6 +57,9 @@ public sealed class AudioImporter : IAudioImporter
             if (pcm.Length * 20 < f.AverageBytesPerSecond || pcm.Length % f.BlockAlign != 0 ||
                 (reader is WaveFileReader && pcm.Length != reader.Length)) throw new InvalidAudioException();
             string? warning = pcm.Length > 3 * f.AverageBytesPerSecond ? "sound.too_long_for_reliable_detection" : null;
+            // Only reuse the bytes after full validation. A float round trip can change PCM samples.
+            if (reader is WaveFileReader && f.BitsPerSample == 16 && f.SampleRate is 44100 or 48000)
+                return new(data, warning);
             pcm.Position = 0;
             using var raw = new RawSourceWaveStream(pcm, f);
             var samples = raw.ToSampleProvider();
@@ -88,8 +92,33 @@ public sealed class AudioImporter : IAudioImporter
     }
 }
 
-public static class LocalFiles
+public static partial class LocalFiles
 {
+    [LibraryImport("ntdll.dll")]
+    private static partial sbyte RtlSetThreadPlaceholderCompatibilityMode(sbyte mode);
+
+    internal static void ValidateOriginal(string path)
+    {
+        // Windows may hide placeholder attributes. Limit the override to this synchronous
+        // metadata check and restore the worker thread's previous mode before returning.
+        const sbyte exposePlaceholders = 2;
+        var previous = RtlSetThreadPlaceholderCompatibilityMode(exposePlaceholders);
+        if (previous < 0) throw new IOException("Cannot verify local audio.");
+        try
+        {
+            for (int i = 3; i <= path.Length; i++)
+            {
+                if (i != path.Length && path[i] != Path.DirectorySeparatorChar) continue;
+                var attributes = File.GetAttributes(path[..i]);
+                if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.Device)) != 0 ||
+                    attributes.HasFlag(FileAttributes.Directory) != (i < path.Length))
+                    throw new IOException("Expected a regular local audio file.");
+            }
+            Validate(path);
+        }
+        finally { _ = RtlSetThreadPlaceholderCompatibilityMode(previous); }
+    }
+
     public static void Validate(string path)
     {
         if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||

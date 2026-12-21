@@ -32,6 +32,9 @@ impl Services {
             }
             (None, Some(err)) if err["code"] == "rpc.busy" => Err(RpcFault::Busy),
             (None, Some(err)) if err["code"] == "rpc.timeout" => Err(RpcFault::Timeout),
+            (None, Some(err)) if err["code"] == "sound.invalid_audio" => {
+                Err(RpcFault::InvalidAudio)
+            }
             _ => Err(RpcFault::Internal),
         };
         self.ready.push((id, result));

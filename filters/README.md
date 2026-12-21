@@ -10,6 +10,18 @@
 
 ## Identity and publication
 
+The Windows host accepts a relative path such as `LedDrop/plain/t1.wav` or the full
+drive path to the same file under the confirmed My Games folder. Keep the sound
+folder with the source when moving a filter. Absolute references still point to
+the old folder until the filter author updates them. A named pipe, placeholder,
+missing file or path outside that game's folder cannot supply original audio.
+
+For alerts with an original file, generation validates the sound and uses a
+FilterLight-owned copy. A compatible 16-bit PCM WAV at 44.1 or 48 kHz is copied
+byte for byte. Other supported formats are normalized. The source filter and
+audio remain read-only. If import fails, the previous published copy remains
+in place. No alternate sound is silently substituted for a failed import.
+
 Search covers bindable `Show` rules with recognizable `BaseType` or `Class` values
 in the selected document. A result identifies a line and match mode. Conditions and
 earlier rules can still prevent a match. Imported rules stay outside the search.

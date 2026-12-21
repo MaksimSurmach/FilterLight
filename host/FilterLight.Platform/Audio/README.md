@@ -19,8 +19,16 @@ on every restore. No guaranteed security response time is assumed.
 ## Composition
 
 Bind a publisher to one approved local source, sibling output and game.
-Resolve uploaded IDs or original relative paths to approved absolute files
-before import. A null audio path means the embedded default. Supply a new
+Resolve uploaded IDs or original filter references to approved absolute files
+before import. Original WAV and MP3 references may be relative or drive-qualified.
+Require regular files on a fixed drive inside the confirmed game settings folder,
+outside game installations. Check every ancestor before reading. The metadata
+check briefly exposes [Windows placeholder attributes](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/content/ntifs/nf-ntifs-rtlsetthreadplaceholdercompatibilitymode)
+on the calling thread and restores its previous mode before returning.
+
+Validate the entire decoded stream even when the file is already a supported
+16-bit PCM WAV at 44.1 or 48 kHz. Keep those original bytes to avoid rounding
+samples during conversion. A null audio path means the embedded default. Supply a new
 GUID per generation. Give SoundDirectory to the Rust planner and pass back
 its complete rendered filter, source hash and preparations together.
 For Cloud Files, open the generation root with CloudRoot.Open before staging

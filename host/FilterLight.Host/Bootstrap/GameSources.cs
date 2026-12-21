@@ -299,10 +299,11 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         var kind = GameSettings.RequiredText(sound, "kind");
         if (kind == "default") return new ApprovedAudioInput();
         var value = GameSettings.RequiredText(sound, "value");
+        if (kind == "original" && game.OriginalFilter is not null)
+            return new ApprovedAudioInput(OriginalAudio(game, value));
         var path = kind switch
         {
             "local" => GameSettings.LocalPath(value),
-            "original" when game.OriginalFilter is not null => RelativeAudio(game.GameDirectory, value),
             "uploaded" => GameSettings.LocalPath(Path.Combine(uploads, GameSettings.Filename(value))),
             _ => throw new InvalidDataException("Unexpected sound input."),
         };
@@ -311,13 +312,32 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         return new ApprovedAudioInput(path);
     }
 
-    private static string RelativeAudio(string folder, string value)
+    internal static string OriginalAudio(GameSettings game, string value)
     {
-        if (Path.IsPathRooted(value)) throw new InvalidDataException("Expected a relative filter audio path.");
-        var resolved = GameSettings.LocalPath(Path.GetFullPath(value, folder));
-        if (!resolved.StartsWith(Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Audio path escapes My Games.");
-        return resolved;
+        try
+        {
+            // A downloaded filter cannot authorize an arbitrary local file or a network request.
+            if (Path.IsPathRooted(value) && (!Path.IsPathFullyQualified(value) || !char.IsAsciiLetter(value[0])))
+                throw new InvalidDataException();
+            var extension = Path.GetExtension(value);
+            if (!extension.Equals(".wav", StringComparison.OrdinalIgnoreCase) &&
+                !extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            var folder = game.GameDirectory;
+            var path = Path.GetFullPath(value, folder);
+            if (!GameSettings.Contains(folder, path) || path.AsSpan(2).Contains(':') ||
+                game.Installations.Any(install => GameSettings.Contains(install, path)) ||
+                new DriveInfo(path[..3]).DriveType != DriveType.Fixed)
+                throw new InvalidDataException();
+
+            LocalFiles.ValidateOriginal(path);
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException or System.Security.SecurityException or EntryPointNotFoundException)
+        {
+            throw new BootstrapException("sound.invalid_audio");
+        }
     }
 
     private static void PreparePlaceholder(GameSettings game, string path, string name)
