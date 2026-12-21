@@ -75,6 +75,16 @@ impl Wled {
         })
     }
 
+    /// Inspect only the saved controller. A new effect always rechecks its snapshot.
+    pub async fn inventory(
+        &self,
+        settings: ValidateContext,
+        deadline: MonoTime,
+    ) -> Result<Value, PluginFault> {
+        let url = endpoint(&settings)?;
+        effect::capabilities(&self.controller(&url, deadline).await?)
+    }
+
     fn target(&self, target: &TargetHandle) -> Result<String, PluginFault> {
         self.targets
             .lock()

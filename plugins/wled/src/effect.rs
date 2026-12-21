@@ -34,6 +34,41 @@ pub(super) fn snapshot(response: &Value) -> Result<Value, PluginFault> {
     )
 }
 
+fn capture_chase(controller: &Value, previous: &mut Value) -> Result<(), PluginFault> {
+    let segment = &controller["state"]["seg"][0];
+    let background = &segment["col"][1];
+    if controller["info"]["fxcount"]
+        .as_u64()
+        .is_none_or(|n| n <= 28)
+        || segment["len"].as_u64().is_none_or(|n| n < 3)
+        || !matches!(segment["sx"].as_u64(), Some(0..=255))
+        || !background.as_array().is_some_and(|c| {
+            matches!(c.len(), 3 | 4) && c.iter().all(|v| matches!(v.as_u64(), Some(0..=255)))
+        })
+    {
+        return Err(UNSUPPORTED);
+    }
+    previous["seg"][0]["sx"] = segment["sx"].clone();
+    previous["seg"][0]["col"] = json!([segment["col"][0], background]);
+
+    Ok(())
+}
+
+pub(super) fn capabilities(controller: &Value) -> Result<Value, PluginFault> {
+    let segments = controller["state"]["seg"]
+        .as_array()
+        .ok_or(UNSUPPORTED)?
+        .len();
+    let mut previous = snapshot(controller);
+    let restore = previous.is_ok();
+    let chase = previous
+        .as_mut()
+        .is_ok_and(|value| capture_chase(controller, value).is_ok());
+    Ok(
+        json!({"entities":[],"truncated":false,"wled":{"segments":segments,"restore":restore,"chase":chase}}),
+    )
+}
+
 struct Effect {
     active: Value,
     hold: Duration,
@@ -120,22 +155,7 @@ impl Wled {
         let controller = self.controller(&url, budget(0)).await?;
         let mut previous = snapshot(&controller)?;
         if params["preset"] == "chase" {
-            let segment = &controller["state"]["seg"][0];
-            let background = &segment["col"][1];
-            if controller["info"]["fxcount"]
-                .as_u64()
-                .is_none_or(|n| n <= 28)
-                || segment["len"].as_u64().is_none_or(|n| n < 3)
-                || !matches!(segment["sx"].as_u64(), Some(0..=255))
-                || !background.as_array().is_some_and(|c| {
-                    matches!(c.len(), 3 | 4)
-                        && c.iter().all(|v| matches!(v.as_u64(), Some(0..=255)))
-                })
-            {
-                return Err(UNSUPPORTED);
-            }
-            previous["seg"][0]["sx"] = segment["sx"].clone();
-            previous["seg"][0]["col"] = json!([segment["col"][0], background]);
+            capture_chase(&controller, &mut previous)?;
         }
         if effect.toggle {
             effect.active["on"] = json!(previous["on"] == false);

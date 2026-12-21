@@ -4,6 +4,17 @@
   "title": "LightInventory",
   "type": "object",
   "properties": {
+    "wled": {
+      "title": "WledCapabilities",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segments", "restore", "chase"],
+      "properties": {
+        "segments": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "restore": { "type": "boolean" },
+        "chase": { "type": "boolean" }
+      }
+    },
     "obsScenes": {
       "type": "array",
       "maxItems": 32,
@@ -31,7 +42,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "pattern": "^(light|switch|scene)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+            "pattern": "^(light|switch|scene|script)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
             "maxLength": 255
           },
           "name": {
@@ -40,7 +51,7 @@
           },
           "kind": {
             "type": "string",
-            "pattern": "^(light|switch|scene)$"
+            "pattern": "^(light|switch|scene|script)$"
           },
           "available": {
             "type": "boolean"
@@ -83,7 +94,11 @@
         "else": {
           "if": { "properties": { "kind": { "const": "switch" } } },
           "then": { "properties": { "entityId": { "type": "string", "pattern": "^switch\\." } } },
-          "else": { "properties": { "entityId": { "type": "string", "pattern": "^scene\\." } } }
+          "else": {
+            "if": { "properties": { "kind": { "const": "scene" } } },
+            "then": { "properties": { "entityId": { "type": "string", "pattern": "^scene\\." } } },
+            "else": { "properties": { "entityId": { "type": "string", "pattern": "^script\\." } } }
+          }
         },
         "additionalProperties": false
       }

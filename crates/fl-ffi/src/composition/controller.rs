@@ -43,6 +43,7 @@ impl Services {
         executor: Handle,
         ha: Option<HomeAssistant>,
         obs: Arc<fl_plugin_obs::Obs>,
+        wled: Option<Arc<fl_plugin_wled::Wled>>,
     ) -> Self {
         Self {
             platform: false,
@@ -52,7 +53,7 @@ impl Services {
             pending: BTreeMap::new(),
             uploads: BTreeMap::new(),
             serial: 0,
-            inventory: Inventory::new(ha, obs, executor.clone()),
+            inventory: Inventory::new(ha, obs, wled, executor.clone()),
             game_discovery: None,
             scan: None,
             scan_after: MonoTime::default(),

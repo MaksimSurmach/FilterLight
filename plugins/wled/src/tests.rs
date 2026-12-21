@@ -216,3 +216,28 @@ async fn toggle_can_leave_the_device_on_without_editing_colors() {
     .await;
     assert_eq!(writes, [json!({"on":true,"tt":0,"udpn":{"nn":true}})]);
 }
+#[test]
+fn discovery_checks_restore_and_chase_separately_and_exposes_only_capabilities() {
+    let mut device = state();
+    device["info"]["name"] = json!("private");
+    assert_eq!(
+        effect::capabilities(&device).unwrap(),
+        json!({
+            "entities": [], "truncated":false,
+            "wled":{"segments":1,"restore":true,"chase":true}
+        })
+    );
+    device["state"]["seg"][0]["len"] = json!(2);
+    assert_eq!(
+        effect::capabilities(&device).unwrap()["wled"],
+        json!({"segments":1,"restore":true,"chase":false})
+    );
+    device["state"]["seg"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":1}));
+    assert_eq!(
+        effect::capabilities(&device).unwrap()["wled"],
+        json!({"segments":2,"restore":false,"chase":false})
+    );
+}

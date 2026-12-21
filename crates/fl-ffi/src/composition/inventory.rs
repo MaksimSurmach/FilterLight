@@ -15,6 +15,7 @@ pub(super) type HomeAssistant = Arc<HomeAssistantPlugin<ReqwestHaTransport>>;
 pub(super) struct Inventory {
     plugin: Option<HomeAssistant>,
     obs: Arc<fl_plugin_obs::Obs>,
+    wled: Option<Arc<fl_plugin_wled::Wled>>,
     executor: Handle,
     active: BTreeMap<OperationId, Lookup>,
 }
@@ -38,11 +39,13 @@ impl Inventory {
     pub fn new(
         plugin: Option<HomeAssistant>,
         obs: Arc<fl_plugin_obs::Obs>,
+        wled: Option<Arc<fl_plugin_wled::Wled>>,
         executor: Handle,
     ) -> Self {
         Self {
             plugin,
             obs,
+            wled,
             executor,
             active: BTreeMap::new(),
         }
@@ -96,6 +99,10 @@ impl Inventory {
             "home-assistant" => {
                 let plugin = self.plugin.clone().ok_or(RpcFault::MethodNotFound)?;
                 Box::pin(async move { plugin.inventory(settings, deadline).await })
+            }
+            "wled" => {
+                let wled = self.wled.clone().ok_or(RpcFault::MethodNotFound)?;
+                Box::pin(async move { wled.inventory(settings, deadline).await })
             }
             "obs" => {
                 let obs = self.obs.clone();

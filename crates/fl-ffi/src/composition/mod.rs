@@ -162,13 +162,18 @@ impl<C: Send + 'static> Bootstrap<C> {
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
         let obs = Arc::new(fl_plugin_obs::Obs::new(clock.clone(), secrets.clone()));
         plugins.push((obs.manifest(), obs.clone() as Arc<dyn ActionPlugin>));
-        match fl_plugin_wled::Wled::new(clock.clone()) {
-            Ok(plugin) => plugins.push((plugin.manifest(), Arc::new(plugin))),
+        let wled = match fl_plugin_wled::Wled::new(clock.clone()) {
+            Ok(plugin) => {
+                let plugin = Arc::new(plugin);
+                plugins.push((plugin.manifest(), plugin.clone() as Arc<dyn ActionPlugin>));
+                Some(plugin)
+            }
             Err(_) => {
                 problems.insert("wled.unavailable");
+                None
             }
-        }
-        let ui = controller::Services::new(&plugins, executor.clone(), ha, obs);
+        };
+        let ui = controller::Services::new(&plugins, executor.clone(), ha, obs, wled);
         let RegisteredPlugins {
             registry,
             descriptors,
