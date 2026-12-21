@@ -46,6 +46,8 @@ function enter(label: string, value: string) {
 test("sharing multiple pipelines keeps portable rules and excludes connection and action-local data", async () => {
   const core = new MemoryCore(true);
   const original = core.config.pipelines[0];
+  original.branchIf = { "context.isHideout": true };
+  original.actions[1].onElse = true;
   original.actions[0].params.data = {
     nested: { authorization: "private-token-value" },
   };
@@ -88,9 +90,10 @@ test("sharing multiple pipelines keeps portable rules and excludes connection an
       {
         id: "pipeline-1",
         trigger: original.trigger,
+        branchIf: original.branchIf,
         actions: [
           { target: "target-1", params: {} },
-          { target: "target-2" },
+          { target: "target-2", onElse: true },
           { target: "target-3", params: {} },
         ],
       },

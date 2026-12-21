@@ -208,6 +208,7 @@ export function exportProfile(
       name: pipeline.name,
       priority: pipeline.priority,
       trigger: pipeline.trigger,
+      branchIf: pipeline.branchIf,
       stages: pipeline.stages.map((stage, index) => ({
         ...stage,
         stageId: `stage-${index + 1}`,
@@ -226,6 +227,7 @@ export function exportProfile(
         return {
           target: slot.slot,
           action: action.action,
+          onElse: action.onElse,
           durationMs: action.durationMs,
           params: portableParams(slot.plugin, action),
         };
