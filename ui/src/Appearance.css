@@ -1,0 +1,91 @@
+.brand svg {
+  color: var(--accent);
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.studio-tabs,
+.appearance {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.studio-tabs {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.studio-tabs button,
+.appearance button {
+  background: transparent;
+  border-color: transparent;
+  white-space: normal;
+}
+.appearance {
+  padding: 18px 22px;
+}
+.appearance h2 {
+  flex: 1;
+  font-size: 19px;
+}
+.appearance button {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  min-width: 176px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+}
+.appearance button small {
+  display: block;
+  font-weight: 400;
+}
+.appearance button span:nth-child(2) {
+  flex: 1;
+}
+.appearance button[aria-pressed="true"],
+.studio-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--mint-bg);
+}
+.swatch-amethyst,
+.swatch-porcelain {
+  width: 46px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(90deg, #28283b 28%, transparent 28%),
+    linear-gradient(#bbaaff 22%, #11111b 22%);
+}
+.swatch-porcelain {
+  background:
+    linear-gradient(90deg, #dfdce6 28%, transparent 28%),
+    linear-gradient(#6648ac 22%, #fffefa 22%);
+}
+@media (max-width: 850px) {
+  .appearance h2 {
+    flex-basis: 100%;
+  }
+  .appearance button {
+    flex: 1;
+  }
+  .studio-tabs {
+    gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      color 0.16s,
+      box-shadow 0.16s;
+  }
+}
+
+.studio-tabs button:where(:hover),
+.rail nav button:where(:hover:not([aria-current])) {
+  background: var(--surface-raised);
+}

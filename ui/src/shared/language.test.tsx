@@ -48,7 +48,7 @@ test("language changes on first run, survives reopening, and leaves user content
   unmount();
   render(<App client={core} />);
   await screen.findByRole("combobox", { name: "Язык" });
-  expect(screen.getByRole("button", { name: "Фильтры" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Сценарии" })).toBeDefined();
 });
 
 test("switches each bundled language without overwriting existing settings or a named target", async () => {

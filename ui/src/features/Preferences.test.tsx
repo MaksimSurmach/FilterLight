@@ -22,7 +22,7 @@ test("preferences reject invalid health thresholds and preserve unrelated config
   const original = structuredClone(core.config);
   render(<App client={core} />);
   click("Settings");
-  click("Preferences");
+  click("Notifications and timeouts");
   await screen.findByLabelText("Preferred dashboard port");
   change("Degraded after failures", "10");
   change("Unavailable after failures", "3");
@@ -30,7 +30,9 @@ test("preferences reject invalid health thresholds and preserve unrelated config
   await screen.findByText(/Unavailable must be at least/);
   expect(core.config).toEqual(original);
   change("Unavailable after failures", "12");
+  click("General and games");
   change("Preferred dashboard port", "55541");
+  click("Diagnostics and activity");
   change("Detail level", "warn");
   click("Save preferences");
   await screen.findByText(/Preferences saved/);

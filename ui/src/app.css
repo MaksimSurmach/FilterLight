@@ -5,24 +5,43 @@
 }
 
 :root {
-  color-scheme: dark;
-  color: #f0f3f1;
-  background: #141615;
   font:
     14px / 1.5 "FilterLight UI",
     system-ui,
     sans-serif;
-  --surface: #1a1d1b;
-  --surface-raised: #222623;
-  --border: #3a403c;
-  --muted: #a7b3ac;
-  --mint: #78ebba;
-  --mint-bg: #244c3c;
-  --amber: #f2c56a;
+  color-scheme: dark;
+  --bg: #0f1016;
+  --ink: #f3f5f8;
+  --surface: #191b25;
+  --surface-raised: #242637;
+  --border: #343649;
+  --muted: #b3b8cd;
+  --accent: #bcadff;
+  --mint: var(--accent);
+  --mint-bg: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  --on: #18132b;
+  --healthy: #76dfbc;
+  --amber: #fac479;
   --red: #ff9a94;
+  color: var(--ink);
+  background: var(--bg);
   --mono: "Cascadia Code", Consolas, monospace;
 }
 
+:root:has(.shell[data-theme="porcelain"]) {
+  color-scheme: light;
+  --bg: #f4f3ef;
+  --surface: #fffefa;
+  --surface-raised: #f0ede7;
+  --border: #d9d7d2;
+  --muted: #645f59;
+  --ink: #252528;
+  --accent: #6042a2;
+  --on: #fff;
+  --healthy: #126945;
+  --amber: #875007;
+  --red: #b02a27;
+}
 * {
   box-sizing: border-box;
 }
@@ -39,19 +58,19 @@ textarea {
 }
 button,
 select {
-  min-height: 34px;
+  min-height: 40px;
 }
 button {
-  background: #222623;
-  border: 1px solid #525b54;
-  border-radius: 5px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 9px;
   padding: 5px 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
 button:where(:hover:not(:disabled)) {
-  background: #303832;
+  background: var(--surface-raised);
 }
 :where(button, input, select, textarea):disabled {
   opacity: 0.53;
@@ -64,14 +83,14 @@ button:where(:hover:not(:disabled)) {
 button.primary {
   background: var(--mint);
   border-color: var(--mint);
-  color: #10251c;
+  color: var(--on);
 }
 button.primary:hover:not(:disabled) {
-  background: #a0f4ce;
+  background: color-mix(in srgb, var(--accent) 89%, var(--ink));
 }
 button.outline {
-  color: #d3fbed;
-  border-color: #609980;
+  color: var(--accent);
+  border-color: var(--accent);
 }
 button.text-button {
   background: none;
@@ -86,9 +105,9 @@ button.text-button {
 }
 :where(input:not([type="checkbox"]), select, textarea) {
   min-width: 0;
-  background: #151816;
-  border: 1px solid #4d5750;
-  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
   padding: 7px 10px;
 }
 input[type="checkbox"] {
@@ -110,7 +129,7 @@ dd {
   margin: 0;
 }
 h1 {
-  font-size: clamp(29px, 3.8vw, 39px);
+  font-size: clamp(26px, 3vw, 33px);
   letter-spacing: -0.035em;
   line-height: 1.16;
 }
@@ -154,7 +173,7 @@ textarea.small-code {
 
 .shell {
   display: grid;
-  grid-template-columns: 178px minmax(0, 1fr);
+  grid-template-columns: clamp(168px, 15vw, 218px) minmax(0, 1fr);
   min-height: 100dvh;
 }
 .rail {
@@ -166,8 +185,8 @@ textarea.small-code {
   flex-direction: column;
   padding: 21px 12px 19px;
   gap: 29px;
-  background: #101210;
-  border-right: 1px solid #343935;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
 }
 .brand {
   font-size: 21px;
@@ -213,24 +232,25 @@ textarea.small-code {
 }
 .rail nav button svg {
   flex: 0 0 auto;
-  color: #c2cec6;
+  color: var(--muted);
 }
 .rail nav button[aria-current="page"] {
+  box-shadow: inset 3px 0 var(--accent);
   background: var(--mint-bg);
-  border-color: #325f4e;
-  color: #f4fbf7;
+  border-color: var(--mint-bg);
+  color: var(--accent);
 }
 .rail nav button[aria-current="page"] svg {
-  color: #a7f7d1;
+  color: var(--accent);
 }
 .rail-status {
-  border-top: 1px solid #343935;
+  border-top: 1px solid var(--border);
   margin: auto 8px 0;
   padding: 14px 0 0;
   font-size: 13px;
 }
 .workspace {
-  width: min(100%, 1250px);
+  width: min(100%, 1580px);
   padding: 30px clamp(21px, 3.2vw, 48px) 40px;
   display: flex;
   flex-direction: column;
@@ -242,7 +262,7 @@ textarea.small-code {
   margin-bottom: 4px;
 }
 .page-heading p {
-  color: #bac5be;
+  color: var(--muted);
   font-size: 14px;
 }
 
@@ -261,7 +281,7 @@ textarea.small-code {
   flex: 0 0 auto;
 }
 .signal.good {
-  color: var(--mint);
+  color: var(--healthy);
 }
 .signal.warning {
   color: var(--amber);
@@ -290,7 +310,7 @@ textarea.small-code {
   border-left: 1px solid var(--border);
 }
 .readouts dt {
-  color: #c6d0c9;
+  color: var(--ink);
   font-size: 13px;
 }
 .readouts dd {
@@ -433,7 +453,7 @@ textarea.small-code {
 }
 .selection-list button[aria-pressed="true"],
 .observed button[aria-pressed="true"] {
-  border-color: #528b73;
+  border-color: var(--accent);
   background: var(--mint-bg);
 }
 .selection-list time,
@@ -447,10 +467,10 @@ textarea.small-code {
 
 .notice,
 .confirm {
-  border: 1px solid #5b5440;
+  border: 1px solid var(--border);
   border-left-width: 3px;
-  border-radius: 5px;
-  background: #26241e;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--amber) 10%, var(--surface));
   padding: 10px 13px;
   display: flex;
   flex-wrap: wrap;
@@ -465,8 +485,8 @@ textarea.small-code {
 }
 .notice.error,
 .notice.critical {
-  background: #2a1e1e;
-  border-color: #85504b;
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+  border-color: var(--border);
 }
 :where(.notice).error :where(strong),
 :where(.notice).critical :where(strong) {
@@ -519,7 +539,7 @@ textarea.small-code {
   gap: 4px;
 }
 .field > label {
-  color: #d4dfd8;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 560;
 }
@@ -567,7 +587,7 @@ textarea.small-code {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #303632;
+  background: var(--surface-raised);
 }
 .light-steps [aria-current] {
   color: var(--mint);
@@ -575,15 +595,15 @@ textarea.small-code {
 }
 .light-steps :where([aria-current]) span {
   background: var(--mint);
-  color: #15211b;
+  color: var(--mint-bg);
 }
 .discovery {
   display: grid;
   gap: 10px;
   padding: 14px;
   min-width: 0;
-  background: #151c19;
-  border: 1px solid #395c4e;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 7px;
 }
 .game-candidate small,
@@ -634,7 +654,7 @@ textarea.small-code {
 }
 .light-tags span {
   background: var(--mint-bg);
-  color: #bcf6db;
+  color: var(--ink);
   padding: 2px 7px;
   font-size: 12px;
   border-radius: 4px;
@@ -708,7 +728,7 @@ textarea.small-code {
   display: grid;
   gap: 16px;
   padding: 12px 14px 18px;
-  background: #101311;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -723,7 +743,7 @@ textarea.small-code {
 }
 .led-sample-strip {
   border-radius: 6px;
-  background: #343a36;
+  background: var(--surface-raised);
 }
 .led-sample-strip span {
   display: block;
@@ -830,7 +850,7 @@ textarea.small-code {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
   min-height: 405px;
-  background: #121513;
+  background: var(--bg);
 }
 .editor textarea {
   grid-column: 2;
@@ -845,10 +865,10 @@ textarea.small-code {
 }
 .line-numbers {
   padding: 13px 9px;
-  color: #889990;
+  color: var(--muted);
   text-align: end;
   border-right: 1px solid var(--border);
-  background: #171b18;
+  background: var(--bg);
   font: 13px / 1.55 var(--mono);
   overflow: hidden;
   white-space: pre;
@@ -885,7 +905,7 @@ textarea.small-code {
   color: var(--muted);
 }
 .trace-note {
-  color: #b6edd3;
+  color: var(--accent);
 }
 .intent {
   border-top: 1px solid var(--border);
@@ -961,7 +981,7 @@ textarea.small-code {
   .rail nav {
     grid-row: 2;
     grid-column: span 2;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .language-picker {
     grid-row: 3;
@@ -1110,7 +1130,7 @@ textarea.small-code {
   justify-content: start;
 }
 .automation-list li > button[aria-pressed="true"] {
-  border-color: #528b73;
+  border-color: var(--accent);
   background: var(--mint-bg);
 }
 .automation-list .toolbar {

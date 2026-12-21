@@ -76,16 +76,19 @@ test("first_run_can_generate_filter_and_add_target", async () => {
   );
   expect(JSON.stringify(core.config)).not.toContain("mock-credential");
 
-  click("Pipelines");
+  click("Scenarios");
+  click("Add pipeline");
   click("Save pipeline");
   await screen.findByText("Pipeline saved.");
   expect(core.config.pipelines[0]?.actions[0]?.target).toBe("hallway");
   expect(core.config.pipelines[0]?.trigger.name).toEqual(["drop-alert"]);
-  click("Status");
+  click("Overview");
   click("Set up FilterLight");
   click("Finish setup");
   await waitFor(() => expect(core.config.ui?.wizardCompleted).toBe(true));
-  expect(await screen.findByRole("heading", { name: "Status" })).toBeDefined();
+  expect(
+    await screen.findByRole("heading", { name: "Overview" }),
+  ).toBeDefined();
 });
 
 test("Home Assistant saves wait for the parent revision before showing target controls", async () => {
@@ -134,7 +137,8 @@ test("Home Assistant saves wait for the parent revision before showing target co
 test("invalid_pipeline_preserves_draft", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Pipelines");
+  click("Scenarios");
+  click(core.config.pipelines[0].name);
   click("Advanced JSON");
   enter("Pipeline JSON", '{"id":');
   click("Validate");
@@ -159,7 +163,8 @@ test("invalid_pipeline_preserves_draft", async () => {
 test("revision_conflict_requires_refresh", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Pipelines");
+  click("Scenarios");
+  click(core.config.pipelines[0].name);
   click("Advanced JSON");
   const draft = JSON.stringify({
     ...core.config.pipelines[0],
@@ -187,7 +192,8 @@ test("revision_conflict_requires_refresh", async () => {
 test("refreshing a deleted target cannot turn an edit into a new target", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Settings");
+  click("Devices");
+  fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
   enter("Name", "Edited target");
   core.conflictOnce = true;
   click("Save target");
@@ -215,7 +221,8 @@ test("refreshing a deleted target cannot turn an edit into a new target", async 
 test("secret_field_never_displays_saved_value", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Settings");
+  click("Devices");
+  fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
   const target = core.config.targets.find(
     ({ plugin }) => plugin === "home-assistant",
   );
@@ -265,7 +272,8 @@ test.each([
   async ({ name, targetId, action, label, key, value }) => {
     const core = new MemoryCore(true);
     await setup(core);
-    click("Settings");
+    click("Devices");
+    fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
     click(new RegExp(name));
     await screen.findAllByRole("option", { name: /MiBoxer/ });
     enter("Action", action);
@@ -304,7 +312,8 @@ test.each([
 test("LED editor keeps local preview offline and confirms the current effect only", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Settings");
+  click("Devices");
+  fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
   click(/Fixture Home Assistant/);
   await screen.findByRole("option", { name: "LED flash" });
   enter("Action", "led_flash");
@@ -356,8 +365,9 @@ test("LED editor keeps local preview offline and confirms the current effect onl
 test("a new LED pipeline replaces the example action and supports the longest sequence", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Pipelines");
+  click("Scenarios");
   click("Add pipeline");
+  click("Action");
   fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
   enter("Light entity", "light.desk_strip");
   click("Violet");
@@ -387,7 +397,9 @@ test("LED pipeline edits round-trip with other actions intact in Log only", asyn
   const core = new MemoryCore(true, "LogOnly");
   await setup(core);
   const before = core.config.pipelines[0].actions;
-  click("Pipelines");
+  click("Scenarios");
+  click(core.config.pipelines[0].name);
+  click("Action");
   fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
   enter("Light entity", "light.desk_strip");
   expect(
@@ -421,7 +433,7 @@ test("paused_mode_cannot_silently_send_test", async () => {
   const core = new MemoryCore(true, "Paused");
   await setup(core);
   click("Settings");
-  click("Activity");
+  click("Diagnostics and activity");
   click("Test Event");
   click("Test Event");
   expect(
@@ -483,7 +495,7 @@ test("run_trace_explains_coalesced_and_failed_intents", async () => {
   const core = new MemoryCore(true);
   await setup(core);
   click("Settings");
-  click("Activity");
+  click("Diagnostics and activity");
   expect(
     await screen.findByText("7 events coalesced into one run."),
   ).toBeDefined();
@@ -563,7 +575,8 @@ test("discovery preserves manual setup when no server announces", async () => {
   const core = new MemoryCore();
   core.servers = [];
   await setup(core);
-  click("Settings");
+  click("Devices");
+  fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
   enter("Integration", "home-assistant");
   enter("Home Assistant endpoint", "https://home.example.test");
   click("Scan network");
@@ -577,8 +590,9 @@ test("discovery preserves manual setup when no server announces", async () => {
 test("pipeline picker handles unknown capabilities and unavailable restore without losing manual editing", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Pipelines");
+  click("Scenarios");
   click("Add pipeline");
+  click("Action");
   fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
   const row = {
     entityId: "light.desk_strip",
@@ -841,6 +855,7 @@ test("Devices opens scan-first setup and adds a second server with a distinct ID
   const core = new MemoryCore();
   await setup(core);
   click("Devices");
+  click("Connect devices");
   expect(screen.queryByLabelText("Target ID")).toBeNull();
   click("Enter address manually");
   enter("Address", "192.168.10.25");
@@ -911,7 +926,8 @@ test("saved Home Assistant sign-in preserves identity, ordering, settings and pi
 test("editing a saved server clears the token and signs in only at the confirmed new address", async () => {
   const core = new MemoryCore(true);
   await setup(core);
-  click("Settings");
+  click("Devices");
+  fireEvent.click(screen.getByRole("tab", { name: "Plugins" }));
   enter("Replace access token (optional)", "discarded-value");
   enter("Home Assistant endpoint", "https://new.example.test/");
   expect(screen.getByLabelText("Access token")).toHaveProperty("value", "");
@@ -935,4 +951,51 @@ test("editing a saved server clears the token and signs in only at the confirmed
     config: { url: "https://new.example.test/" },
     secrets: { token: core.loginReference },
   });
+});
+
+test("Studio shows four destinations, persists only the appearance locally and keeps game settings together", async () => {
+  const core = new MemoryCore(true);
+  const first = render(<App client={core} />);
+  await screen.findByRole("button", { name: "All scenarios" });
+  const navigation = screen.getByRole("navigation", {
+    name: "Main navigation",
+  });
+  expect(
+    within(navigation)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Overview", "Scenarios", "Devices", "Settings"]);
+  click("Settings");
+  expect(
+    await screen.findByLabelText("Game installation folder"),
+  ).toBeDefined();
+  click(/Porcelain/);
+  expect(
+    first.container.querySelector(".shell")?.getAttribute("data-theme"),
+  ).toBe("porcelain");
+  expect(core.calls.some((c) => c.method === "config.patch")).toBe(false);
+  first.unmount();
+  const second = render(<App client={core} />);
+  expect(
+    second.container.querySelector(".shell")?.getAttribute("data-theme"),
+  ).toBe("porcelain");
+  click("Settings");
+  click(/Amethyst/);
+  click("Notifications and timeouts");
+  expect(await screen.findByText("Health and notifications")).toBeDefined();
+  click("Diagnostics and activity");
+  expect(await screen.findByText("Software updates")).toBeDefined();
+  expect(screen.queryByRole("button", { name: /Porcelain/ })).toBeNull();
+});
+
+test("a scenario shortcut opens its editor and the rail returns to the list", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click(new RegExp(core.config.pipelines[0].name));
+  expect(
+    screen.getByRole("button", { name: /Continue to action/ }),
+  ).toBeDefined();
+  click("Scenarios");
+  expect(screen.getByLabelText("Search pipelines")).toBeDefined();
+  expect(screen.queryByLabelText("Pipeline name")).toBeNull();
 });

@@ -51,8 +51,12 @@ function Numeric({
 const supportsParallelism = (plugin: string) =>
   !["mqtt", "wled", "obs"].includes(plugin);
 
-type Props = { config: ConfigDocument; actions: ConfigActions };
-export function Preferences({ config, actions }: Props) {
+type Props = {
+  group?: "general" | "health" | "diagnostics";
+  config: ConfigDocument;
+  actions: ConfigActions;
+};
+export function Preferences({ config, actions, group }: Props) {
   const tr = useTranslate();
 
   const [base, setBase] = useState(config);
@@ -198,7 +202,10 @@ export function Preferences({ config, actions }: Props) {
           });
         }}
       >
-        <fieldset disabled={task.busy || !actions.enabled}>
+        <fieldset
+          hidden={group !== undefined && group !== "general"}
+          disabled={task.busy || !actions.enabled}
+        >
           <legend>{tr("General")}</legend>
           <p>
             {tr(
@@ -240,7 +247,10 @@ export function Preferences({ config, actions }: Props) {
         {(["poe1", "poe2"] as const).map(
           (game) =>
             base.games[game]?.enabled && (
-              <fieldset key={game}>
+              <fieldset
+                hidden={group !== undefined && group !== "general"}
+                key={game}
+              >
                 <legend>{gameNames[game]}</legend>
                 <div className="form-grid">
                   <Field label={tr("Sound detector")}>
@@ -292,7 +302,7 @@ export function Preferences({ config, actions }: Props) {
               </fieldset>
             ),
         )}
-        <fieldset>
+        <fieldset hidden={group !== undefined && group !== "health"}>
           <legend>{tr("Health and notifications")}</legend>
           <div className="form-grid">
             <Numeric
@@ -374,7 +384,7 @@ export function Preferences({ config, actions }: Props) {
             )}
           </p>
         </fieldset>
-        <fieldset>
+        <fieldset hidden={group !== undefined && group !== "diagnostics"}>
           <legend>{tr("Local diagnostic history")}</legend>
           <div className="form-grid">
             <Field label={tr("Detail level")}>
@@ -404,7 +414,10 @@ export function Preferences({ config, actions }: Props) {
         {base.targets.map((target, i) => {
           const saved = current?.targets[i];
           return (
-            <fieldset key={target.id}>
+            <fieldset
+              hidden={group !== undefined && group !== "health"}
+              key={target.id}
+            >
               <legend>{target.name}</legend>
               <div className="form-grid">
                 <Numeric
