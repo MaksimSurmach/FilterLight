@@ -98,7 +98,11 @@
       "properties": {
         "stageId": { "$ref": "#/definitions/identifier" },
         "use": { "const": "throttle" },
-        "throttleMs": { "type": "integer", "minimum": 0, "maximum": 60000 }
+        "throttleMs": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+        "cooldownScope": { "title": "CooldownScope", "type": "string", "enum": ["interval", "zone", "session"], "default": "interval" },
+        "sharedCooldown": { "$ref": "#/definitions/identifier" },
+        "groupBy": { "const": "name" },
+        "unknownContext": { "type": "string", "enum": ["skip", "pass"], "default": "skip" }
       }
     },
     "condition": {

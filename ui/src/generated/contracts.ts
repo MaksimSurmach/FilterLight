@@ -143,8 +143,12 @@ export interface PipelineStage {
   windowMs?: number;
   if?: PipelineCondition;
   unknownContext?: UnknownContext;
+  cooldownScope?: CooldownScope;
+  sharedCooldown?: string;
   throttleMs?: number;
 }
+
+export type CooldownScope = "interval" | "zone" | "session";
 
 export type Edge = "leading" | "trailing";
 
@@ -725,6 +729,7 @@ export type State =
   | "Skipped";
 
 export interface RunTraceStep {
+  cooldown?: string;
   /**
    * First eight count comparisons evaluated at this stage, in evaluation order.
    */

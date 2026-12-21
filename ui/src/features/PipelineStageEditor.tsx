@@ -318,23 +318,95 @@ export function PipelineStageEditor({
       );
     case "throttle":
       return (
-        <Field label="Minimum interval between runs (ms)">
-          <input
-            type="number"
-            min={0}
-            max={maxThrottle}
-            step={1}
-            value={stage.throttleMs ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...stage,
-                throttleMs: event.currentTarget.value
-                  ? event.currentTarget.valueAsNumber
-                  : undefined,
-              })
-            }
-          />
-        </Field>
+        <>
+          <Field label="Cooldown scope">
+            <select
+              value={stage.cooldownScope ?? "interval"}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                onChange({
+                  ...stage,
+                  cooldownScope:
+                    value === "zone" || value === "session"
+                      ? value
+                      : "interval",
+                  throttleMs: value === "interval" ? 1000 : 0,
+                  unknownContext: undefined,
+                });
+              }}
+            >
+              <option value="interval">Time interval</option>
+              <option value="zone">Once per zone visit</option>
+              <option value="session">Once per game session</option>
+            </select>
+          </Field>
+          {stage.cooldownScope === "zone" ? (
+            <Field label="When zone is unknown">
+              <select
+                value={stage.unknownContext ?? "skip"}
+                onChange={(event) =>
+                  onChange({
+                    ...stage,
+                    unknownContext:
+                      event.currentTarget.value === "pass" ? "pass" : "skip",
+                  })
+                }
+              >
+                <option value="skip">Skip this run</option>
+                <option value="pass">Continue without a cooldown</option>
+              </select>
+            </Field>
+          ) : (
+            stage.cooldownScope !== "session" && (
+              <Field label="Minimum interval between runs (ms)">
+                <input
+                  type="number"
+                  min={0}
+                  max={maxThrottle}
+                  step={1}
+                  value={stage.throttleMs ?? ""}
+                  onChange={(event) =>
+                    onChange({
+                      ...stage,
+                      throttleMs: event.currentTarget.value
+                        ? event.currentTarget.valueAsNumber
+                        : undefined,
+                    })
+                  }
+                />
+              </Field>
+            )
+          )}
+          <Field label="Shared cooldown name (optional)">
+            <input
+              value={stage.sharedCooldown ?? ""}
+              onChange={(e) =>
+                onChange({
+                  ...stage,
+                  sharedCooldown: e.currentTarget.value || undefined,
+                })
+              }
+            />
+          </Field>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={stage.groupBy === "name"}
+              onChange={(e) =>
+                onChange({
+                  ...stage,
+                  groupBy: e.currentTarget.checked ? "name" : undefined,
+                })
+              }
+            />
+            Separate cooldown per event name
+          </label>
+          <p className="muted">
+            Use the same name, scope and grouping across pipelines to share a
+            cooldown. The first run claims it even if a later action fails.
+            Intervals allow up to 24 hours. Zero disables the interval.
+          </p>
+        </>
       );
     case "require_game_session":
       return null;

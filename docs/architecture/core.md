@@ -146,7 +146,7 @@ Dry Run, confirmed Test Event and Test Action use their explicit test paths.
 | `require_game_session` | Require a valid game lifetime for the event. |
 | `coalesce` | Fixed half-open window `[start, end)`. A zero duration disables it. Leading emits the first run immediately and suppresses further matching runs in the window. Trailing holds one run to the boundary and passes its accumulated count. Keys use pipeline, stage and session or game, with optional grouping by name. |
 | `condition` | Evaluate typed event or context predicates with `all`, `any` and `not`. Unknown context propagates through the expression and skips by default. An explicit stage option can allow it. |
-| `throttle` | Limit passes for the stage key by elapsed time without creating a batch. |
+| `throttle` | Limit passes by interval, zone visit or session. A shared name binds stages with the same scope and grouping to one key. |
 
 A continued or held run retains the context and compiled snapshot on which it began. Stable
 `stageId` values allow unchanged stage state to survive a revision only when the trigger and

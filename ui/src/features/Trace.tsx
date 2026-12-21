@@ -187,6 +187,7 @@ export function Trace({
                   {step.stageId ?? step.phase}
                   {step.decision && ` · ${step.decision}`}
                   {step.reason && ` · ${reasonText(step.reason)}`}
+                  {step.cooldown && <span>Cooldown: {step.cooldown}</span>}
                   {step.countChecks?.length ? (
                     <small>
                       {step.countChecks

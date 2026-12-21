@@ -105,6 +105,9 @@ impl Traces {
                 "stageId": step.stage.0,
                 "decision": decision
             });
+            if let Some(cooldown) = &step.cooldown {
+                view["cooldown"] = json!(cooldown);
+            }
             if !step.count_checks.is_empty() {
                 view["countChecks"]=Value::Array(step.count_checks.iter().map(|check|json!({
                     "actual":check.actual, "op":check.op, "value":check.value, "matched":check.matched

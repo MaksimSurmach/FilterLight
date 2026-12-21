@@ -286,7 +286,23 @@ pub struct PipelineStage {
     pub unknown_context: Option<UnknownContext>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_scope: Option<CooldownScope>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_cooldown: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub throttle_ms: Option<i64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CooldownScope {
+    Interval,
+
+    Session,
+
+    Zone,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1439,6 +1455,9 @@ pub enum State {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunTraceStep {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown: Option<String>,
+
     /// First eight count comparisons evaluated at this stage, in evaluation order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count_checks: Option<Vec<CountCheck>>,

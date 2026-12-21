@@ -533,6 +533,109 @@ fn throttle_waits_for_the_boundary_and_zero_disables_both_window_stages() {
 }
 
 #[test]
+fn shared_cooldown_uses_priority_then_id_even_after_a_hold_and_survives_an_unrelated_edit() {
+    let set = |revision| {
+        let mut pipelines = Vec::new();
+        for (name, priority) in [("low", 1), ("z", 70), ("b", 70)] {
+            let mut item = entry(
+                name,
+                vec![
+                    window(100, "trailing", true),
+                    json!({"stageId":"rate","use":"throttle","throttleMs":86400000,"sharedCooldown":"room","groupBy":"name"}),
+                ],
+            );
+            item["priority"] = json!(priority);
+            pipelines.push(item);
+        }
+        if revision > 1 {
+            pipelines.push(entry("extra", vec![]));
+        }
+        compile(
+            &source_config(revision, pipelines),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+        .unwrap()
+    };
+    let mut runtime = PipelineRuntime::new(set(1));
+    let mut ids = Ids::default();
+    feed(&mut runtime, &mut ids, 0, "divine");
+    let runs = runtime.advance(ms(100), &mut ids);
+    assert_eq!(scheduled(&runs).len(), 1);
+    assert_eq!(scheduled(&runs)[0].context.pipeline.0, "b");
+    assert_eq!(runs.iter().filter(|r|matches!(r,RunOutput::Run(record) if record.steps.last().unwrap().cooldown.as_deref()==Some("room"))).count(),2);
+    runtime.install(set(2)).unwrap();
+    feed(&mut runtime, &mut ids, 200, "divine");
+    feed(&mut runtime, &mut ids, 200, "chaos");
+    let later = runtime.advance(ms(300), &mut ids);
+    assert_eq!(scheduled(&later).len(), 1);
+    assert_eq!(
+        scheduled(&later)[0].context.name.as_ref().unwrap().0,
+        "chaos"
+    );
+    feed(&mut runtime, &mut ids, 86_400_000, "divine");
+    assert_eq!(
+        scheduled(&runtime.advance(ms(86_400_100), &mut ids)).len(),
+        1
+    );
+}
+
+#[test]
+fn lifetime_cooldowns_distinguish_new_visits_new_sessions_and_unknown_context() {
+    for scope in ["zone", "session"] {
+        let throttle =
+            json!({"stageId":"once","use":"throttle","throttleMs":0,"cooldownScope":scope});
+        let mut runtime = PipelineRuntime::new(fixture_set(1, vec![throttle.clone()]));
+        let mut ids = Ids::default();
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 0, "chaos")).len(),
+            1
+        );
+        assert!(scheduled(&feed(&mut runtime, &mut ids, 1, "divine")).is_empty());
+        assert_eq!(runtime.next_deadline(), None);
+        let mut zone = event(20, 2, Game::Poe1, "chaos");
+        Arc::make_mut(&mut zone).kind = EventKind::ZoneChanged;
+        runtime.process_event(zone, session(Game::Poe1, 7), ms(2), &mut ids);
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 3, "chaos")).len(),
+            usize::from(scope == "zone")
+        );
+        assert_eq!(
+            scheduled(&runtime.process_event(
+                event(21, 4, Game::Poe1, "chaos"),
+                session(Game::Poe1, 8),
+                ms(4),
+                &mut ids
+            ))
+            .len(),
+            1
+        );
+        if scope == "zone" {
+            let mut unknown = session(Game::Poe1, 7);
+            if let SessionSnapshot::Verified { context, .. } = &mut unknown {
+                context.zone = Fact::Unknown;
+            }
+            for policy in ["skip", "pass"] {
+                let mut stage = throttle.clone();
+                stage["unknownContext"] = json!(policy);
+                let mut runtime = PipelineRuntime::new(fixture_set(1, vec![stage]));
+                let result = runtime.process_event(
+                    event(23, 5, Game::Poe1, "chaos"),
+                    unknown.clone(),
+                    ms(5),
+                    &mut ids,
+                );
+                assert_eq!(scheduled(&result).len(), usize::from(policy == "pass"));
+                assert_eq!(
+                    scheduled(&feed(&mut runtime, &mut ids, 6, "chaos")).len(),
+                    1
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn compatible_swap_preserves_windows_and_changes_actions_for_new_runs() {
     let mut pipeline = running(500, "leading", false);
     let mut ids = Ids::default();

@@ -333,6 +333,14 @@ namespace FilterLight.Contracts.Generated
         public UnknownContext? UnknownContext { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("cooldownScope")]
+        public CooldownScope? CooldownScope { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("sharedCooldown")]
+        public string? SharedCooldown { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("throttleMs")]
         public long? ThrottleMs { get; set; }
     }
@@ -1406,6 +1414,10 @@ namespace FilterLight.Contracts.Generated
 
     public partial class RunTraceStep
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("cooldown")]
+        public string? Cooldown { get; set; }
+
         /// <summary>
         /// First eight count comparisons evaluated at this stage, in evaluation order.
         /// </summary>
@@ -2291,6 +2303,8 @@ namespace FilterLight.Contracts.Generated
 
     public enum FilterSourceKind { Local, Template };
 
+    public enum CooldownScope { Interval, Session, Zone };
+
     public enum Edge { Leading, Trailing };
 
     public enum GroupBy { Name };
@@ -2470,6 +2484,7 @@ namespace FilterLight.Contracts.Generated
                 LogLevelConverter.Singleton,
                 RegenerationConverter.Singleton,
                 FilterSourceKindConverter.Singleton,
+                CooldownScopeConverter.Singleton,
                 EdgeConverter.Singleton,
                 GroupByConverter.Singleton,
                 CountOperatorConverter.Singleton,
@@ -2709,6 +2724,45 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly FilterSourceKindConverter Singleton = new FilterSourceKindConverter();
+    }
+
+    internal class CooldownScopeConverter : JsonConverter<CooldownScope>
+    {
+        public override bool CanConvert(Type t) => t == typeof(CooldownScope);
+
+        public override CooldownScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "interval":
+                    return CooldownScope.Interval;
+                case "session":
+                    return CooldownScope.Session;
+                case "zone":
+                    return CooldownScope.Zone;
+            }
+            throw new Exception("Cannot unmarshal type CooldownScope");
+        }
+
+        public override void Write(Utf8JsonWriter writer, CooldownScope value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case CooldownScope.Interval:
+                    JsonSerializer.Serialize(writer, "interval", options);
+                    return;
+                case CooldownScope.Session:
+                    JsonSerializer.Serialize(writer, "session", options);
+                    return;
+                case CooldownScope.Zone:
+                    JsonSerializer.Serialize(writer, "zone", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type CooldownScope");
+        }
+
+        public static readonly CooldownScopeConverter Singleton = new CooldownScopeConverter();
     }
 
     internal class EdgeConverter : JsonConverter<Edge>

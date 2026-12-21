@@ -220,6 +220,29 @@ pub fn compile(
     }
 
     entries.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
+    // Bind each named cooldown to a real stage before dispatch. The first
+    // pipeline to reach the stage sets the duration, regardless of ownership.
+    let mut owners = BTreeMap::new();
+    for pipeline in &mut entries {
+        for stage in &mut pipeline.stages {
+            if let super::stage::StageKind::Throttle {
+                shared: Some(name),
+                scope,
+                by_name,
+                owner,
+                ..
+            } = &mut stage.kind
+            {
+                let key = (name.clone(), *scope, *by_name);
+                *owner = Some(
+                    owners
+                        .entry(key)
+                        .or_insert_with(|| (pipeline.id.clone(), stage.id.clone()))
+                        .clone(),
+                );
+            }
+        }
+    }
     let mut by_trigger = BTreeMap::<TriggerKey, Vec<usize>>::new();
     let mut by_id = BTreeMap::new();
     for (index, pipeline) in entries.iter().enumerate() {

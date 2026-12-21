@@ -59,6 +59,37 @@ test("changing a named drop to a game event clears the incompatible name filter"
   expect(trigger?.name).toBeUndefined();
 });
 
+test("a shared zone cooldown keeps its grouping and unknown-zone policy", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "One alert per zone");
+  click("Add throttle");
+  enter("Cooldown scope", "session");
+  expect(
+    screen.queryByLabelText("Minimum interval between runs (ms)"),
+  ).toBeNull();
+  enter("Cooldown scope", "zone");
+  enter("When zone is unknown", "pass");
+  enter("Shared cooldown name (optional)", "room");
+  fireEvent.click(screen.getByLabelText("Separate cooldown per event name"));
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    {
+      use: "throttle",
+      cooldownScope: "zone",
+      throttleMs: 0,
+      unknownContext: "pass",
+      sharedCooldown: "room",
+      groupBy: "name",
+    },
+  ]);
+});
+
 test("a count comparison can follow a fixed trailing group", async () => {
   const core = new MemoryCore(true);
   await setup(core);

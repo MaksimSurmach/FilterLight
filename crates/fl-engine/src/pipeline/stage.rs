@@ -1,7 +1,7 @@
 use super::compile::{CompileError, milliseconds};
 use super::{Event, SessionSnapshot};
 use fl_contracts::generated as wire;
-use fl_domain::ids::{EventName, Game, StageId};
+use fl_domain::ids::{EventName, Game, PipelineId, StageId};
 use fl_domain::pipeline::{DropReason, Fact, RunCtx, Stage, StageDecision, StageFault, StageState};
 use std::time::Duration;
 
@@ -51,7 +51,21 @@ pub(super) enum StageKind {
         condition: Condition,
         pass_unknown: bool,
     },
-    Throttle(Duration),
+    Throttle {
+        window: Duration,
+        scope: Scope,
+        by_name: bool,
+        pass_unknown: bool,
+        shared: Option<String>,
+        owner: Option<(PipelineId, StageId)>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Scope {
+    Interval,
+    Zone,
+    Session,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -88,11 +102,28 @@ pub(super) fn compile_stage(stage: &wire::PipelineStage) -> Result<CompiledStage
             )?,
             pass_unknown: matches!(stage.unknown_context, Some(wire::UnknownContext::Pass)),
         },
-        wire::Use::Throttle => StageKind::Throttle(
-            milliseconds(stage.throttle_ms, 0, 0, 60_000)
+        wire::Use::Throttle => {
+            let duration = milliseconds(stage.throttle_ms, 0, 0, 86_400_000)
                 .filter(|_| stage.throttle_ms.is_some())
-                .ok_or(bad)?,
-        ),
+                .ok_or(bad)?;
+            let scope = match stage.cooldown_scope {
+                Some(wire::CooldownScope::Session) => Scope::Session,
+                Some(wire::CooldownScope::Zone) => Scope::Zone,
+                _ => Scope::Interval,
+            };
+            StageKind::Throttle {
+                window: if scope == Scope::Interval {
+                    duration
+                } else {
+                    Duration::MAX
+                },
+                scope,
+                by_name: stage.group_by.is_some(),
+                pass_unknown: matches!(stage.unknown_context, Some(wire::UnknownContext::Pass)),
+                shared: stage.shared_cooldown.clone(),
+                owner: None,
+            }
+        }
     };
     Ok(CompiledStage {
         id: StageId(stage.stage_id.clone()),
@@ -284,6 +315,7 @@ pub(super) struct StageInvocation<'a> {
     pub stage: &'a CompiledStage,
     pub event: &'a Event,
     pub session: &'a SessionSnapshot,
+    pub stale_zone: bool,
 }
 
 impl Stage for StageInvocation<'_> {
@@ -346,10 +378,26 @@ impl StageInvocation<'_> {
                 }
                 _ => Err(StageFault::IncompatibleState),
             },
-            StageKind::Throttle(window) if !window.is_zero() => match state {
+            StageKind::Throttle {
+                scope: Scope::Zone,
+                pass_unknown,
+                ..
+            } if self.stale_zone || matches!(run.context.zone, Fact::Unknown) => {
+                Ok(if *pass_unknown {
+                    StageDecision::Continue
+                } else {
+                    StageDecision::Drop(DropReason::UnknownContext)
+                })
+            }
+            StageKind::Throttle { window, .. } if !window.is_zero() => match state {
                 StageState::Empty => {
                     *state = StageState::Throttle {
-                        until: run.now.after(*window),
+                        // Exit events arrive after cancellation, so their lifetime is just the current dispatch.
+                        until: if self.event.kind == EventKind::GameExited {
+                            run.now.after(Duration::from_millis(1))
+                        } else {
+                            run.now.after(*window)
+                        },
                     };
                     Ok(StageDecision::Continue)
                 }
@@ -358,7 +406,7 @@ impl StageInvocation<'_> {
                 }
                 _ => Err(StageFault::IncompatibleState),
             },
-            StageKind::Coalesce { .. } | StageKind::Throttle(_) => Ok(StageDecision::Continue),
+            StageKind::Coalesce { .. } | StageKind::Throttle { .. } => Ok(StageDecision::Continue),
         }
     }
 }
