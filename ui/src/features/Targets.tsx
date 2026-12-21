@@ -27,6 +27,7 @@ import {
   patchConfig,
   validateConfig,
 } from "./configuration";
+import { DeviceAlert } from "./DeviceAlert";
 import { LedEditor, ledAction } from "./LedEditor";
 import { LightDiscovery, ServerSearch } from "./LightDiscovery";
 import { Trace } from "./Trace";
@@ -51,6 +52,8 @@ const credential = {
 } as const;
 
 function TargetTest({
+  config,
+  onAlert,
   target,
   guided,
   revision,
@@ -60,6 +63,8 @@ function TargetTest({
 }: {
   target: TargetConfig;
   guided: boolean;
+  config: ConfigDocument;
+  onAlert(): void;
   revision: number;
   mode: ModeEnum | undefined;
   manifest?: PluginManifest;
@@ -165,14 +170,27 @@ function TargetTest({
               </select>
             </Field>
             {action === ledAction && target.plugin === "home-assistant" ? (
-              <LedEditor
-                key={selection}
-                revision={revision}
-                selectedLight={light}
-                targets={[target]}
-                mode={mode}
-                actions={actions}
-              />
+              guided && light ? (
+                <DeviceAlert
+                  key={selection}
+                  config={config}
+                  mode={mode}
+                  entity={light}
+                  target={target}
+                  actions={actions}
+                  open={onAlert}
+                  close={() => setManual(false)}
+                />
+              ) : (
+                <LedEditor
+                  key={selection}
+                  revision={revision}
+                  selectedLight={light}
+                  targets={[target]}
+                  mode={mode}
+                  actions={actions}
+                />
+              )
             ) : (
               <>
                 {strip ? (
@@ -792,6 +810,7 @@ export function Targets({
   const [dirty, setDirty] = useState(false);
   const [version, setVersion] = useState(0);
   const [duplicate, setDuplicate] = useState<TargetConfig>();
+  const [alertSaved, setAlertSaved] = useState(false);
   const [newLighting, setNewLighting] = useState(lighting);
   const [savedRevision, setSavedRevision] = useState<number>();
   // A concurrent refresh can delay the saved target's arrival in props.
@@ -845,6 +864,11 @@ export function Targets({
         />
       </Panel>
       <div className="stack">
+        {alertSaved && (
+          <p role="status" className="feedback">
+            Alert saved. Open Pipelines to review or edit the rule.
+          </p>
+        )}
         {savedRevision !== undefined && (
           <p role="status" className="feedback">
             Target saved.
@@ -855,6 +879,8 @@ export function Targets({
             key={`test-${selected.id}-${config.revision}`}
             revision={config.revision}
             guided={newLighting}
+            config={config}
+            onAlert={() => setAlertSaved(true)}
             target={selected}
             mode={mode}
             actions={actions}

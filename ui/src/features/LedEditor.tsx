@@ -86,6 +86,7 @@ function EffectSample({
 }
 
 export function LedEditor({
+  standalone = false,
   targets,
   revision,
   selectedLight,
@@ -96,6 +97,7 @@ export function LedEditor({
   onApply,
   onCancel,
 }: {
+  standalone?: boolean;
   targets: TargetConfig[];
   revision: number;
   selectedLight?: DiscoveredEntity;
@@ -169,7 +171,7 @@ export function LedEditor({
       <fieldset disabled={task.busy}>
         <legend>Light effects</legend>
         <div className="led-destination">
-          {onApply && (
+          {onApply && !standalone && (
             <Field label="Lighting target">
               <select
                 value={targetId}
@@ -207,7 +209,7 @@ export function LedEditor({
         {!wled && (
           <p className="muted">Choose one light or switch in Home Assistant.</p>
         )}
-        {target && !wled && onApply && (
+        {target && !wled && onApply && !standalone && (
           <LightDiscovery
             key={`${target.id}-${revision}`}
             ledOnly
