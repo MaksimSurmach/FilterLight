@@ -11,7 +11,31 @@ import { afterEach, expect, test } from "vitest";
 import { MemoryCore } from "../testing/memory-core";
 import { AutomationList } from "./AutomationList";
 
+import { Pipelines } from "./Pipelines";
+
 afterEach(cleanup);
+
+test("button-only draft edits require confirmation before a list operation", () => {
+  const core = new MemoryCore(true);
+  render(
+    <Pipelines
+      config={core.config}
+      manifests={[]}
+      mode={undefined}
+      actions={{
+        client: core,
+        can: () => true,
+        enabled: true,
+        refresh: async () => core.config,
+      }}
+    />,
+  );
+  click("Add IF");
+  click("Duplicate pipeline");
+  expect(screen.getByText("Unsaved edits will be discarded.")).toBeTruthy();
+  click("Cancel");
+  expect(core.calls.some((c) => c.method === "config.patch")).toBe(false);
+});
 function show(core: MemoryCore, kind: "pipelines" | "targets") {
   const showList = () => (
     <AutomationList

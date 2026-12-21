@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type EventRequest, RpcError } from "../api/contracts";
 import type {
   AppView,
@@ -112,12 +112,14 @@ function PipelineEditor({
   pipeline,
   actions,
   mode,
+  onDirty,
   onSave,
 }: {
   config: ConfigDocument;
   pipeline?: PipelineConfig;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
+  onDirty(value: boolean): void;
   onSave(pipeline: PipelineConfig): void;
   manifests: PluginManifest[];
 }) {
@@ -129,6 +131,12 @@ function PipelineEditor({
   const [suggested, setSuggested] = useState(
     !pipeline && plan.actions.length > 0,
   );
+  const [initial] = useState(plan);
+  const baseline = pipeline ?? initial;
+  const dirty =
+    editing !== undefined ||
+    (json === undefined ? plan !== baseline : json !== textValue(baseline));
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const task = useTask();
   const conflict =
     task.error?.code === "config.revision_conflict" ||
@@ -626,22 +634,9 @@ export function Pipelines({
         />
       )}
       <div className="toolbar picker">
-        <Field label="Pipeline">
-          <select
-            value={id}
-            onChange={(event) => choosePipeline(event.currentTarget.value)}
-          >
-            <option value="">New pipeline</option>
-            {config.pipelines.map((pipeline) => (
-              <option key={pipeline.id} value={pipeline.id}>
-                {pipeline.name}
-              </option>
-            ))}
-            {id && !config.pipelines.some((entry) => entry.id === id) && (
-              <option value={id}>{original?.name ?? id} (removed)</option>
-            )}
-          </select>
-        </Field>
+        {id && !config.pipelines.some((entry) => entry.id === id) && (
+          <span>{original?.name ?? id} (removed)</span>
+        )}
         {id && (
           <button type="button" onClick={() => choosePipeline("")}>
             Add pipeline
@@ -697,23 +692,22 @@ export function Pipelines({
           Pipeline saved.
         </p>
       )}
-      <div onChangeCapture={() => setDirty(true)}>
-        <PipelineEditor
-          manifests={manifests}
-          key={`${id}:${version}`}
-          config={config}
-          pipeline={original}
-          actions={actions}
-          mode={mode}
-          onSave={(next) => {
-            setDirty(false);
-            setOriginal(next);
-            setId(next.id);
-            setSaved(true);
-            setImported(false);
-          }}
-        />
-      </div>
+      <PipelineEditor
+        onDirty={setDirty}
+        manifests={manifests}
+        key={`${id}:${version}`}
+        config={config}
+        pipeline={original}
+        actions={actions}
+        mode={mode}
+        onSave={(next) => {
+          setDirty(false);
+          setOriginal(next);
+          setId(next.id);
+          setSaved(true);
+          setImported(false);
+        }}
+      />
     </>
   );
 }
