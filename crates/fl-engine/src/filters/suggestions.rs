@@ -236,7 +236,11 @@ fn is_block_hash(hash: &str) -> bool {
 /// A whole block is the fallback. Sibling Class and BaseType overrides can intersect.
 pub(crate) fn first_scope_overlap(bindings: &[FilterBinding]) -> Option<usize> {
     let mut scopes = BTreeMap::new();
+    let mut ids = BTreeSet::new();
     for (index, binding) in bindings.iter().enumerate() {
+        if !ids.insert(&binding.block_id) {
+            return Some(index);
+        }
         let Some((parent, kind)) = specific_selector(&binding.block_id) else {
             continue;
         };

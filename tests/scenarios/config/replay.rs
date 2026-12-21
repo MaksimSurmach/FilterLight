@@ -104,7 +104,7 @@ fn finish(
 }
 
 #[test]
-fn overlapping_filter_bindings_fail_before_storage_without_blocking_a_valid_patch() {
+fn mixed_selectors_fail_before_storage_but_explicit_group_exceptions_are_valid() {
     let service = ConfigService::new().unwrap();
     let filter =
         inspect_filter(b"Show\n  BaseType == Orb Shard\n  Class == Currency Cards\n").unwrap();
@@ -136,7 +136,7 @@ fn overlapping_filter_bindings_fail_before_storage_without_blocking_a_valid_patc
     });
     let bytes = to_vec(&document).unwrap();
     let mut state = load(&service, &bytes);
-    for (game, block) in [("poe1", whole), ("poe1", &class), ("poe2", &orb)] {
+    for (game, block) in [("poe1", &class), ("poe1", &orb)] {
         let rejected = service.prepare_patch(
             &mut state,
             Revision(7),
@@ -163,8 +163,11 @@ fn overlapping_filter_bindings_fail_before_storage_without_blocking_a_valid_patc
         .prepare_patch(
             &mut state,
             Revision(7),
-            patch(json!([{"op":"add","path":"/filters/poe1/bindings/-",
-            "value":{"blockId":shard,"eventName":"shard"}}])),
+            patch(json!([
+                {"op":"add","path":"/filters/poe1/bindings/-","value":{"blockId":shard,"eventName":"shard"}},
+                {"op":"add","path":"/filters/poe1/bindings/-","value":{"blockId":whole,"eventName":"fallback"}},
+                {"op":"add","path":"/filters/poe2/bindings/-","value":{"blockId":orb,"eventName":"special"}}
+            ])),
             &Registry,
         )
         .unwrap();
