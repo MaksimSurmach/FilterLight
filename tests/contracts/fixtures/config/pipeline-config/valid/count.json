@@ -1,0 +1,10 @@
+{
+  "id": "streak",
+  "name": "Currency streak",
+  "trigger": { "type": "drop", "name": ["currency"] },
+  "stages": [
+    { "stageId": "batch", "use": "coalesce", "windowMs": 5000, "edge": "trailing" },
+    { "stageId": "threshold", "use": "condition", "if": { "event.count": { "op": "gte", "value": 3 } } }
+  ],
+  "actions": [{ "target": "hook-fixture", "action": "post", "params": {} }]
+}
