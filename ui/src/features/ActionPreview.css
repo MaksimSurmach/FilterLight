@@ -1,0 +1,92 @@
+.led-editor {
+  container-type: inline-size;
+}
+.led-workbench {
+  display: grid;
+  align-items: start;
+  gap: 18px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.led-controls,
+.led-monitor {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--surface);
+}
+.led-monitor {
+  position: sticky;
+  top: 14px;
+  gap: 10px;
+}
+.led-monitor p {
+  margin: 0;
+}
+.led-monitor .recipe-library {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.led-monitor .recipe-library,
+.led-monitor .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.led-monitor .recipe-library fieldset {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+.led-workbench .led-presets {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
+  gap: 9px;
+}
+.led-workbench .led-presets button {
+  border-radius: 10px;
+  text-align: left;
+  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 11px;
+  overflow-wrap: anywhere;
+}
+.led-wave,
+.led-icon {
+  display: block;
+  width: 100%;
+  height: 72px;
+}
+.led-icon {
+  height: 30px;
+  margin-bottom: 5px;
+}
+.led-monitor .led-sample {
+  background: var(--surface-raised);
+  border-radius: 10px;
+}
+.led-controls .led-colors .led-hex {
+  width: 95px;
+  font: 14px var(--mono);
+  margin-right: auto;
+}
+.led-chip {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+.led-controls .led-colors button[aria-pressed="true"] {
+  outline: 2px solid var(--mint);
+}
+@container (width < 790px) {
+  .led-workbench {
+    grid-template-columns: 100%;
+  }
+  .led-monitor {
+    position: static;
+  }
+}
