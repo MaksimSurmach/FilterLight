@@ -1,5 +1,10 @@
 using System;
 using System.IO;
+using System.Collections.Concurrent;
+using System.Text.Json;
+using FilterLight.Interop;
+using FilterLight.Platform.Probes;
+using FilterLight.Tests.Bootstrap;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -104,6 +109,89 @@ public sealed class PublishTests : IDisposable
         digest = FilterRecovery.Digest(Original);
         Assert.False(watch.Ready(digest, TimeSpan.FromSeconds(9)));
         Assert.True(watch.Ready(digest, TimeSpan.FromSeconds(12)));
+    }
+
+    [Fact]
+    public async Task RealRecoveryPathHandlesDetectorFailureBeforePlanningAndKeepsThePreviousCopy()
+    {
+        var current = await Publish();
+        var install = Path.Combine(root, "unrelated");
+        var settings = JsonSerializer.SerializeToElement(new
+        {
+            schemaVersion = 1, revision = 1, commitId = "fixture-native-bootstrap",
+            games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = root } },
+            filters = new { poe1 = new
+            {
+                source = new { kind = "local", path = Original },
+                generatedName = Path.GetFileName(Destination), regeneration = "automatic",
+                bindings = new[] { new { blockId = "first", eventName = "currency" } }
+            } },
+            targets = Array.Empty<object>(), pipelines = Array.Empty<object>(),
+        });
+        var order = new ConcurrentQueue<string>();
+        var store = new TestConfig(order) { Primary = JsonSerializer.SerializeToUtf8Bytes(settings) };
+        CoreClient? client = null;
+        await using var application = new HostApplication(callback => client = new CoreClient(callback), store,
+            new TestSecrets(), new TestSources(order, announceDetector: true), root, _ => new TestProcesses("unused", "other"));
+        await application.StartAsync(Token);
+        using var rpc = new HostRpc(client!);
+        var probe = new FailedProbe();
+        var adapter = new WindowsGameSources(probe, new AudioImporter(), root);
+        var game = GameSettings.Read(settings, "poe1", root) with { Sounds = root };
+        File.AppendAllText(Original, "\n# saved\n");
+        var rearm = await adapter.ReplaceAsync(game, 2, 1, false, rpc, Token);
+        Assert.True(rearm.ProbeFailed);
+        Assert.Equal("host.capability_missing", rearm.Fault);
+        var publish = await adapter.ReplaceAsync(game with { RecoveryHash = FilterRecovery.Digest(Original) }, 3, 1, true, rpc, Token);
+        Assert.True(publish.ProbeFailed);
+        Assert.Equal("filter.source_changed", publish.Fault);
+        Assert.Equal(4, probe.Count);
+        var retry = new FilterRecovery();
+        var interval = TimeSpan.FromSeconds(60);
+        Assert.True(retry.ProbeDue(TimeSpan.Zero, interval));
+        Assert.False(retry.ProbeDue(interval - TimeSpan.FromMilliseconds(1), interval));
+        Assert.True(retry.ProbeDue(interval, interval));
+        Assert.Equal(current.FilterBytes, File.ReadAllBytes(Destination));
+        Assert.Equal(current.Generation, (await Publisher.ReadActiveGenerationAsync(Token))!.Id);
+        await application.StopAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class FailedProbe : IEnvironmentProbe
+    {
+        internal int Count { get; private set; }
+        public Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct) =>
+            Task.FromResult(new EnvironmentFacts(true, true, true, false, true, true, true, true));
+
+        public Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound probe, CancellationToken ct)
+        {
+            Count++;
+            return Task.FromResult(new ProbeResult(ProbeOutcome.TimedOut));
+        }
+
+        public Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>
+            publisher.CheckAsync(game, ct);
+    }
+
+    [Fact]
+    public async Task DetectorFailureOrConcurrentSourceEditDoesNotCommitTheStagedCopy()
+    {
+        var initial = await Publish();
+        var candidate = Plan();
+        var result = await Publisher.PublishAsync(candidate, () =>
+        {
+            Assert.True(File.Exists(candidate.Sounds[0].OwnedWavPath));
+            Assert.Equal(initial.FilterBytes, File.ReadAllBytes(Destination));
+            return Task.FromResult<string?>("source.oplock.rearm_delayed");
+        }, Token);
+        Assert.Equal("source.oplock.rearm_delayed", result.Error);
+        var changed = await Publisher.PublishAsync(Plan(), () =>
+        {
+            File.AppendAllText(Original, "\n# another save");
+            return Task.FromResult<string?>(null);
+        }, Token);
+        Assert.Equal("filter.publish_failed", changed.Error);
+        Assert.Equal(initial.FilterBytes, File.ReadAllBytes(Destination));
+        Assert.Equal(initial.Generation, (await Publisher.ReadActiveGenerationAsync(Token))!.Id);
     }
 
     [Fact]

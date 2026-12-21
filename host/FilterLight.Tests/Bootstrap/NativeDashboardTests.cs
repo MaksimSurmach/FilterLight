@@ -204,6 +204,12 @@ public sealed class NativeDashboardTests
                 revision = saved.GetProperty("revision"u8).GetInt64(),
                 patch = new[] { new { op = "replace", path = $"/filters/{game}/bindings", value = new[] { new { blockId, eventName = "currency" } } } }
             });
+            // A local preview reads only an explicitly selected sibling, while generation
+            // remains bound to the committed source until a separate config change.
+            var strict = Path.Combine(folder, "Very Strict.filter");
+            await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n", ct);
+            var preview = await Run("filters.inspect", new { game, path = strict, coverage = true });
+            Assert.Equal("hidden", preview.GetProperty("coverage"u8)[0].GetProperty("reason"u8).GetString());
             await Run("filters.generate", new { game });
             string copy = Path.Combine(folder, "Test.filter");
             string generated = await File.ReadAllTextAsync(copy, ct);

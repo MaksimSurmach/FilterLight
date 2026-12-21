@@ -19,6 +19,27 @@ public sealed class PlatformBootstrapTests
     private static CancellationToken TestCancellation => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task PreviewRequiresAnExistingLocalSiblingAndNeverSelectsTheGeneratedCopy()
+    {
+        using var profile = new TestProfile();
+        var game = GameSettings.Read(Projection(profile, 1, profile.Install), "poe1", profile.Root);
+        Directory.CreateDirectory(profile.MyGames);
+        try
+        {
+            var sibling = Path.Combine(profile.MyGames, "Strict.filter");
+            await File.WriteAllTextAsync(sibling, "Show\n", TestCancellation);
+            await File.WriteAllTextAsync(game.GeneratedFilter!, "Show\n", TestCancellation);
+            Assert.Equal(sibling, WindowsGameSources.InspectionSettings(game, sibling, true).OriginalFilter);
+            Assert.Equal(Original(profile), game.OriginalFilter);
+            Assert.Throws<BootstrapException>(() => WindowsGameSources.InspectionSettings(game, sibling, false));
+            foreach (var path in new[] { game.GeneratedFilter!, Path.Combine(profile.Install, "outside.filter"),
+                Path.Combine(profile.MyGames, "missing.filter"), sibling + ".exe", Path.Combine(profile.MyGames, "..", "Strict.filter") })
+                Assert.Throws<BootstrapException>(() => WindowsGameSources.InspectionSettings(game, path, true));
+        }
+        finally { Directory.Delete(profile.MyGames, recursive: true); }
+    }
+
+    [Fact]
     public async Task InspectionIsLimitedToTheCommittedFilterAndGenerationRearmsOwnedSources()
     {
         using var profile = new TestProfile();

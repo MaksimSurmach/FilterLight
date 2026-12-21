@@ -108,7 +108,10 @@ internal sealed partial class HostApplication
             if (method == "filters.inspect")
             {
                 var path = GameSettings.RequiredText(fields, "path");
-                WindowsGameSources.AuthorizeInspectPath(game, path);
+                var filter = GameSettings.Property(GameSettings.Property(committed, "filters"), key);
+                bool compare = GameSettings.Property(fields, "coverage").ValueKind == JsonValueKind.True &&
+                    GameSettings.Property(filter, "bindings") is { ValueKind: JsonValueKind.Array } bindings && bindings.GetArrayLength() > 0;
+                game = WindowsGameSources.InspectionSettings(game, path, compare);
                 return await adapter.InspectAsync(game, revision, fields, rpc, ct).ConfigureAwait(false);
             }
             if (method == "sources.recheck")

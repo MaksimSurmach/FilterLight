@@ -39,7 +39,7 @@ internal interface IRunningSource : IAsyncDisposable
     Task MaintainAsync(Func<bool> confirmedIdle, CancellationToken ct);
 }
 
-internal sealed record SourceStart(string Detector, string[] FileIds, IRunningSource? Running = null, string? Fault = null);
+internal sealed record SourceStart(string Detector, string[] FileIds, IRunningSource? Running = null, string? Fault = null, bool ProbeFailed = false);
 
 internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioImporter audio, string uploads) : IGameSources, IPlatformGameAssets
 {
@@ -55,6 +55,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         if (game.GeneratedFilter is null) return new SourceStart("unavailable", [], Fault: "host.capability_missing");
 
         string? detector = null;
+        bool probing = false;
         try
         {
             GameSettings.CreateDirectory(game.Sounds);
@@ -62,48 +63,68 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
             if (game.Mode == "off") detector = "oplock";
             else
             {
+                probing = true;
                 var files = new GamePaths(game.Sounds, game.GameDirectory);
                 var facts = await environment.InspectAsync(files, ct).ConfigureAwait(false);
                 detector = await SelectDetectorAsync(game, facts, revision, rpc, ct).ConfigureAwait(false);
             }
-            if (detector is null) return new SourceStart("unavailable", [], Fault: "host.capability_missing");
+            if (detector is null) return new SourceStart("unavailable", [],
+                Fault: FilterRecovery.PublicationFault(game.RecoveryHash, "host.capability_missing"), ProbeFailed: true);
+            probing = false;
 
             var relay = new ObservationRelay(game, generation, detector, rpc);
             var publisher = Publisher(game, detector);
-            ActiveFilterGeneration? active = null;
-            if (publish != true)
-            {
-                try { active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
-                {
-                    return new SourceStart(detector, [], Fault: publisher.HasPublishedCopy() ? "sound.restore_failed" : "filter.source_changed");
-                }
-            }
+            Task<SourceStart> Arm(Guid id, string[] names) => detector == "cloudfiles"
+                ? StartCloudAsync(game, generation, id, names, publisher, relay, ct)
+                : StartOplockAsync(generation, id, names, publisher, relay, ct);
             if (publish == true)
             {
                 if (game.RecoveryHash is not null && !publisher.HasPublishedCopy())
                     return new SourceStart(detector, [], Fault: "filter.source_changed");
-                string? error = await PublishAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
-                if (error is not null) return new SourceStart(detector, [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, error));
-                if (game.Mode == "off") return new SourceStart("off", []);
-                active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false);
+                var plan = await PlanAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
+                if (plan is null) return new SourceStart(detector, [], Fault: "filter.source_changed");
+                SourceStart? staged = null;
+                async Task<string?> Prepare()
+                {
+                    if (game.Mode == "off") return null;
+                    if (plan.Sounds.Count == 0) return "host.capability_missing";
+                    staged = await Arm(plan.Generation, [.. plan.Sounds.Select(s => s.EventName)]).ConfigureAwait(false);
+                    return staged.Fault;
+                }
+                bool transferred = false;
+                try
+                {
+                    var result = await publisher.PublishAsync(plan, Prepare, ct).ConfigureAwait(false);
+                    if (result.Error is { } error)
+                        return new SourceStart(detector, [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, error));
+                    transferred = true;
+                    return staged ?? new SourceStart("off", []);
+                }
+                finally
+                {
+                    if (!transferred && staged?.Running is { } running) await running.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            ActiveFilterGeneration? active;
+            try { active = await publisher.ReadActiveGenerationAsync(ct).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+            {
+                return new SourceStart(detector, [], Fault: publisher.HasPublishedCopy() ? "sound.restore_failed" : "filter.source_changed");
             }
             if (active is null || !active.FilterCurrent)
                 return new SourceStart(detector, [], Fault: "filter.source_changed");
             var names = active.EventNames.Select(GameSettings.Filename).ToArray();
             if (names.Length == 0) return new SourceStart(detector, [], Fault: "host.capability_missing");
-            return detector == "cloudfiles"
-                ? await StartCloudAsync(game, generation, active.Id, names, publisher, relay, ct).ConfigureAwait(false)
-                : await StartOplockAsync(generation, active.Id, names, publisher, relay, ct).ConfigureAwait(false);
+            return await Arm(active.Id, names).ConfigureAwait(false);
         }
         catch (BootstrapException ex) when (revision.HasValue)
         {
-            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, ex.Code));
+            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, ex.Code), ProbeFailed: probing);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             JsonException or FormatException or DllNotFoundException or EntryPointNotFoundException or BootstrapException or CoreException)
         {
-            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, "host.capability_missing"));
+            return new SourceStart(detector ?? "unavailable", [], Fault: FilterRecovery.PublicationFault(game.RecoveryHash, "host.capability_missing"), ProbeFailed: probing);
         }
     }
 
@@ -124,11 +145,32 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         return await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
     }
 
-    internal static void AuthorizeInspectPath(GameSettings game, string path)
+    internal static GameSettings InspectionSettings(GameSettings game, string path, bool compare)
     {
-        if (game.OriginalFilter is null ? path != "template" || game.GeneratedFilter is null
-            : !path.Equals(game.OriginalFilter, StringComparison.OrdinalIgnoreCase))
+        if (game.OriginalFilter is null)
+        {
+            if (path == "template" && game.GeneratedFilter is not null) return game;
             throw new BootstrapException("rpc.invalid_params");
+        }
+        if (path.Equals(game.OriginalFilter, StringComparison.OrdinalIgnoreCase)) return game;
+
+        // Coverage preview may use a second explicitly selected, existing local filter.
+        // Leave the committed source and its detector unchanged until the user applies it.
+        if (!compare || !path.EndsWith(".filter", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetDirectoryName(path), game.GameDirectory, StringComparison.OrdinalIgnoreCase) ||
+            path.Equals(game.GeneratedFilter, StringComparison.OrdinalIgnoreCase))
+            throw new BootstrapException("rpc.invalid_params");
+        try
+        {
+            _ = GameSettings.Filename(Path.GetFileName(path));
+            _ = GameSettings.LocalPath(path);
+            LocalFiles.ValidateOriginal(path);
+            return game with { OriginalFilter = path };
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new BootstrapException("rpc.invalid_params");
+        }
     }
 
     public async Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
@@ -275,7 +317,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
     }
 
-    private async Task<string?> PublishAsync(GameSettings game, string detector, FilterPublisher publisher, long? revision, HostRpc rpc, CancellationToken ct)
+    private async Task<GenerationPlan?> PlanAsync(GameSettings game, string detector, FilterPublisher publisher, long? revision, HostRpc rpc, CancellationToken ct)
     {
         await UploadFilterAsync(game.OriginalFilter, rpc, ct).ConfigureAwait(false);
         Guid generation = Guid.NewGuid();
@@ -291,7 +333,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         var plan = await rpc.CallAsync("filters.plan", fields, ct).ConfigureAwait(false);
         if (game.RecoveryHash is { } expected &&
             expected != (GameSettings.Text(plan, "sourceSha256") ?? "template"))
-            return "filter.source_changed";
+            return null;
         var filename = GameSettings.Filename(GameSettings.RequiredText(plan, "filename"));
         if (!string.Equals(Path.GetFileName(game.GeneratedFilter), filename, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The planned filter destination changed.");
@@ -306,10 +348,8 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
 
         if (detector == "cloudfiles") _ = CloudRoot.Open(Path.Combine(game.Sounds, generation.ToString("N")), game.Key);
-        var request = new GenerationPlan(game.Id, generation, plan.GetProperty("filter"u8).GetBytesFromBase64(),
+        return new GenerationPlan(game.Id, generation, plan.GetProperty("filter"u8).GetBytesFromBase64(),
             GameSettings.Text(plan, "sourceSha256"), sounds);
-        var published = await publisher.PublishAsync(request, ct).ConfigureAwait(false);
-        return published.Error;
     }
 
     private ApprovedAudioInput ResolveAudio(GameSettings game, JsonElement sound)

@@ -110,7 +110,7 @@ public sealed partial class FilterPublisher : IFilterPublisher
         file.Flush(true);
     }
 
-    private static void Replace(string path, byte[] bytes, bool overwrite, CancellationToken ct, bool repair = false)
+    private static Stamp Replace(string path, byte[] bytes, bool overwrite, CancellationToken ct, bool repair = false)
     {
         LocalFiles.Validate(path);
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
@@ -122,7 +122,9 @@ public sealed partial class FilterPublisher : IFilterPublisher
             // exclusive probe to close before renaming over the old file.
             if (repair && overwrite)
                 File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None).Dispose();
+            var stamp = Stamp.Read(temporary) ?? throw new InvalidDataException();
             File.Move(temporary, path, overwrite);
+            return stamp;
         }
         finally { File.Delete(temporary); }
     }
@@ -160,7 +162,9 @@ public sealed partial class FilterPublisher : IFilterPublisher
         return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
-    public async Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct)
+    public Task<PublishResult> PublishAsync(GenerationPlan plan, CancellationToken ct) => PublishAsync(plan, null, ct);
+
+    internal async Task<PublishResult> PublishAsync(GenerationPlan plan, Func<Task<string?>>? arm, CancellationToken ct)
     {
         var warnings = new List<string>();
         try
@@ -201,18 +205,24 @@ public sealed partial class FilterPublisher : IFilterPublisher
                 hashes.Add(item.EventName, new(hash, Stamp.Read(path) ?? throw new InvalidDataException()));
             }
 
+            // The relay stays muted until the host accepts this generation. Arm only verified
+            // files and leave the old copy intact if the detector cannot watch the new files.
+            if (arm is not null && await arm().ConfigureAwait(false) is { } fault) return new(fault, warnings);
             // The filter's own hash selects the manifest on restart, even across a crash at rename.
             using var source = original == null ? null : LocalFiles.Read(original);
             var sourceHash = source == null ? null : Convert.ToHexString(SHA256.HashData(source));
             if (!string.Equals(sourceHash, plan.SourceSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
             bool overwrite = File.Exists(destination);
-            Guid? previous = overwrite ? Current().Generation : null;
+            Guid? previous = overwrite ? ReadCandidate(Journal(DigestFile(destination))).Generation : null;
             var journal = Journal(Digest(plan.FilterBytes));
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new Manifest(plan.Generation, sourceHash, hashes, previous, verifyPlaceholder != null, Path.GetFileName(journal)));
             WriteNew(Path.Combine(backup, ".manifest"), SHA256.HashData(bytes));
             Replace(journal, bytes, true, ct);
-            Replace(destination, plan.FilterBytes, overwrite, ct);
+            observed.Clear();
+            if (original is not null) observed[original] = Stamp.Read(original);
+            foreach (var item in plan.Sounds) observed[item.OwnedWavPath] = hashes[item.EventName].Stamp;
+            observed[destination] = Replace(destination, plan.FilterBytes, overwrite, ct);
             return new(null, warnings);
         }
         catch (InvalidAudioException) { return new("sound.invalid_audio", []); }

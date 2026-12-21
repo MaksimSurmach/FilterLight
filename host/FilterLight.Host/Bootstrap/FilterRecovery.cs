@@ -14,6 +14,22 @@ internal sealed class FilterRecovery
     private string? pending;
     private string? attempted;
     private TimeSpan firstSeen;
+    private TimeSpan? lastProbe;
+
+    // A transient probe outage can recover without another file save. Retry only
+    // the read-only rearm, at the same frequency as routine source health checks.
+    internal bool ProbeDue(TimeSpan now, TimeSpan interval)
+    {
+        if (lastProbe is { } last && now - last < interval) return false;
+        lastProbe = now;
+        return true;
+    }
+
+    internal void RequireFreshSnapshot()
+    {
+        pending = null;
+        attempted = null;
+    }
 
     // Keep an automatic failure eligible for the next edit, without retrying the same bytes.
     internal static string PublicationFault(string? recoveryHash, string code) =>
@@ -86,11 +102,20 @@ internal sealed partial class HostApplication
                         await ReplaceSourceAsync(adapter, key, current, revision, publish: false, ct).ConfigureAwait(false);
                         continue;
                     }
-                    if (activity.Source.Fault != "filter.source_changed") continue;
+                    if (activity.Source.Fault != "filter.source_changed" && !activity.Source.ProbeFailed) continue;
                     var game = GameSettings.Read(committed, key, assets);
                     if (!game.Automatic || game.Mode == "off") continue;
                     if (!candidates.TryGetValue(key, out var candidate))
                         candidates[key] = candidate = new FilterRecovery();
+                    // A probe failure alone is not evidence that a new generation is needed.
+                    if (activity.Source.ProbeFailed)
+                    {
+                        int interval = GameSettings.Interval(GameSettings.Property(committed, "health"), "sourceIntervalSec", 10, 600, 60);
+                        if (!candidate.ProbeDue(clock.Elapsed, TimeSpan.FromSeconds(interval))) continue;
+                        var fault = await ReplaceSourceAsync(adapter, key, game, revision, publish: false, ct).ConfigureAwait(false);
+                        if (fault == "filter.source_changed") candidate.RequireFreshSnapshot();
+                        continue;
+                    }
                     var digest = FilterRecovery.Digest(game.OriginalFilter);
                     if (!candidate.Ready(digest, clock.Elapsed)) continue;
                     await ReplaceSourceAsync(adapter, key, game with { RecoveryHash = digest }, revision, publish: true, ct)
