@@ -7,6 +7,7 @@ import type {
   PipelineConfig,
   RunTrace,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, gameNames, Notice } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
@@ -36,6 +37,8 @@ export function EventControls({
   draft?(): PipelineConfig;
   onTraces?(traces: RunTrace[]): void;
 }) {
+  const tr = useTranslate();
+
   const [game, setGame] = useState<Game>(initial.game);
   const [type, setType] = useState<EventType>(initial.type);
   const [name, setName] = useState(initial.name ?? "");
@@ -96,14 +99,20 @@ export function EventControls({
     <div className="event-controls">
       <p className="muted">
         {draft
-          ? "Replay this draft in isolation. Groups close in virtual time. Nothing is saved or sent. The event is marked as a test."
+          ? tr(
+              "Replay this draft in isolation. Groups close in virtual time. Nothing is saved or sent. The event is marked as a test.",
+            )
           : dry
-            ? "Simulate the event using saved pipelines. No actions are sent."
-            : "Send a synthetic event through the saved pipelines. Matching actions may reach your targets."}
+            ? tr(
+                "Simulate the event using saved pipelines. No actions are sent.",
+              )
+            : tr(
+                "Send a synthetic event through the saved pipelines. Matching actions may reach your targets.",
+              )}
       </p>
       {draft && (
         <div className="toolbar event-fields">
-          <Field label="Events in burst">
+          <Field label={tr("Events in burst")}>
             <input
               type="number"
               min={1}
@@ -114,7 +123,7 @@ export function EventControls({
               }
             />
           </Field>
-          <Field label="Spacing (ms)">
+          <Field label={tr("Spacing (ms)")}>
             <input
               type="number"
               min={0}
@@ -125,38 +134,38 @@ export function EventControls({
               }
             />
           </Field>
-          <Field label="Zone">
+          <Field label={tr("Zone")}>
             <input
               value={zone}
               maxLength={128}
-              placeholder="Unknown"
+              placeholder={tr("Unknown")}
               onChange={(event) => setZone(event.currentTarget.value)}
             />
           </Field>
-          <Field label="In town">
+          <Field label={tr("In town")}>
             <select
               value={town}
               onChange={(event) => setTown(event.currentTarget.value)}
             >
-              <option value="">Unknown</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
+              <option value="">{tr("Unknown")}</option>
+              <option value="yes">{tr("Yes")}</option>
+              <option value="no">{tr("No")}</option>
             </select>
           </Field>
-          <Field label="In hideout">
+          <Field label={tr("In hideout")}>
             <select
               value={hideout}
               onChange={(event) => setHideout(event.currentTarget.value)}
             >
-              <option value="">Unknown</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
+              <option value="">{tr("Unknown")}</option>
+              <option value="yes">{tr("Yes")}</option>
+              <option value="no">{tr("No")}</option>
             </select>
           </Field>
         </div>
       )}
       <div className="toolbar event-fields">
-        <Field label="Game">
+        <Field label={tr("Game")}>
           <select
             value={game}
             disabled={task.busy}
@@ -172,7 +181,7 @@ export function EventControls({
             ))}
           </select>
         </Field>
-        <Field label="Event type">
+        <Field label={tr("Event type")}>
           <select
             value={type}
             disabled={task.busy}
@@ -191,7 +200,7 @@ export function EventControls({
             ))}
           </select>
         </Field>
-        <Field label="Event name">
+        <Field label={tr("Event name")}>
           <input
             value={name}
             disabled={task.busy}
@@ -203,12 +212,12 @@ export function EventControls({
         </Field>
         {dry && (
           <>
-            <Field label="Simulated local day">
+            <Field label={tr("Simulated local day")}>
               <select
                 value={localDay}
                 onChange={(e) => setDay(Number(e.currentTarget.value))}
               >
-                <option value={0}>Use current host time</option>
+                <option value={0}>{tr("Use current host time")}</option>
                 {weekdays.map((day, i) => (
                   <option key={day} value={i + 1}>
                     {day}
@@ -218,7 +227,7 @@ export function EventControls({
             </Field>
             {localDay !== 0 && (
               <LocalClock
-                label="Simulated local time"
+                label={tr("Simulated local time")}
                 minute={localMinute}
                 change={setMinute}
               />
@@ -241,10 +250,14 @@ export function EventControls({
           <Notice code="app.execution_suppressed" />
         ) : (
           <div className="confirm">
-            <p>Send this test event and allow its matching actions to run?</p>
+            <p>
+              {tr(
+                "Send this test event and allow its matching actions to run?",
+              )}
+            </p>
             <div className="toolbar">
               <button type="button" onClick={() => setConfirm(false)}>
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -252,12 +265,19 @@ export function EventControls({
                 disabled={!available}
                 onClick={() => request(true)}
               >
-                Confirm Test Event
+                {tr("Confirm Test Event")}
               </button>
             </div>
           </div>
         ))}
       <ErrorNotice error={task.error} />
+      {draft && task.error?.code === "rpc.response_too_large" && (
+        <p className="feedback" role="status">
+          {tr(
+            "Reduce the number of events in the burst and run the simulation again.",
+          )}
+        </p>
+      )}
       {task.message && (
         <p className="feedback" role="status">
           {task.message}
@@ -281,7 +301,9 @@ export function EventControls({
               className="intent"
             >
               <summary>
-                <strong>Event {trace.summary.eventSeq}</strong>
+                <strong>
+                  {tr("Event")} {trace.summary.eventSeq}
+                </strong>
                 <span>
                   {branch && `${branch.toUpperCase()} · `}
                   {trace.intents.length

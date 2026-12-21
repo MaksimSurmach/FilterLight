@@ -8,6 +8,7 @@ import type {
   PipelineConfig,
   PluginManifest,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, Panel, parseJson, textValue } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import {
@@ -42,12 +43,14 @@ function PipelineJson({
   value: string;
   onChange(value: string): void;
 }) {
+  const tr = useTranslate();
+
   const gutter = useRef<HTMLDivElement>(null);
   const id = useId();
   return (
     <div className="editor">
       <label htmlFor={id} className="visually-hidden">
-        Pipeline JSON
+        {tr("Pipeline JSON")}
       </label>
       <div className="line-numbers" ref={gutter} aria-hidden="true">
         {Array.from(
@@ -81,20 +84,22 @@ function EntryButtons({
   down?: () => void;
   remove(): void;
 }) {
+  const tr = useTranslate();
+
   return (
     <div className="toolbar">
       {up && (
         <button type="button" aria-label={`Move ${label} up`} onClick={up}>
-          Move up
+          {tr("Move up")}
         </button>
       )}
       {down && (
         <button type="button" aria-label={`Move ${label} down`} onClick={down}>
-          Move down
+          {tr("Move down")}
         </button>
       )}
       <button type="button" aria-label={`Remove ${label}`} onClick={remove}>
-        Remove
+        {tr("Remove")}
       </button>
     </div>
   );
@@ -123,6 +128,8 @@ function PipelineEditor({
   onSave(pipeline: PipelineConfig): void;
   manifests: PluginManifest[];
 }) {
+  const tr = useTranslate();
+
   const [base, setBase] = useState(config);
   const [plan, setPlan] = useState(() => pipeline ?? starter(config));
   const [json, setJson] = useState<string>();
@@ -218,8 +225,9 @@ function PipelineEditor({
       {conflict && (
         <div className="notice warning" role="alert">
           <span>
-            The saved revision changed. Refresh and review your draft before
-            saving.
+            {tr(
+              "The saved revision changed. Refresh and review your draft before saving.",
+            )}
           </span>
           <button
             type="button"
@@ -232,7 +240,7 @@ function PipelineEditor({
               })
             }
           >
-            Refresh revision
+            {tr("Refresh revision")}
           </button>
         </div>
       )}
@@ -243,16 +251,18 @@ function PipelineEditor({
         </p>
       )}
       <Panel
-        title={pipeline ? pipeline.name : "New pipeline"}
+        title={pipeline ? pipeline.name : tr("New pipeline")}
         tools={
           <div className="toolbar pipeline-panel-tools">
-            <span className="muted">Revision {base.revision}</span>
+            <span className="muted">
+              {tr("Revision")} {base.revision}
+            </span>
             <button
               type="button"
               disabled={busy || !!editing}
               onClick={toggleEditor}
             >
-              {json === undefined ? "Advanced JSON" : "Visual editor"}
+              {json === undefined ? tr("Advanced JSON") : tr("Visual editor")}
             </button>
           </div>
         }
@@ -263,7 +273,7 @@ function PipelineEditor({
           ) : (
             <>
               <div className="pipeline-section pipeline-metadata">
-                <Field label="Pipeline name">
+                <Field label={tr("Pipeline name")}>
                   <input
                     value={plan.name}
                     maxLength={100}
@@ -280,7 +290,7 @@ function PipelineEditor({
                       setPlan({ ...plan, enabled: event.currentTarget.checked })
                     }
                   />
-                  Enabled
+                  {tr("Enabled")}
                 </label>
               </div>
               <PipelineTriggerEditor
@@ -334,7 +344,7 @@ function PipelineEditor({
                   );
                 })}
                 <div className="pipeline-add-stage toolbar">
-                  <span className="muted">Optional stages</span>
+                  <span className="muted">{tr("Optional stages")}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -344,7 +354,7 @@ function PipelineEditor({
                       ])
                     }
                   >
-                    Add IF
+                    {tr("Add IF")}
                   </button>
                   <button
                     type="button"
@@ -355,7 +365,7 @@ function PipelineEditor({
                       ])
                     }
                   >
-                    Group events
+                    {tr("Group events")}
                   </button>
                   <button
                     type="button"
@@ -366,7 +376,7 @@ function PipelineEditor({
                       ])
                     }
                   >
-                    Add throttle
+                    {tr("Add throttle")}
                   </button>
                 </div>
               </div>
@@ -374,7 +384,7 @@ function PipelineEditor({
                 {plan.branchIf ? (
                   <>
                     <div className="pipeline-section-head">
-                      <h3>IF / ELSE</h3>
+                      <h3>{tr("IF / ELSE")}</h3>
                       <button
                         type="button"
                         disabled={plan.actions.some((action) => action.onElse)}
@@ -382,7 +392,7 @@ function PipelineEditor({
                           setPlan({ ...plan, branchIf: undefined })
                         }
                       >
-                        Remove IF / ELSE
+                        {tr("Remove IF / ELSE")}
                       </button>
                     </div>
                     <ConditionEditor
@@ -390,9 +400,9 @@ function PipelineEditor({
                       change={(branchIf) => setPlan({ ...plan, branchIf })}
                     />
                     <p className="muted">
-                      Assign at least one action to each path. Unknown context
-                      skips both. To remove the branch, first move or remove its
-                      ELSE actions.
+                      {tr(
+                        "Assign at least one action to each path. Unknown context skips both. To remove the branch, first move or remove its ELSE actions.",
+                      )}
                     </p>
                   </>
                 ) : (
@@ -405,7 +415,7 @@ function PipelineEditor({
                       })
                     }
                   >
-                    Add IF / ELSE
+                    {tr("Add IF / ELSE")}
                   </button>
                 )}
               </div>
@@ -413,8 +423,8 @@ function PipelineEditor({
                 <div className="pipeline-section-head">
                   <h3>
                     {plan.branchIf
-                      ? "Actions by path"
-                      : "Then run these actions"}
+                      ? tr("Actions by path")
+                      : tr("Then run these actions")}
                   </h3>
                   {!editing && (
                     <div className="toolbar">
@@ -429,7 +439,7 @@ function PipelineEditor({
                           })
                         }
                       >
-                        Add action
+                        {tr("Add action")}
                       </button>
                       {canAddLed && (
                         <button
@@ -443,7 +453,7 @@ function PipelineEditor({
                             })
                           }
                         >
-                          Add LED flash
+                          {tr("Add LED flash")}
                         </button>
                       )}
                     </div>
@@ -451,15 +461,21 @@ function PipelineEditor({
                 </div>
                 {!hasActions && (
                   <p className="muted">
-                    Add an enabled target in Targets to configure an action.
+                    {tr(
+                      "Add an enabled target in Targets to configure an action.",
+                    )}
                   </p>
                 )}
                 {hasActions && !plan.actions.length && !editing && (
-                  <p className="muted">Add an action to finish the pipeline.</p>
+                  <p className="muted">
+                    {tr("Add an action to finish the pipeline.")}
+                  </p>
                 )}
                 {suggested && !editing && (
                   <p className="muted">
-                    Adding an action replaces the suggested action below.
+                    {tr(
+                      "Adding an action replaces the suggested action below.",
+                    )}
                   </p>
                 )}
                 {plan.actions.length > 0 && (
@@ -497,10 +513,10 @@ function PipelineEditor({
                                 }
                               >
                                 <option value="then">
-                                  THEN · Condition true
+                                  {tr("THEN · Condition true")}
                                 </option>
                                 <option value="else">
-                                  ELSE · Condition false
+                                  {tr("ELSE · Condition false")}
                                 </option>
                               </select>
                             </Field>
@@ -513,7 +529,7 @@ function PipelineEditor({
                                   setEditing({ index, add: false })
                                 }
                               >
-                                Edit {label}
+                                {tr("Edit")} {label}
                               </button>
                               <EntryButtons
                                 label={label}
@@ -613,7 +629,7 @@ function PipelineEditor({
               })
             }
           >
-            Save pipeline
+            {tr("Save pipeline")}
           </button>
           <button
             type="button"
@@ -625,7 +641,7 @@ function PipelineEditor({
               })
             }
           >
-            Validate
+            {tr("Validate")}
           </button>
           <button
             type="button"
@@ -633,7 +649,7 @@ function PipelineEditor({
             aria-expanded={!!dry && simulate}
             onClick={() => toggleDry(true)}
           >
-            Simulator
+            {tr("Simulator")}
           </button>
           <button
             type="button"
@@ -641,12 +657,12 @@ function PipelineEditor({
             aria-expanded={!!dry && !simulate}
             onClick={() => toggleDry(false)}
           >
-            Dry Run
+            {tr("Dry Run")}
           </button>
         </div>
       </Panel>
       {dry && !editing && (
-        <Panel title={simulate ? "Draft simulator" : "Dry run"}>
+        <Panel title={simulate ? tr("Draft simulator") : tr("Dry run")}>
           <EventControls
             key={simulate ? "simulator" : "saved"}
             draft={simulate ? () => candidate().pipeline : undefined}
@@ -674,6 +690,8 @@ export function Pipelines({
   mode: ModeEnum | undefined;
   view?: AppView;
 }) {
+  const tr = useTranslate();
+
   const [dirty, setDirty] = useState(false);
   const [version, setVersion] = useState(0);
   const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
@@ -720,11 +738,13 @@ export function Pipelines({
       )}
       <div className="toolbar picker">
         {id && !config.pipelines.some((entry) => entry.id === id) && (
-          <span>{original?.name ?? id} (removed)</span>
+          <span>
+            {original?.name ?? id} {tr("(removed)")}
+          </span>
         )}
         {id && (
           <button type="button" onClick={() => choosePipeline("")}>
-            Add pipeline
+            {tr("Add pipeline")}
           </button>
         )}
         <button
@@ -733,21 +753,21 @@ export function Pipelines({
           aria-expanded={profileMode === "share"}
           onClick={() => showProfile("share")}
         >
-          Share profile
+          {tr("Share profile")}
         </button>
         <button
           type="button"
           aria-expanded={profileMode === "import"}
           onClick={() => showProfile("import")}
         >
-          Import profile
+          {tr("Import profile")}
         </button>
         <button
           type="button"
           aria-expanded={profileMode === "preset"}
           onClick={() => showProfile("preset")}
         >
-          Loot color preset
+          {tr("Loot color preset")}
         </button>
       </div>
       {profileMode && (
@@ -769,12 +789,12 @@ export function Pipelines({
       )}
       {imported && (
         <p className="feedback" role="status">
-          Profile imported. Its pipelines are disabled.
+          {tr("Profile imported. Its pipelines are disabled.")}
         </p>
       )}
       {saved && (
         <p className="feedback" role="status">
-          Pipeline saved.
+          {tr("Pipeline saved.")}
         </p>
       )}
       <PipelineEditor

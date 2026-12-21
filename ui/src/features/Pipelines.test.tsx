@@ -7,7 +7,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { RpcError } from "../api/contracts";
 import { MemoryCore } from "../testing/memory-core";
 import { Pipelines } from "./Pipelines";
 
@@ -167,6 +168,34 @@ test("the simulator submits an unsaved grouped branch as a dry run and never inv
       ),
     ),
   ).toBe(false);
+});
+
+test("a large draft response suggests a smaller burst and the same draft can be retried", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  click("Simulator");
+  const simulator = within(
+    await screen.findByRole("region", { name: "Draft simulator" }),
+  );
+  const count = simulator.getByLabelText("Events in burst");
+  fireEvent.change(count, { target: { value: "16" } });
+  vi.spyOn(core, "call").mockRejectedValueOnce(
+    new RpcError("rpc.response_too_large"),
+  );
+  click("Run simulation");
+  await simulator.findByText(
+    "Reduce the number of events in the burst and run the simulation again.",
+  );
+  fireEvent.change(count, { target: { value: "1" } });
+  click("Run simulation");
+  await waitFor(() =>
+    expect(core.calls).toContainEqual({
+      method: "pipeline.dryRun",
+      params: expect.objectContaining({ burstCount: 1 }),
+    }),
+  );
+  expect(simulator.queryByText(/Reduce the number of events/)).toBeNull();
 });
 
 test("a shared zone cooldown keeps its grouping and unknown-zone policy", async () => {
