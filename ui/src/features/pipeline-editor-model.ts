@@ -152,6 +152,9 @@ export function actionIds(target: TargetConfig, manifests: PluginManifest[]) {
 }
 
 const actionLabels: Record<string, string> = {
+  save_replay: "Save replay",
+  switch_scene: "Switch scene",
+  source_visibility: "Show or hide source",
   call_service: "Call service",
   fire_event: "Fire event",
   led_flash: "LED flash",

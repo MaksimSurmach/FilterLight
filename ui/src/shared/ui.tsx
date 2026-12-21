@@ -97,6 +97,7 @@ export const pluginNames = {
   mqtt: "MQTT",
   "home-assistant": "Home Assistant",
   wled: "WLED",
+  obs: "OBS Studio",
 };
 
 export function timeLabel(iso: string) {

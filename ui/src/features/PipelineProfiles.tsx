@@ -189,6 +189,9 @@ function fieldFor(plugin: string, action: string) {
     return { key: "device", label: "Device name", placeholder: "desk_strip" };
 }
 
+import { defaultParams } from "./action-defaults";
+import { ObsAction, readyObs } from "./ObsAction";
+
 function needsLocalJson(plugin: string, action: string) {
   return (
     !(plugin === "wled" && action === "led_flash") && !fieldFor(plugin, action)
@@ -214,6 +217,7 @@ function ImportReview({
   const { profile, base } = preview;
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [local, setLocal] = useState<Record<string, string>>({});
+  const [obs, setObs] = useState<Record<string, PipelineAction["params"]>>({});
   const [confirmed, setConfirmed] = useState(false);
   const task = useTask();
   const conflict =
@@ -250,9 +254,10 @@ function ImportReview({
     candidates.every(({ slot, targets: choices }) =>
       choices.some(({ id }) => id === targets[slot]),
     ) &&
-    entries.every(
-      ({ plugin, action, id }) =>
-        !fieldFor(plugin, action.action) || local[id]?.trim(),
+    entries.every(({ plugin, action, id }) =>
+      plugin === "obs"
+        ? readyObs(action.action, obs[id] ?? {})
+        : !fieldFor(plugin, action.action) || local[id]?.trim(),
     );
 
   function localize(action: PipelineAction, id: string): PipelineAction {
@@ -269,6 +274,7 @@ function ImportReview({
       target: targets[action.target],
       params: {
         ...action.params,
+        ...(plugin === "obs" && obs[id]),
         ...optional,
         ...(field ? { [field.key]: input } : {}),
       },
@@ -327,6 +333,7 @@ function ImportReview({
                 <select
                   value={targets[slot] ?? ""}
                   onChange={(event) => {
+                    setObs({});
                     setTargets({
                       ...targets,
                       [slot]: event.currentTarget.value,
@@ -357,6 +364,27 @@ function ImportReview({
           function change(value: string) {
             setLocal({ ...local, [id]: value });
             setConfirmed(false);
+          }
+          if (plugin === "obs") {
+            const targetId = targets[action.target];
+            if (!targetId) return null;
+            return (
+              <fieldset key={id}>
+                <legend>{label}</legend>
+                <ObsAction
+                  key={targetId}
+                  targetId={targetId}
+                  actions={actions}
+                  revision={base.revision}
+                  action={action.action}
+                  params={obs[id] ?? defaultParams("obs", action.action)}
+                  change={(next) => {
+                    setObs({ ...obs, [id]: next });
+                    setConfirmed(false);
+                  }}
+                />
+              </fieldset>
+            );
           }
           if (field)
             return (

@@ -26,6 +26,7 @@ interface Device {
   effects: string[];
   target?: TargetConfig;
   entity?: DiscoveredEntity;
+  scene?: string;
 }
 interface Result {
   devices: Device[];
@@ -96,7 +97,9 @@ function Inventory({
     };
   }, []);
   const servers = config.targets.filter(
-    (t) => t.enabled !== false && t.plugin === "home-assistant",
+    (t) =>
+      t.enabled !== false &&
+      (t.plugin === "home-assistant" || t.plugin === "obs"),
   );
   const saved = config.targets.map((target): Device => {
     const health = view.targets.find((v) => v.targetId === target.id)?.health
@@ -171,12 +174,30 @@ function Inventory({
     for (const target of servers) {
       if (!live.current) break;
       await run(`saved/${target.id}`, target.name, async () => {
-        const { entities, truncated } = await actions.client.call(
+        const { entities, truncated, obsScenes } = await actions.client.call(
           "plugins.discover",
           { targetId: target.id, revision: config.revision },
         );
         return {
-          devices: entities.map((entity) => entityDevice(target, entity)),
+          devices:
+            target.plugin === "obs"
+              ? (obsScenes ?? []).map(
+                  (scene): Device => ({
+                    key: JSON.stringify([target.id, scene.name]),
+                    target,
+                    source: target.name,
+                    name: scene.name,
+                    type: "OBS scene",
+                    scene: scene.name,
+                    status: "Supported",
+                    availability: "Available",
+                    effects: [
+                      "Switch scene",
+                      ...scene.sources.map((s) => `Source · ${s}`),
+                    ],
+                  }),
+                )
+              : entities.map((entity) => entityDevice(target, entity)),
           truncated,
         };
       });
@@ -212,8 +233,8 @@ function Inventory({
     <Panel title="Devices">
       <p>
         Saved connections are shown below. Search reads device lists from your
-        enabled Home Assistant servers. No light commands are sent. Searches and
-        ignored entries reset when you leave or save changes.
+        enabled Home Assistant and OBS servers. No effects are sent. Searches
+        and ignored entries reset when you leave or save changes.
       </p>
       <div className="toolbar">
         <button
@@ -327,6 +348,7 @@ function Inventory({
               p.actions.some(
                 (a) =>
                   a.target === d.target?.id &&
+                  (!d.scene || a.params.scene === d.scene) &&
                   (!d.entity || a.params.entityId === d.entity.entityId),
               ),
             )
@@ -342,6 +364,7 @@ function Inventory({
               <div className="toolbar">
                 {d.target &&
                   d.effects.length > 0 &&
+                  !d.scene &&
                   (!d.entity ||
                     routes(d.entity).some(([id]) => id === "led_flash")) &&
                   !hidden && (
