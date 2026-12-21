@@ -12,11 +12,29 @@ export async function readCoverage(
   path: string,
   expected?: string,
   appearance = false,
+  active: () => boolean = () => true,
 ) {
   const rows: CoverageBranch[] = [];
   let offset = 0,
     digest = expected;
-  for (let count = 0; count < 64; count++) {
+  // Bound memory independently of the transport's variable page size.
+  const maxBytes = 32 * 1024 * 1024;
+  let bytes = 0;
+  const encoder = new TextEncoder();
+  const sent: number[] = [];
+  while (bytes < maxBytes) {
+    // The socket closes at 50 calls in a rolling second. Leave capacity
+    // for other dashboard operations when several prefetched pages are ready.
+    if (sent.length >= 40) {
+      const oldest = sent.shift();
+      if (oldest !== undefined) {
+        const delay = Math.ceil(oldest + 1001 - performance.now());
+        if (delay > 0)
+          await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+    if (!active()) return undefined;
+    sent.push(performance.now());
     const params = { game, path, coverage: true, coverageOffset: offset };
     const current = await client
       .call("filters.inspect", {
@@ -37,9 +55,13 @@ export async function readCoverage(
     digest ??= current.sourceSha256;
     if (!digest || current.sourceSha256 !== digest || !current.coverage)
       return undefined;
+    bytes += encoder.encode(JSON.stringify(current.coverage)).length;
+    if (bytes > maxBytes) return undefined;
     rows.push(...current.coverage);
-    if (current.nextCoverageOffset === undefined) return { rows, digest };
-    if (current.nextCoverageOffset <= offset) break;
+    if (current.nextCoverageOffset === undefined)
+      return { rows, digest, appearance };
+    if (!current.coverage.length || current.nextCoverageOffset !== rows.length)
+      return undefined;
     offset = current.nextCoverageOffset;
   }
   return undefined;

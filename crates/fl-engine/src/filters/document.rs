@@ -24,6 +24,10 @@ pub struct FilterDocument<'input> {
 }
 
 impl<'input> FilterDocument<'input> {
+    pub fn checksum(&self) -> [u8; 32] {
+        self.checksum
+    }
+
     pub fn blocks(&self) -> &[FilterBlock<'input>] {
         &self.blocks
     }

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Media;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -128,9 +129,10 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
     }
 
+    private string? lastInspectionHash;
+
     public async Task<JsonElement> InspectAsync(GameSettings game, long revision, JsonElement options, HostRpc rpc, CancellationToken ct)
     {
-        await UploadFilterAsync(game.OriginalFilter, rpc, ct).ConfigureAwait(false);
         Dictionary<string, object> request = new()
         {
             ["game"] = game.Key,
@@ -143,7 +145,32 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         if (options.TryGetProperty("coverage"u8, out var coverage)) request["coverage"] = coverage;
         if (options.TryGetProperty("includeAppearance"u8, out var appearance)) request["includeAppearance"] = appearance;
         if (options.TryGetProperty("coverageOffset"u8, out var start)) request["coverageOffset"] = start;
-        return await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
+        var coverageRequested = coverage.ValueKind == JsonValueKind.True;
+        if (game.OriginalFilter is { } original)
+        {
+            // Validate content on every page, including confirmation. Never trust a
+            // timestamp, browser-provided digest or a previous file handle.
+            var bytes = await ReadFilterAsync(original, ct).ConfigureAwait(false);
+            if (coverageRequested && lastInspectionHash is { } hash &&
+                Convert.ToHexString(SHA256.HashData(bytes)) == hash)
+            {
+                request["cacheSha256"] = hash;
+                try
+                {
+                    var cached = await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
+                    if (GameSettings.Text(cached, "sourceSha256") == hash) return cached;
+                }
+                catch (BootstrapException error) when (error.Code == "rpc.invalid_params")
+                {
+                    // Older cores require an upload on every inspection.
+                }
+                request.Remove("cacheSha256");
+            }
+            await rpc.UploadAsync("filter", bytes, ct).ConfigureAwait(false);
+        }
+        var result = await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
+        if (coverageRequested) lastInspectionHash = GameSettings.Text(result, "sourceSha256");
+        return result;
     }
 
     internal static GameSettings InspectionSettings(GameSettings game, string path, bool compare)
@@ -306,15 +333,21 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
     private static string Result(ProbeResult result) => result.Outcome == ProbeOutcome.Detected ? "detected" : "failed";
 
+    private static async Task<byte[]> ReadFilterAsync(string original, CancellationToken ct)
+    {
+        using var input = LocalFiles.Read(original);
+        if (input.Length > HostRpc.MaxConfigBytes) throw new InvalidDataException("The original filter is too large.");
+        byte[] buffer = new byte[input.Length];
+        await input.ReadExactlyAsync(buffer, ct).ConfigureAwait(false);
+        return buffer;
+    }
+
     private static async Task UploadFilterAsync(string? original, HostRpc rpc, CancellationToken ct)
     {
         if (original is not null)
         {
-            using var input = LocalFiles.Read(original);
-            if (input.Length > HostRpc.MaxConfigBytes) throw new InvalidDataException("The original filter is too large.");
-            byte[] buffer = new byte[input.Length];
-            await input.ReadExactlyAsync(buffer, ct).ConfigureAwait(false);
-            await rpc.UploadAsync("filter", buffer, ct).ConfigureAwait(false);
+            var bytes = await ReadFilterAsync(original, ct).ConfigureAwait(false);
+            await rpc.UploadAsync("filter", bytes, ct).ConfigureAwait(false);
         }
     }
 

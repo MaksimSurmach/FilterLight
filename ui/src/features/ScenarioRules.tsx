@@ -7,7 +7,11 @@ import type { ConfigActions } from "./configuration";
 import { projectBindings, readCoverage } from "./scenario-coverage";
 
 type Mode = "Item" | "Class" | "Appearance";
-type Snapshot = { rules: ReturnType<typeof projectBindings>; digest: string };
+type Snapshot = {
+  rules: ReturnType<typeof projectBindings>;
+  digest: string;
+  appearance: boolean;
+};
 
 export function ScenarioRules({
   config,
@@ -86,12 +90,31 @@ export function ScenarioRules({
   const disabled = stale || task.busy || !actions.can("filters.inspect");
   const inspect = (apply: boolean) =>
     void task.run(async () => {
+      // The digest covers the complete source, even on a single page.
+      if (apply && snapshot) {
+        const check = await actions.client.call("filters.inspect", {
+          game,
+          path,
+          coverage: true,
+          coverageOffset: 0,
+          ...(snapshot.appearance ? { includeAppearance: true } : {}),
+        });
+        if (!active.current) return;
+        setSnapshot(undefined);
+        if (check.sourceSha256 !== snapshot.digest)
+          return tr(
+            "The source changed or coverage is incomplete. Inspect again.",
+          );
+        select(selected);
+        return;
+      }
       const result = await readCoverage(
         actions.client,
         game,
         path,
-        apply ? snapshot?.digest : undefined,
+        undefined,
         true,
+        () => active.current,
       );
       if (!active.current) return;
       if (!result) {
@@ -100,18 +123,14 @@ export function ScenarioRules({
           "The source changed or coverage is incomplete. Inspect again.",
         );
       }
-      if (apply) {
-        select(selected);
-        setSnapshot(undefined);
-      } else {
-        setExcluded([]);
-        setQuery("");
-        setMode("Item");
-        setSnapshot({
-          rules: projectBindings(result.rows, filter.bindings),
-          digest: result.digest,
-        });
-      }
+      setExcluded([]);
+      setQuery("");
+      setMode("Item");
+      setSnapshot({
+        rules: projectBindings(result.rows, filter.bindings),
+        digest: result.digest,
+        appearance: result.appearance,
+      });
     });
   return (
     <div className="scenario-rules">

@@ -136,6 +136,29 @@ test("an older core retries without appearance and a stalled cursor never publis
   core.rules = { ...rules, nextCoverageOffset: 1 };
   expect(await readCoverage(core, "poe1", "template")).toBeUndefined();
 });
+test("large inspections can advance past 64 pages without returning a partial snapshot", async () => {
+  const { core, rules } = fixture();
+  const calls = vi.spyOn(core, "call");
+  for (let page = 1; page <= 65; page++) {
+    calls.mockResolvedValueOnce({
+      ...rules,
+      nextCoverageOffset: page * rules.coverage.length,
+    });
+  }
+  vi.useFakeTimers();
+  try {
+    const loading = readCoverage(core, "poe1", "template");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveBeenCalledTimes(40);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect((await loading)?.rows).toHaveLength(66 * rules.coverage.length);
+  } finally {
+    vi.useRealTimers();
+  }
+  calls.mockResolvedValueOnce({ ...rules, nextCoverageOffset: 8 });
+  expect(await readCoverage(core, "poe1", "template")).toBeUndefined();
+});
+
 test("a whole-rule binding with an incomplete member list cannot be mistaken for an individual item", async () => {
   const { core, rules } = fixture();
   const filter = core.config.filters?.poe1;

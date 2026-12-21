@@ -62,6 +62,7 @@ pub(crate) struct Bootstrap<C> {
     stopping: bool,
     sources: Sources,
     transfers: Transfers,
+    coverage_cache: filters::CoverageCache,
     config: ConfigService,
     state: Option<ConfigState>,
     document: Value,
@@ -196,6 +197,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             stopping: false,
             sources: Sources::default(),
             transfers: Transfers::default(),
+            coverage_cache: filters::CoverageCache::default(),
             config: ConfigService::new().map_err(|_| Fault::Startup)?,
             state: None,
             document: Value::Null,
@@ -480,9 +482,12 @@ impl<C: Send + 'static> Bootstrap<C> {
             "platform.complete" if self.ui.platform => self.ui.complete(p, &self.document),
             "notifications.poll" if self.initialized => self.notification_poll(p),
             "notifications.report" if self.initialized => self.notification_report(p),
-            "filters.inspect_uploaded" if self.state.is_some() => {
-                filters::inspect(&self.document, p, self.transfers.take("filter").ok())
-            }
+            "filters.inspect_uploaded" if self.state.is_some() => filters::inspect_cached(
+                &self.document,
+                p,
+                self.transfers.take("filter").ok(),
+                &mut self.coverage_cache,
+            ),
             "config.get" if self.state.is_some() => self
                 .state
                 .as_ref()
