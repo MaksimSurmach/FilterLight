@@ -29,6 +29,22 @@ struct Services {
     services: BTreeMap<String, IgnoredAny>,
 }
 
+pub(super) struct ServiceInventory(Vec<Services>);
+
+impl ServiceInventory {
+    pub fn parse(bytes: &[u8]) -> Result<Self, PluginFault> {
+        serde_json::from_slice(bytes)
+            .map(Self)
+            .map_err(|_| BAD_EVIDENCE)
+    }
+
+    pub fn contains(&self, domain: &str, service: &str) -> bool {
+        self.0
+            .iter()
+            .any(|entry| entry.domain == domain && entry.services.contains_key(service))
+    }
+}
+
 #[derive(Deserialize)]
 struct State {
     entity_id: String,
@@ -49,32 +65,44 @@ impl Attributes {
     }
 }
 
-pub(crate) fn require_native_flash(bytes: &[u8], entity: &str) -> Result<(), PluginFault> {
-    #[derive(Deserialize)]
-    struct LightState {
-        entity_id: String,
-        state: String,
-        attributes: Attributes,
-    }
+#[derive(Deserialize)]
+struct LightState {
+    entity_id: String,
+    state: String,
+    attributes: Attributes,
+}
 
-    let light: LightState = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
-    if light.entity_id != entity || light.attributes.entity_id.is_some() {
-        return Err(FLASH_UNSUPPORTED);
+impl LightState {
+    fn require_native_flash(&self, entity: &str) -> Result<(), PluginFault> {
+        if self.entity_id != entity || self.attributes.entity_id.is_some() {
+            return Err(FLASH_UNSUPPORTED);
+        }
+        if !light_available(&self.state) {
+            return Err(LIGHT_UNAVAILABLE);
+        }
+        if !self.attributes.supports_flash() {
+            return Err(FLASH_UNSUPPORTED);
+        }
+        Ok(())
     }
-    if !matches!(light.state.as_str(), "on" | "off") {
-        return Err(LIGHT_UNAVAILABLE);
-    }
-    if !light.attributes.supports_flash() {
-        return Err(FLASH_UNSUPPORTED);
-    }
-    Ok(())
+}
+
+pub(super) fn light_available(state: &str) -> bool {
+    matches!(state, "on" | "off")
+}
+
+pub(crate) fn require_native_flash(bytes: &[u8], entity: &str) -> Result<(), PluginFault> {
+    serde_json::from_slice::<LightState>(bytes)
+        .map_err(|_| BAD_EVIDENCE)?
+        .require_native_flash(entity)
+}
+
+pub(super) fn has_native_flash(state: &Value, entity: &str) -> bool {
+    LightState::deserialize(state).is_ok_and(|state| state.require_native_flash(entity).is_ok())
 }
 
 pub(crate) fn has_service(bytes: &[u8], domain: &str, service: &str) -> Result<bool, PluginFault> {
-    let services: Vec<Services> = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
-    Ok(services
-        .iter()
-        .any(|entry| entry.domain == domain && entry.services.contains_key(service)))
+    Ok(ServiceInventory::parse(bytes)?.contains(domain, service))
 }
 
 pub(crate) fn snapshot(

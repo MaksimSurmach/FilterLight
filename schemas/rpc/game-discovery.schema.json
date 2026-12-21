@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/rpc/game-discovery.schema.json",
+  "title": "GameDiscoveryResult",
+  "type": "object",
+  "properties": {
+    "games": {
+      "type": "array",
+      "items": {
+        "title": "DiscoveredGame",
+        "type": "object",
+        "properties": {
+          "game": {
+            "type": "string",
+            "pattern": "^poe[12]$"
+          },
+          "installPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "installPaths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "maxItems": 4
+          },
+          "installStatus": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "myGamesPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "filterPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 641
+          },
+          "filterPaths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 641
+            },
+            "maxItems": 8
+          },
+          "filterSelection": {
+            "type": "string",
+            "maxLength": 24
+          }
+        },
+        "required": [
+          "game",
+          "installPath",
+          "installPaths",
+          "installStatus",
+          "myGamesPath",
+          "filterPath",
+          "filterPaths",
+          "filterSelection"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 2
+    }
+  },
+  "required": [
+    "games"
+  ],
+  "additionalProperties": false
+}

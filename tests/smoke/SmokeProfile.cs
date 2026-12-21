@@ -10,16 +10,22 @@ internal sealed class SmokeProfile : IDisposable
     internal string Root => directory.FullName;
     internal string Token { get; } = Guid.NewGuid().ToString("N");
 
-    internal SmokeProfile() => File.WriteAllText(Path.Combine(Root, Marker), Token);
+    internal string Game { get; }
 
-    internal static string ValidateSound(string root, string token, string path)
+    internal SmokeProfile(string game)
+    {
+        Game = game;
+        File.WriteAllText(Path.Combine(Root, Marker), Token);
+    }
+
+    internal static string ValidateSound(string root, string token, string path, string game)
     {
         Validate(root, token);
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path)
             throw new InvalidDataException("Unapproved smoke sound path.");
         var relative = Path.GetRelativePath(Path.Combine(root, "sounds"), path);
-        if (relative.Split(Path.DirectorySeparatorChar) is not [var id, "poe1", "plain" or "cloudfiles", "currency.wav"] ||
-            !Guid.TryParseExact(id, "N", out _) || new FileInfo(path).LinkTarget is not null)
+        if (relative.Split(Path.DirectorySeparatorChar) is not [var id, var key, "plain" or "cloudfiles", "currency.wav"] ||
+            game is not ("poe1" or "poe2") || key != game || !Guid.TryParseExact(id, "N", out _) || new FileInfo(path).LinkTarget is not null)
             throw new InvalidDataException("Unapproved smoke sound path.");
         for (var parent = Directory.GetParent(path); parent is not null; parent = parent.Parent)
             if (parent.LinkTarget is not null) throw new InvalidDataException("Linked smoke directory.");
@@ -53,12 +59,12 @@ internal sealed class SmokeProfile : IDisposable
             {
                 var name = Path.GetFileName(generation);
                 if (name != "probe" && !Guid.TryParseExact(name, "N", out _)) continue;
-                var candidate = Path.Combine(generation, "poe1", "cloudfiles");
+                var candidate = Path.Combine(generation, Game, "cloudfiles");
                 try
                 {
                     CloudRoot.EnsureLocal(candidate);
                     if (!File.Exists(Path.Combine(candidate, ".filterlight-owner"))) continue;
-                    var root = CloudRoot.Open(generation, "poe1");
+                    var root = CloudRoot.Open(generation, Game);
                     switch (new WindowsCloudApi().Inspect(root))
                     {
                         case RootState.Owned:

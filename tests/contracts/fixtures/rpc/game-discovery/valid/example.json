@@ -1,0 +1,18 @@
+{
+  "games": [
+    {
+      "game": "poe2",
+      "installPath": "C:\\Games\\Path of Exile 2",
+      "installPaths": [
+        "C:\\Games\\Path of Exile 2"
+      ],
+      "installStatus": "found",
+      "myGamesPath": "C:\\Test\\My Games\\Path of Exile 2",
+      "filterPath": "C:\\Test\\My Games\\Path of Exile 2\\Loot.filter",
+      "filterPaths": [
+        "C:\\Test\\My Games\\Path of Exile 2\\Loot.filter"
+      ],
+      "filterSelection": "local"
+    }
+  ]
+}

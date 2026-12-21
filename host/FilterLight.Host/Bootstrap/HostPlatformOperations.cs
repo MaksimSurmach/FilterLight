@@ -67,6 +67,18 @@ internal sealed partial class HostApplication
 
     private async Task<object> ExecutePlatformAsync(string method, JsonElement fields, CancellationToken ct)
     {
+        if (method == "games.discover")
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            return await findGames(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        if (method == "discovery.scan")
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            return new { urls = await findHomeAssistant(timeout.Token).ConfigureAwait(false) };
+        }
         if (method is not ("settings.changed" or "filters.inspect" or "filters.generate" or "filters.regenerate" or
             "sources.restart" or "sources.recheck" or "sounds.import" or "sounds.restore" or "sounds.preview" or "sounds.upload.finish"))
             throw new BootstrapException("rpc.method_not_found");
@@ -84,7 +96,7 @@ internal sealed partial class HostApplication
             {
                 var path = GameSettings.RequiredText(fields, "path");
                 WindowsGameSources.AuthorizeInspectPath(game, path);
-                return await adapter.InspectAsync(game, revision, rpc, ct).ConfigureAwait(false);
+                return await adapter.InspectAsync(game, revision, fields, rpc, ct).ConfigureAwait(false);
             }
             if (method == "sources.recheck")
             {

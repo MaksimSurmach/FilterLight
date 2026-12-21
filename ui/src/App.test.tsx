@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import discovered from "../../tests/contracts/fixtures/rpc/game-discovery/valid/example.json";
+import rules from "../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 
 import {
   act,
@@ -11,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "./App";
+import { Targets } from "./features/Targets";
 import { Trace } from "./features/Trace";
 import { MemoryCore } from "./testing/memory-core";
 
@@ -81,6 +84,49 @@ test("first_run_can_generate_filter_and_add_target", async () => {
   click("Finish setup");
   await waitFor(() => expect(core.config.ui?.wizardCompleted).toBe(true));
   expect(await screen.findByRole("heading", { name: "Status" })).toBeDefined();
+});
+
+test("Home Assistant saves wait for the parent revision before showing target controls", async () => {
+  const core = new MemoryCore();
+  const page = () => (
+    <Targets
+      config={core.config}
+      mode="LogOnly"
+      targets={[]}
+      manifests={[]}
+      actions={{
+        client: core,
+        enabled: true,
+        can: () => true,
+        refresh: async () => core.config,
+      }}
+    />
+  );
+  const view = render(page());
+  enter("Name", "Desk lights");
+  enter("Target ID", "desk");
+  enter("Integration", "home-assistant");
+  enter("Home Assistant endpoint", "https://home.example.test");
+  enter("Access token", "mock-credential");
+  click("Save target");
+  await screen.findByText("Target saved.");
+  view.rerender(page());
+  expect(screen.getByLabelText("Integration")).toHaveProperty(
+    "value",
+    "home-assistant",
+  );
+  expect(screen.getByLabelText("Target ID")).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("Home Assistant endpoint")).toHaveProperty(
+    "value",
+    "https://home.example.test",
+  );
+  expect(screen.queryByText(/The saved revision changed/)).toBeNull();
+  enter("Name", "New desk lights");
+  click("Save target");
+  await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
+  expect(screen.queryByLabelText("Action")).toBeNull();
+  view.rerender(page());
+  expect(screen.getByText(/Send one action to New desk lights/)).toBeDefined();
 });
 
 test("invalid_pipeline_preserves_draft", async () => {
@@ -239,6 +285,7 @@ test.each([
         {
           method: "plugins.testAction",
           params: {
+            revision: core.config.revision,
             targetId,
             action,
             params: { [key]: value },
@@ -284,6 +331,7 @@ test("LED editor keeps local preview offline and confirms the current effect onl
       {
         method: "plugins.testAction",
         params: {
+          revision: core.config.revision,
           targetId: "ha-fixture",
           action: "led_flash",
           confirmed: true,
@@ -439,4 +487,254 @@ test("run_trace_explains_coalesced_and_failed_intents", async () => {
   ).toBeDefined();
   expect(screen.getByText("Accepted")).toBeDefined();
   expect(screen.getByText("Cancelled")).toBeDefined();
+});
+
+test("fresh lighting setup selects a server explicitly and checks compatibility without sending commands", async () => {
+  const core = new MemoryCore();
+  await setup(core);
+  click("Set up FilterLight");
+  click("Set up lights");
+  expect(core.calls.some((c) => c.method === "discovery.scan")).toBe(false);
+  enter("Access token", "old-credential");
+  click("Scan network");
+  await screen.findByText("http://192.168.10.8:8123");
+  expect(screen.getByLabelText("Home Assistant endpoint")).toHaveProperty(
+    "value",
+    "",
+  );
+  expect(screen.getByRole("button", { name: "Scan again" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  click("Use address");
+  expect(screen.getByLabelText("Access token")).toHaveProperty("value", "");
+  enter("Access token", "mock-credential");
+  click("Save target");
+  await screen.findByText("Target saved.");
+  click("Find lights");
+  await screen.findByText("MiBoxer Desk");
+  expect(
+    core.calls.find((c) => c.method === "plugins.discover")?.params,
+  ).toEqual({ targetId: "ha", revision: core.config.revision });
+  expect(
+    screen.queryByRole("button", { name: /Edit LED · All rooms/ }),
+  ).toBeNull();
+  expect(screen.getByText(/Group · select/)).toBeDefined();
+  click("Short flash · Table lamp");
+  expect(screen.getByLabelText("Home Assistant light entity")).toHaveProperty(
+    "value",
+    "light.lamp",
+  );
+  click("Find lights");
+  await screen.findByText("MiBoxer Desk");
+  click("Use scene · Desk flash");
+  expect(screen.getByLabelText("Smart Life scene entity")).toHaveProperty(
+    "value",
+    "scene.desk_flash",
+  );
+  click("Find lights");
+  await screen.findByText("MiBoxer Desk");
+  enter("Search by name or entity ID", "miboxer");
+  expect(screen.queryByText("Table lamp")).toBeNull();
+  click("Edit LED · MiBoxer Desk");
+  enter("Light entity", "light.another");
+  fireEvent.click(screen.getByLabelText("Restore previous state"));
+  click("Find lights");
+  await screen.findByText("MiBoxer Desk");
+  click("Edit LED · MiBoxer Desk");
+  expect(screen.getByLabelText("Light entity")).toHaveProperty(
+    "value",
+    "light.desk_strip",
+  );
+  expect(screen.getByLabelText("Restore previous state")).toHaveProperty(
+    "checked",
+    true,
+  );
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
+
+test("discovery preserves manual setup when no server announces", async () => {
+  const core = new MemoryCore();
+  core.servers = [];
+  await setup(core);
+  click("Targets");
+  enter("Integration", "home-assistant");
+  enter("Home Assistant endpoint", "https://home.example.test");
+  click("Scan network");
+  await screen.findByText(/No servers found/);
+  expect(screen.getByLabelText("Home Assistant endpoint")).toHaveProperty(
+    "value",
+    "https://home.example.test",
+  );
+});
+
+test("pipeline picker handles unknown capabilities and unavailable restore without losing manual editing", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Pipelines");
+  click("Add pipeline");
+  fireEvent.click(await screen.findByRole("button", { name: "Add LED flash" }));
+  const row = {
+    entityId: "light.desk_strip",
+    name: "MiBoxer Desk",
+    kind: "light",
+    available: true,
+    color: true,
+    restore: false,
+    flash: false,
+  };
+  core.inventory = {
+    entities: [{ ...row, reason: "future" }],
+    truncated: false,
+  };
+  click("Find lights");
+  await screen.findByText("Compatibility unknown");
+  expect(
+    screen.queryByRole("button", { name: /Edit LED · MiBoxer/ }),
+  ).toBeNull();
+  core.inventory = {
+    entities: [{ ...row, reason: "restore" }],
+    truncated: true,
+  };
+  click("Refresh lights");
+  await screen.findByText(/Previous state cannot be restored/);
+  click("Edit LED · MiBoxer Desk");
+  expect(screen.getByLabelText("Restore previous state")).toHaveProperty(
+    "checked",
+    false,
+  );
+  click("Apply to pipeline");
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>("Pipeline JSON").value,
+  ).toContain("light.desk_strip");
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
+test("discovery is read only until confirmation and binds a single item in a shared rule", async () => {
+  const core = new MemoryCore();
+  core.gameDiscovery = discovered;
+  await setup(core);
+  click("Set up FilterLight");
+  await screen.findByText("Loot.filter", { selector: "strong" });
+  click("Use paths for Path of Exile 2");
+  const game = discovered.games[0];
+  expect(screen.getByLabelText("Original filter path")).toHaveProperty(
+    "value",
+    game?.filterPath,
+  );
+  expect(
+    core.calls.some(
+      ({ method }) => method === "config.patch" || method === "filters.inspect",
+    ),
+  ).toBe(false);
+  click("Save paths and inspect filter");
+  await screen.findByText("Divine Orb");
+  enter("Match by", "item");
+  enter("Item or class name", "Divine");
+  expect(screen.getByRole("button", { name: "Bind event" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  click("Search rules");
+  await screen.findByText("Divine Orb");
+  expect(
+    core.calls.filter(({ method }) => method === "filters.inspect").at(-1)
+      ?.params,
+  ).toEqual({
+    game: "poe2",
+    path: game?.filterPath,
+    kind: "item",
+    query: "Divine",
+  });
+  click(/Divine Orb/);
+  click("Bind event");
+  click("Generate filter copy");
+  await screen.findByText(/Filter created/);
+  expect(core.config.filters?.poe2?.bindings).toEqual([
+    { blockId: "divine-only", eventName: "divine-orb" },
+  ]);
+  enter("Original filter path", "changed.filter");
+  expect(
+    screen.getByRole("button", { name: "Save paths and inspect filter" }),
+  ).toHaveProperty("disabled", true);
+  enter("Original filter path", game?.filterPath ?? "");
+  click("Save paths and inspect filter");
+  await screen.findByText("Divine Orb");
+  expect(core.config.filters?.poe2?.bindings[0]?.blockId).toBe("divine-only");
+});
+
+test("online selection requires a local choice and class suggestions explain broad matches", async () => {
+  const core = new MemoryCore();
+  core.gameDiscovery = {
+    games: [
+      { ...discovered.games[0], filterSelection: "online", filterPath: null },
+    ],
+  };
+  core.rules = {
+    ...rules,
+    suggestions: [
+      {
+        ...rules.suggestions[0],
+        kind: "class",
+        value: "Currency",
+        match: "contains",
+        specificBlockId: undefined,
+        suggestedEvent: "currency",
+      },
+    ],
+  };
+  await setup(core);
+  click("Set up FilterLight");
+  await screen.findByText(/saved selection is online/);
+  enter(
+    "Source filter for Path of Exile 2",
+    discovered.games[0]?.filterPath ?? "",
+  );
+  click("Use paths for Path of Exile 2");
+  click("Save paths and inspect filter");
+  await screen.findByText("Currency");
+  enter("Match by", "class");
+  click("Search rules");
+  await screen.findByText("Currency");
+  click(/Currency/);
+  expect(screen.getByText(/entire rule/)).toBeDefined();
+  click("Bind event");
+  click("Generate filter copy");
+  await screen.findByText(/Filter created/);
+  expect(core.config.filters?.poe2?.bindings).toEqual([
+    { blockId: "test-block", eventName: "currency" },
+  ]);
+});
+
+test("manual rule pages stay reachable when item search has no suggestions", async () => {
+  const core = new MemoryCore();
+  core.gameDiscovery = discovered;
+  core.rules = { ...rules, suggestions: [], nextBlockOffset: 128 };
+  await setup(core);
+  click("Set up FilterLight");
+  await screen.findByText("Loot.filter", { selector: "strong" });
+  click("Use paths for Path of Exile 2");
+  click("Save paths and inspect filter");
+  await screen.findByText(/No matching suggestions/);
+  expect(screen.getByRole("button", { name: "Bind event" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  core.rules = {
+    ...rules,
+    blocks: [{ line: 390, kind: "Show", blockId: "manual", bindable: true }],
+    suggestions: [],
+  };
+  click("Next rules");
+  await screen.findByText(/Line 390/);
+  expect(
+    core.calls.filter(({ method }) => method === "filters.inspect").at(-1)
+      ?.params,
+  ).toMatchObject({ blockOffset: 128 });
+  core.rules = rules;
+  click("Previous rules");
+  await screen.findByText("Divine Orb");
+  expect(
+    core.calls.filter(({ method }) => method === "filters.inspect").at(-1)
+      ?.params,
+  ).toMatchObject({ blockOffset: 0 });
 });

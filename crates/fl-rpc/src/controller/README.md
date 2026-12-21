@@ -13,14 +13,17 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | config.patch | revision and patch |
 | app.setMode | mode set to Live, LogOnly or Paused |
 | sources.recheck, sources.restart, filters.generate, filters.regenerate | game |
-| filters.inspect | game and path |
+| games.discover | Empty object. Returns bounded game and saved filter choices through an operation receipt. |
+| filters.inspect | game and committed path, optionally kind (item or class), query and blockOffset. Search covers the full file independently of the manual rule page. |
 | sounds.import | game, eventName and path |
 | sounds.preview, sounds.restore | game and eventName |
 | sounds.upload.begin | game, eventName, name, length and checksum |
 | sounds.upload.chunk | uploadId, offset and base64 data |
 | sounds.upload.finish, sounds.upload.cancel | uploadId |
 | plugins.validate | target conforming to TargetConfig |
-| plugins.testAction | targetId, action, params and confirmed |
+| discovery.scan | Empty object. Returns bounded, unverified Home Assistant addresses through an operation receipt. |
+| plugins.discover | Saved Home Assistant targetId and current revision. Returns a read-only light and scene inventory through an operation receipt. |
+| plugins.testAction | targetId, action, params, confirmed and optional revision |
 | pipeline.dryRun | game, type and optional name |
 | pipeline.testEvent | game, type, optional name and confirmed |
 | runs.get | runId |
@@ -29,6 +32,8 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | secrets.delete | Versioned target secret reference |
 
 The shared status result conforms to AppView. Native bootstrap may add host-local fields. The controller reads the generated AppView for authenticated UI callers and drops those extra fields. Use status.subscribe to enroll atomically and return the initial snapshot. Publish typed status.delta notifications as state changes. When the queue lags, only a new snapshot resynchronizes it.
+
+Pass the configuration revision shown during confirmation to bind a test action to the saved target settings. The actor rejects a mismatch with `config.revision_conflict` and `currentRevision` before dispatch. If the matching commit is still being activated, the actor returns `rpc.busy`. Callers can omit the revision to use the current active target.
 
 For asynchronous commands, retain the supplied OperationId when returning Pending. Complete it through Controller::complete_operation. Supply the current actor clock through ApplicationPort::now when reserving a request. Drive Controller::advance with that same clock and include its next deadline when scheduling the actor. A timeout only means the controller could not confirm completion. The domain service still owns its recovery and any accepted storage or device work.
 

@@ -1,6 +1,7 @@
 use crate::{
     BAD_EVIDENCE, HA_LED_RESTORE_FAILED, HA_LED_UNSUPPORTED, HaTransport, INVALID_CONFIGURATION,
     LIGHT_UNAVAILABLE, TIMED_OUT, Target, Worker,
+    capability::light_available,
     input::{MAX_ACTION_BYTES, Operation, single_entity},
     status, transport_fault,
 };
@@ -63,7 +64,7 @@ pub fn effect_duration(action: &str, params: &Value) -> Duration {
 }
 
 #[derive(Deserialize)]
-struct Light {
+pub(super) struct Light {
     entity_id: String,
     state: String,
     attributes: Attributes,
@@ -98,88 +99,132 @@ impl Power {
     }
 }
 
-fn final_power(bytes: &[u8], flash: &Flash) -> Result<Power, PluginFault> {
-    let light: Light = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
-    let attributes = light.attributes;
-    if light.entity_id != flash.entity_id || attributes.entity_id.is_some() {
-        return Err(UNSUPPORTED);
-    }
-    if !matches!(light.state.as_str(), "on" | "off") {
-        return Err(LIGHT_UNAVAILABLE);
-    }
-    let modes = attributes
-        .supported_color_modes
-        .as_deref()
-        .ok_or(UNSUPPORTED)?;
-    // Home Assistant translates RGB service input to these native color modes.
-    if !modes
-        .iter()
-        .any(|mode| matches!(mode.as_str(), "rgb" | "rgbw" | "rgbww" | "hs" | "xy"))
-        || attributes
+#[derive(Clone, Copy)]
+pub(super) enum ColorRestriction {
+    Group,
+    Unavailable,
+    Effect,
+    Color,
+}
+
+impl Light {
+    pub fn color(&self) -> Result<(), ColorRestriction> {
+        if self.attributes.entity_id.is_some() {
+            return Err(ColorRestriction::Group);
+        }
+        if !light_available(&self.state) {
+            return Err(ColorRestriction::Unavailable);
+        }
+        if self
+            .attributes
             .effect
             .as_deref()
             .is_some_and(|effect| effect != "off")
-    {
+        {
+            return Err(ColorRestriction::Effect);
+        }
+        // Home Assistant translates RGB service input to these native color modes.
+        if !self
+            .attributes
+            .supported_color_modes
+            .as_ref()
+            .is_some_and(|modes| {
+                modes
+                    .iter()
+                    .any(|mode| matches!(mode.as_str(), "rgb" | "rgbw" | "rgbww" | "hs" | "xy"))
+            })
+        {
+            return Err(ColorRestriction::Color);
+        }
+        Ok(())
+    }
+
+    pub fn can_restore(&self) -> bool {
+        self.restoration().is_ok()
+    }
+
+    fn restoration(&self) -> Result<Power, PluginFault> {
+        if self.state == "off" {
+            // HA does not expose a restorable color while the entity is off.
+            return Ok(Power::Off);
+        }
+        let attributes = &self.attributes;
+        let mode = attributes
+            .color_mode
+            .as_ref()
+            .filter(|mode| {
+                attributes
+                    .supported_color_modes
+                    .as_ref()
+                    .is_some_and(|modes| modes.contains(mode))
+            })
+            .ok_or(UNSUPPORTED)?;
+        let brightness = attributes
+            .brightness
+            .filter(|value| *value != 0)
+            .ok_or(UNSUPPORTED)?;
+        let (key, value) = match mode.as_str() {
+            "rgb" => ("rgb_color", json!(attributes.rgb_color.ok_or(UNSUPPORTED)?)),
+            "rgbw" => (
+                "rgbw_color",
+                json!(attributes.rgbw_color.ok_or(UNSUPPORTED)?),
+            ),
+            "rgbww" => (
+                "rgbww_color",
+                json!(attributes.rgbww_color.ok_or(UNSUPPORTED)?),
+            ),
+            "hs" => {
+                let [h, s] = attributes.hs_color.ok_or(UNSUPPORTED)?;
+                if !(0.0..=360.0).contains(&h) || !(0.0..=100.0).contains(&s) {
+                    return Err(UNSUPPORTED);
+                }
+                ("hs_color", json!([h, s]))
+            }
+            "xy" => {
+                let [x, y] = attributes.xy_color.ok_or(UNSUPPORTED)?;
+                if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+                    return Err(UNSUPPORTED);
+                }
+                ("xy_color", json!([x, y]))
+            }
+            "color_temp" => (
+                "color_temp_kelvin",
+                json!(
+                    attributes
+                        .color_temp_kelvin
+                        .filter(|value| *value != 0)
+                        .ok_or(UNSUPPORTED)?
+                ),
+            ),
+            "white" => {
+                return Ok(Power::On(Map::from_iter([(
+                    "white".into(),
+                    json!(brightness),
+                )])));
+            }
+            _ => return Err(UNSUPPORTED),
+        };
+        Ok(Power::On(Map::from_iter([
+            ("brightness".into(), json!(brightness)),
+            (key.into(), value),
+        ])))
+    }
+}
+
+fn final_power(bytes: &[u8], flash: &Flash) -> Result<Power, PluginFault> {
+    let light: Light = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
+    if light.entity_id != flash.entity_id {
         return Err(UNSUPPORTED);
     }
-    if !flash.restore || light.state == "off" {
-        // HA does not expose a restorable color while the entity is off.
-        return Ok(Power::Off);
+    light.color().map_err(|reason| match reason {
+        ColorRestriction::Unavailable => LIGHT_UNAVAILABLE,
+        _ => UNSUPPORTED,
+    })?;
+    if flash.restore {
+        light.restoration()
+    } else {
+        Ok(Power::Off)
     }
-    let mode = attributes
-        .color_mode
-        .as_ref()
-        .filter(|mode| modes.contains(mode))
-        .ok_or(UNSUPPORTED)?;
-    let brightness = attributes
-        .brightness
-        .filter(|value| *value != 0)
-        .ok_or(UNSUPPORTED)?;
-    let (key, value) = match mode.as_str() {
-        "rgb" => ("rgb_color", json!(attributes.rgb_color.ok_or(UNSUPPORTED)?)),
-        "rgbw" => (
-            "rgbw_color",
-            json!(attributes.rgbw_color.ok_or(UNSUPPORTED)?),
-        ),
-        "rgbww" => (
-            "rgbww_color",
-            json!(attributes.rgbww_color.ok_or(UNSUPPORTED)?),
-        ),
-        "hs" => {
-            let [h, s] = attributes.hs_color.ok_or(UNSUPPORTED)?;
-            if !(0.0..=360.0).contains(&h) || !(0.0..=100.0).contains(&s) {
-                return Err(UNSUPPORTED);
-            }
-            ("hs_color", json!([h, s]))
-        }
-        "xy" => {
-            let [x, y] = attributes.xy_color.ok_or(UNSUPPORTED)?;
-            if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
-                return Err(UNSUPPORTED);
-            }
-            ("xy_color", json!([x, y]))
-        }
-        "color_temp" => (
-            "color_temp_kelvin",
-            json!(
-                attributes
-                    .color_temp_kelvin
-                    .filter(|value| *value != 0)
-                    .ok_or(UNSUPPORTED)?
-            ),
-        ),
-        "white" => {
-            return Ok(Power::On(Map::from_iter([(
-                "white".into(),
-                json!(brightness),
-            )])));
-        }
-        _ => return Err(UNSUPPORTED),
-    };
-    Ok(Power::On(Map::from_iter([
-        ("brightness".into(), json!(brightness)),
-        (key.into(), value),
-    ])))
 }
 
 pub(super) enum Stopped {

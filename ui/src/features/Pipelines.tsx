@@ -181,6 +181,7 @@ function PipelineEditor({
           ) : (
             <LedEditor
               targets={lights}
+              revision={base.revision}
               initial={plan.actions[editing]}
               mode={mode}
               actions={actions}

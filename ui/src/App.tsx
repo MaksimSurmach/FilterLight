@@ -65,6 +65,7 @@ export function App({ client }: { client: CoreClient }) {
   const { status, view } = connection;
   const [section, setSection] = useState<Section>("Status");
   const [setup, setSetup] = useState(false);
+  const [lighting, setLighting] = useState(false);
   const [generatedCopies, setGeneratedCopies] = useState<
     Partial<Record<Game, string>>
   >({});
@@ -134,6 +135,7 @@ export function App({ client }: { client: CoreClient }) {
   };
 
   function navigate(next: Section) {
+    setLighting(false);
     setSection(next);
     if (next === "Status") setSetup(false);
   }
@@ -228,6 +230,10 @@ export function App({ client }: { client: CoreClient }) {
             {section === "Status" &&
               (setup && config ? (
                 <Setup
+                  openLighting={() => {
+                    setLighting(true);
+                    setSection("Targets");
+                  }}
                   generatedCopies={generatedCopies}
                   onGenerated={(game, copy) =>
                     setGeneratedCopies((previous) => ({
@@ -266,6 +272,7 @@ export function App({ client }: { client: CoreClient }) {
               <>
                 <ErrorNotice error={manifestError} />
                 <Targets
+                  lighting={lighting}
                   config={config}
                   actions={actions}
                   mode={view.summary.mode}

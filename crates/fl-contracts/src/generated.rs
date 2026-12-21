@@ -1825,6 +1825,100 @@ pub enum PluginManifestKind {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FilterRulePage {
+    pub blocks: Vec<InspectedRule>,
+
+    pub import_lines: Vec<i64>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imports_truncated: Option<bool>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_block_offset: Option<i64>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<Vec<RuleSuggestion>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestions_truncated: Option<bool>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectedRule {
+    pub bindable: bool,
+
+    pub block_id: String,
+
+    pub kind: String,
+
+    pub line: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleSuggestion {
+    pub ambiguous: bool,
+
+    pub block_id: String,
+
+    pub continues: bool,
+
+    pub kind: String,
+
+    pub line: i64,
+
+    #[serde(rename = "match")]
+    pub rule_suggestion_match: String,
+
+    pub other_conditions: bool,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specific_block_id: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested_event: Option<String>,
+
+    pub value: String,
+
+    pub value_count: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GameDiscoveryResult {
+    pub games: Vec<DiscoveredGame>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredGame {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter_path: Option<String>,
+
+    pub filter_paths: Vec<String>,
+
+    pub filter_selection: String,
+
+    pub game: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_path: Option<String>,
+
+    pub install_paths: Vec<String>,
+
+    pub install_status: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub my_games_path: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HaScan {
+    pub urls: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HelloResult {
     pub api_version: String,
 
@@ -1834,6 +1928,33 @@ pub struct HelloResult {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LaggedParams {
     pub missed: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LightInventory {
+    pub entities: Vec<DiscoveredEntity>,
+
+    pub truncated: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredEntity {
+    pub available: bool,
+
+    pub color: bool,
+
+    pub entity_id: String,
+
+    pub flash: bool,
+
+    pub kind: String,
+
+    pub name: String,
+
+    pub reason: String,
+
+    pub restore: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1954,6 +2075,9 @@ pub enum UiMethod {
     #[serde(rename = "diagnostics.export")]
     DiagnosticsExport,
 
+    #[serde(rename = "discovery.scan")]
+    DiscoveryScan,
+
     #[serde(rename = "filters.generate")]
     FiltersGenerate,
 
@@ -1962,6 +2086,9 @@ pub enum UiMethod {
 
     #[serde(rename = "filters.regenerate")]
     FiltersRegenerate,
+
+    #[serde(rename = "games.discover")]
+    GamesDiscover,
 
     #[serde(rename = "health.check")]
     HealthCheck,
@@ -1974,6 +2101,9 @@ pub enum UiMethod {
 
     #[serde(rename = "pipeline.testEvent")]
     PipelineTestEvent,
+
+    #[serde(rename = "plugins.discover")]
+    PluginsDiscover,
 
     #[serde(rename = "plugins.list")]
     PluginsList,

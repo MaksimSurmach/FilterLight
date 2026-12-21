@@ -7,6 +7,7 @@ use fl_engine::config::{
     ConfigService, ConfigState, LoadOrigin, Primary, StorageCommand, StorageResult, WriteFault,
     WriteOutcome,
 };
+use fl_engine::filters::{SelectorKind, inspect_filter};
 use fl_engine::pipeline::{ActionBinding, BindingError, ManifestRegistry};
 use serde_json::{Value, json, to_vec};
 use std::num::NonZeroU32;
@@ -100,6 +101,78 @@ fn finish(
         key: write_key(command),
         outcome,
     })
+}
+
+#[test]
+fn overlapping_filter_bindings_fail_before_storage_without_blocking_a_valid_patch() {
+    let service = ConfigService::new().unwrap();
+    let filter =
+        inspect_filter(b"Show\n  BaseType == Orb Shard\n  Class == Currency Cards\n").unwrap();
+    let specific_id = |kind, value: &str| {
+        let (suggestions, _) = filter.suggest(value, Some(kind));
+        suggestions
+            .into_iter()
+            .find(|row| row.value == value)
+            .unwrap()
+            .specific_block_id
+            .unwrap()
+    };
+    let orb = specific_id(SelectorKind::Item, "Orb");
+    let shard = specific_id(SelectorKind::Item, "Shard");
+    let class = specific_id(SelectorKind::Class, "Currency");
+    let whole = filter.blocks()[0].id();
+    let mut document = valid_document();
+    document["filters"] = json!({
+        "poe1": {
+            "source": {"kind":"template"},
+            "generatedName":"Fixture-One.filter",
+            "bindings":[{"blockId":orb,"eventName":"orb"}]
+        },
+        "poe2": {
+            "source": {"kind":"template"},
+            "generatedName":"Fixture-Two.filter",
+            "bindings":[{"blockId":whole,"eventName":"whole"}]
+        }
+    });
+    let bytes = to_vec(&document).unwrap();
+    let mut state = load(&service, &bytes);
+    for (game, block) in [("poe1", whole), ("poe1", &class), ("poe2", &orb)] {
+        let rejected = service.prepare_patch(
+            &mut state,
+            Revision(7),
+            patch(
+                json!([{"op":"add","path":format!("/filters/{game}/bindings/-"),
+                "value":{"blockId":block,"eventName":"conflict"}}]),
+            ),
+            &Registry,
+        );
+        let Err(ConfigFault::Invalid(issues)) = rejected else {
+            panic!("an overlapping binding must not produce a storage command");
+        };
+        assert_eq!(issues.len(), 1);
+        assert_eq!(
+            issues[0].path,
+            format!("/filters/{game}/bindings/1/blockId")
+        );
+        assert_eq!(issues[0].kind, ConfigIssueKind::ConflictingFields);
+        assert_eq!(state.snapshot().revision(), Revision(7));
+        assert_eq!(state.snapshot().document(), Some(&document));
+    }
+
+    let accepted = service
+        .prepare_patch(
+            &mut state,
+            Revision(7),
+            patch(json!([{"op":"add","path":"/filters/poe1/bindings/-",
+            "value":{"blockId":shard,"eventName":"shard"}}])),
+            &Registry,
+        )
+        .unwrap();
+    assert!(matches!(
+        finish(&mut state, &accepted, WriteOutcome::Committed),
+        CommitDecision::Activated { .. }
+    ));
+    assert_eq!(state.snapshot().revision(), Revision(8));
 }
 
 #[test]

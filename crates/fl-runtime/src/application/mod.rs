@@ -144,6 +144,12 @@ enum Work {
 }
 
 impl<C: Send + 'static> Application<C> {
+    pub fn config_revision(&self) -> Option<Revision> {
+        self.pipeline
+            .as_ref()
+            .map(|pipeline| pipeline.snapshot().revision())
+    }
+
     pub fn new(plugins: PluginRuntime<Value, C>, clock: Arc<dyn Clock>, encoder: Encoder) -> Self {
         Self {
             plugins,
@@ -802,10 +808,7 @@ impl<C: Send + 'static> Application<C> {
     /// Frequent subscriber updates need only the run summaries. Full traces
     /// stay on the actor until a client requests one by ID.
     pub fn dashboard(&self, recent_limit: usize) -> Value {
-        let config_revision = self
-            .pipeline
-            .as_ref()
-            .map_or(Revision(0), |pipeline| pipeline.snapshot().revision());
+        let config_revision = self.config_revision().unwrap_or(Revision(0));
         let target_view: Vec<_> = self.scheduling.targets.values().map(|target|{
             let subject = Subject::Target(target.handle.id.clone());
             let mut health = self.health.manager.health(&subject).map_or_else(

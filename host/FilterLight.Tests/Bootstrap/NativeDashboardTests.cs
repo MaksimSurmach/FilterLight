@@ -5,7 +5,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,8 +15,10 @@ using FilterLight.Contracts;
 using FilterLight.Host.Bootstrap;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
+using FilterLight.Platform.Discovery;
 using FilterLight.Platform.Probes;
 using FilterLight.Platform.Processes;
+using FilterLight.Platform.Storage;
 using Xunit;
 
 namespace FilterLight.Tests.Bootstrap;
@@ -63,7 +67,11 @@ public sealed class NativeDashboardTests
         CoreClient? client = null;
         await using var application = new HostApplication(
             callback => client = new CoreClient(callback), store, new TestSecrets(),
-            sources, profile.Root, _ => new NoProcesses());
+            sources, profile.Root, _ => new NoProcesses(),
+            findGames: _ => Task.FromResult(new GameDiscoveryFacts([
+                new GameFacts("poe1", [profile.Root], profile.MyGames, true,
+                    [new FilterFact("Loot.filter", false)], new System.Collections.Generic.Dictionary<string, string>
+                    { ["itemFilter"] = "Loot.filter" })])));
         await application.StartAsync(ct);
 
         Assert.NotNull(client);
@@ -71,28 +79,8 @@ public sealed class NativeDashboardTests
         using var rpc = new HostRpc(client);
         Assert.Null(await application.StartDashboardAsync(ct, profile.Root));
         var dashboard = Assert.IsType<Dashboard>(application.Interface);
-        var originAddress = dashboard.Origin;
-        var port = originAddress.Port;
-        var origin = originAddress.GetLeftPart(UriPartial.Authority);
-        Assert.Equal("127.0.0.1", originAddress.Host);
-
-        using var handler = new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false };
-        using var web = new HttpClient(handler, disposeHandler: false);
-        using var page = await web.GetAsync(originAddress, ct);
-        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Equal(FixturePage, await page.Content.ReadAsStringAsync(ct));
-
-        var launch = await dashboard.IssueLaunchAsync(ct);
-        var launchCode = ReadLaunchCode(launch, origin);
-        var sessionToken = await ExchangeAsync(web, originAddress, origin, launchCode, ct);
         using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Origin", origin);
-        using var upgrade = new HttpMessageInvoker(handler, disposeHandler: false);
-        var websocket = new UriBuilder(originAddress) { Scheme = "ws", Path = "/ws" }.Uri;
-        await socket.ConnectAsync(websocket, upgrade, ct);
-        await SendAsync(socket, new { type = "authenticate", sessionToken }, ct);
-        var acknowledgment = await ReceiveAsync(socket, ct);
-        Assert.True(acknowledgment.GetProperty("type"u8).ValueEquals("authenticated"u8));
+        await AuthenticateAsync(dashboard, socket, ct);
 
         var validator = new ContractValidation();
         var hello = await CallAsync(socket, 1, "core.hello", new { }, ct);
@@ -118,19 +106,215 @@ public sealed class NativeDashboardTests
         foreach (var manifest in plugins.EnumerateArray())
             AssertValid(validator, "plugins/plugin-manifest", manifest);
 
-        var receipt = await CallAsync(socket, 5, "filters.inspect", new { game = "poe1", path = "template" }, ct);
+        var receipt = await CallAsync(socket, 5, "filters.inspect", new { game = "poe1", path = "template", kind = "item", query = "Divine" }, ct);
         AssertValid(validator, "rpc/operation", receipt);
         var inspection = await WaitForOperationAsync(socket, receipt.GetProperty("operationId"u8).GetString()!, ct);
         Assert.Contains(inspection.GetProperty("blocks"u8).EnumerateArray(), block =>
             block.GetProperty("kind"u8).ValueEquals("Show"u8) &&
             block.GetProperty("bindable"u8).GetBoolean() &&
             block.GetProperty("line"u8).GetInt32() > 0);
+        AssertValid(validator, "rpc/filter-inspection", inspection);
+        var suggestion = Assert.Single(inspection.GetProperty("suggestions"u8).EnumerateArray());
+        Assert.Equal("Divine Orb", suggestion.GetProperty("value"u8).GetString());
+        Assert.True(suggestion.TryGetProperty("specificBlockId"u8, out _));
+
+        var scan = await CallAsync(socket, 6, "games.discover", new { }, ct);
+        var discovery = await WaitForOperationAsync(socket, scan.GetProperty("operationId"u8).GetString()!, ct);
+        AssertValid(validator, "rpc/game-discovery", discovery);
+        var game = Assert.Single(discovery.GetProperty("games"u8).EnumerateArray());
+        Assert.Equal(Path.Combine(profile.MyGames, "Loot.filter"), game.GetProperty("filterPath"u8).GetString());
         Assert.Empty(inspection.GetProperty("importLines"u8).EnumerateArray());
         Assert.False(File.Exists(Path.Combine(profile.MyGames, "fixture.filter")));
 
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
         await application.StopAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(CoreStatus.Ok, client.FinalHealth);
+    }
+
+    private static async Task AuthenticateAsync(Dashboard dashboard, ClientWebSocket socket, CancellationToken ct)
+    {
+        var originAddress = dashboard.Origin;
+        var origin = originAddress.GetLeftPart(UriPartial.Authority);
+        Assert.Equal("127.0.0.1", originAddress.Host);
+
+        using var handler = new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false };
+        using var web = new HttpClient(handler, disposeHandler: false);
+        using var page = await web.GetAsync(originAddress, ct);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal(FixturePage, await page.Content.ReadAsStringAsync(ct));
+
+        var launch = await dashboard.IssueLaunchAsync(ct);
+        var launchCode = ReadLaunchCode(launch, origin);
+        var sessionToken = await ExchangeAsync(web, originAddress, origin, launchCode, ct);
+        socket.Options.SetRequestHeader("Origin", origin);
+        using var upgrade = new HttpMessageInvoker(handler, disposeHandler: false);
+        var websocket = new UriBuilder(originAddress) { Scheme = "ws", Path = "/ws" }.Uri;
+        await socket.ConnectAsync(websocket, upgrade, ct);
+        await SendAsync(socket, new { type = "authenticate", sessionToken }, ct);
+        var acknowledgment = await ReceiveAsync(socket, ct);
+        Assert.True(acknowledgment.GetProperty("type"u8).ValueEquals("authenticated"u8));
+    }
+
+    [Theory]
+    [InlineData("miboxer_scene", "scene.desk_strip_flash", false)]
+    [InlineData("miboxer_flash", "light.desk_strip", true)]
+    [InlineData("miboxer_flash", "light.desk_strip", false)]
+    public async Task MiBoxerThroughNativeDashboard(string action, string entityId, bool supportsFlash)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var profile = new TestProfile();
+        await File.WriteAllTextAsync(Path.Combine(profile.Root, "index.html"), FixturePage, ct);
+        var target = new
+        {
+            id = "ha",
+            name = "Simulated MiBoxer",
+            plugin = "home-assistant",
+            healthIntervalSec = 0,
+            config = new { url = $"http://{listener.LocalEndpoint}" },
+            secrets = new { token = "secret://targets/ha/synthetic" }
+        };
+        using var store = WindowsConfigStore.ForProfile(profile.Root);
+        var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), profile.Root);
+        await using var application = new HostApplication(
+            callback => new CoreClient(callback), store, new TestSecrets("fixture"u8.ToArray()),
+            sources, profile.Root, _ => new NoProcesses(),
+            findHomeAssistant: _ => Task.FromResult(new[] { target.config.url }));
+        var requests = new ConcurrentQueue<(string Route, string Body)>();
+        var server = ServeHomeAssistantAsync(listener, supportsFlash, requests, ct);
+        try
+        {
+            await application.StartAsync(ct);
+            Assert.Null(await application.StartDashboardAsync(ct, profile.Root));
+            using var socket = new ClientWebSocket();
+            await AuthenticateAsync(Assert.IsType<Dashboard>(application.Interface), socket, ct);
+            int id = 0;
+            Task<JsonElement> Call(string method, object parameters) =>
+                CallAsync(socket, ++id, method, parameters, ct);
+
+            async Task<JsonElement> Complete(string method, object parameters)
+            {
+                var receipt = await Call(method, parameters);
+                return await WaitForOperationAsync(socket, receipt.GetProperty("operationId"u8).GetString()!, ct);
+            }
+
+            var scan = await Complete("discovery.scan", new { });
+            Assert.Equal(target.config.url, Assert.Single(scan.GetProperty("urls"u8).EnumerateArray()).GetString());
+            Assert.Empty(requests);
+            var first = await Call("config.get", new { });
+            Assert.Empty(first.GetProperty("targets"u8).EnumerateArray());
+            var commit = await Complete("config.patch", new
+            {
+                revision = first.GetProperty("revision"u8).GetInt64(),
+                patch = new[] { new { op = "replace", path = "/targets", value = new[] { target } } }
+            });
+            var revision = commit.GetProperty("revision"u8).GetInt64();
+            var result = await Complete("plugins.discover", new { targetId = target.id, revision });
+            AssertValid(new ContractValidation(), "rpc/light-inventory", result);
+            var entities = result.GetProperty("entities"u8).EnumerateArray().ToArray();
+            Assert.Equal(2, entities.Length);
+            var desk = Assert.Single(entities, row => row.GetProperty("entityId"u8).ValueEquals("light.desk_strip"u8));
+            Assert.True(desk.GetProperty("color"u8).GetBoolean());
+            Assert.True(desk.GetProperty("restore"u8).GetBoolean());
+            Assert.Equal(supportsFlash, desk.GetProperty("flash"u8).GetBoolean());
+            Assert.Contains(entities, row => row.GetProperty("entityId"u8).ValueEquals("scene.desk_strip_flash"u8));
+            Assert.Collection(requests,
+                read => Assert.Equal(("GET /api/services HTTP/1.1", ""), read),
+                read => Assert.Equal(("GET /api/states HTTP/1.1", ""), read));
+            requests.Clear();
+
+            var trace = await Call("plugins.testAction", new { targetId = target.id, revision, action, @params = new { entityId }, confirmed = true });
+            var runId = trace.GetProperty("summary"u8).GetProperty("runId"u8).GetString();
+            var intent = Assert.Single(trace.GetProperty("intents"u8).EnumerateArray());
+            while (intent.GetProperty("state"u8).GetString() is "Queued" or "Running")
+            {
+                await Task.Delay(50, ct);
+                trace = await Call("runs.get", new { runId });
+                intent = Assert.Single(trace.GetProperty("intents"u8).EnumerateArray());
+            }
+            bool scene = action == "miboxer_scene";
+            bool accepted = scene || supportsFlash;
+            Assert.Equal(accepted ? "Done" : "Failed", intent.GetProperty("state"u8).GetString());
+            Assert.Equal(accepted ? "Accepted" : "NotSent", intent.GetProperty("result"u8).GetProperty("delivery"u8).GetString());
+            if (!scene)
+            {
+                Assert.True(requests.TryDequeue(out var read));
+                Assert.Equal(("GET /api/states/light.desk_strip HTTP/1.1", ""), read);
+            }
+            if (accepted)
+            {
+                var post = Assert.Single(requests);
+                Assert.Equal(scene ? "POST /api/services/scene/turn_on HTTP/1.1" : "POST /api/services/light/turn_on HTTP/1.1", post.Route);
+                var expected = scene ? JsonSerializer.SerializeToElement(new { entity_id = entityId })
+                    : JsonSerializer.SerializeToElement(new { entity_id = entityId, flash = "short" });
+                Assert.True(JsonElement.DeepEquals(expected, JsonSerializer.Deserialize<JsonElement>(post.Body)));
+            }
+            else
+            {
+                Assert.Empty(requests);
+                var outcome = intent.GetProperty("result"u8).GetProperty("outcome"u8);
+                Assert.Equal("ha.flash_unsupported", outcome.GetProperty("fault"u8).GetProperty("code"u8).GetString());
+            }
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+            await application.StopAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        }
+    }
+
+    private static async Task ServeHomeAssistantAsync(TcpListener listener, bool supportsFlash,
+        ConcurrentQueue<(string Route, string Body)> requests, CancellationToken ct)
+    {
+        while (true)
+        {
+            using var connection = await listener.AcceptTcpClientAsync(ct);
+            using var stream = connection.GetStream();
+            using var input = new StreamReader(stream, Encoding.ASCII);
+            var route = await input.ReadLineAsync(ct);
+            Assert.NotNull(route);
+            int length = 0;
+            bool authorized = false;
+            while (await input.ReadLineAsync(ct) is { Length: > 0 } header)
+            {
+                if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    length = int.Parse(header.AsSpan("Content-Length:".Length), System.Globalization.CultureInfo.InvariantCulture);
+                if (header.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
+                    authorized = header["Authorization:".Length..].Trim() == "Bearer fixture";
+            }
+            Assert.True(authorized);
+            Assert.InRange(length, 0, 4096);
+            char[] body = new char[length];
+            if (length > 0) Assert.Equal(length, await input.ReadBlockAsync(body, ct));
+            if (route != "GET /api/ HTTP/1.1") requests.Enqueue((route, new string(body)));
+            string json = route switch
+            {
+                "GET /api/ HTTP/1.1" => "{\"message\":\"API running.\"}",
+                "GET /api/services HTTP/1.1" => """
+                    [{"domain":"light","services":{"turn_on":{},"turn_off":{}}},{"domain":"scene","services":{"turn_on":{}}}]
+                    """,
+                "GET /api/states HTTP/1.1" => $$$"""
+                    [{"entity_id":"light.desk_strip","state":"off","attributes":{"friendly_name":"MiBoxer Desk","supported_color_modes":["rgb"],"supported_features":{{{(supportsFlash ? 8 : 0)}}}}},
+                     {"entity_id":"scene.desk_strip_flash","state":"unknown","attributes":{}},
+                     {"entity_id":"sensor.private","state":"excluded"}]
+                    """,
+                "GET /api/states/light.desk_strip HTTP/1.1" => JsonSerializer.Serialize(new
+                {
+                    entity_id = "light.desk_strip",
+                    state = "on",
+                    attributes = new { supported_features = supportsFlash ? 8 : 0 }
+                }),
+                _ => "[]"
+            };
+            var reply = $"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {json.Length}\r\n\r\n{json}";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(reply), ct);
+        }
     }
 
     private static byte[] Configuration(TestProfile profile, bool setupComplete = false) => JsonSerializer.SerializeToUtf8Bytes(new
@@ -227,7 +411,7 @@ public sealed class NativeDashboardTests
             if (!message.TryGetProperty("method"u8, out var method) || !method.ValueEquals("operation.completed"u8)) continue;
             var parameters = message.GetProperty("params"u8);
             Assert.Equal(operationId, parameters.GetProperty("operationId"u8).GetString());
-            Assert.False(parameters.TryGetProperty("error"u8, out _), "The host template inspection failed.");
+            Assert.False(parameters.TryGetProperty("error"u8, out _), "The dashboard operation failed.");
             return parameters.GetProperty("result"u8);
         }
     }

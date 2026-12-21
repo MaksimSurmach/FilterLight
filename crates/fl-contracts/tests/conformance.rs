@@ -54,6 +54,16 @@ fn reserialize(
         "plugins/plugin-manifest" => {
             typed::<fl_contracts::generated::PluginManifest>(id, value, registry)
         }
+        "rpc/filter-inspection" => {
+            typed::<fl_contracts::generated::FilterRulePage>(id, value, registry)
+        }
+        "rpc/game-discovery" => {
+            typed::<fl_contracts::generated::GameDiscoveryResult>(id, value, registry)
+        }
+        "rpc/ha-scan" => typed::<fl_contracts::generated::HaScan>(id, value, registry),
+        "rpc/light-inventory" => {
+            typed::<fl_contracts::generated::LightInventory>(id, value, registry)
+        }
         "rpc/hello" => typed::<fl_contracts::generated::HelloResult>(id, value, registry),
         "rpc/lagged" => typed::<fl_contracts::generated::LaggedParams>(id, value, registry),
         "rpc/notification" => {

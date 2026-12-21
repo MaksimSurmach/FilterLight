@@ -101,7 +101,10 @@ public sealed partial class FilterPublisher : IFilterPublisher
         finally { File.Delete(temporary); }
     }
 
-    private string Journal(string hash) => Path.Combine(owned, GameName + "-" + Digest(Encoding.UTF8.GetBytes(destination)) + "-" + hash + ".json");
+    internal static string JournalPrefix(string gameName, string path) =>
+        gameName + "-" + Digest(Encoding.UTF8.GetBytes(path)) + "-";
+
+    private string Journal(string hash) => Path.Combine(owned, JournalPrefix(GameName, destination) + hash + ".json");
 
     private Manifest Current()
     {

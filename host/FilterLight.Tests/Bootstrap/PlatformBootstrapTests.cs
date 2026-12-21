@@ -436,11 +436,11 @@ public sealed class PlatformBootstrapTests
             return game.Key == staleGame ? source with { FileIds = ["old"] } : source;
         }
 
-        public Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
+        public Task<JsonElement> InspectAsync(GameSettings game, long revision, JsonElement options, HostRpc rpc, CancellationToken ct)
         {
             order.Enqueue("inspect");
             if (InspectFailure is { } failure) return Task.FromException<JsonElement>(failure);
-            return Task.FromResult(JsonSerializer.SerializeToElement(new { blocks = new[] { new { blockId = "fixture" } }, importLines = Array.Empty<int>() }));
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { blocks = new[] { new { blockId = "fixture", line = 1, kind = "Show", bindable = true } }, importLines = Array.Empty<int>() }));
         }
 
         public Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct)

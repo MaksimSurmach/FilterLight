@@ -1,6 +1,9 @@
 use super::RpcFault;
 use crate::authorization::{Caller, Method};
-use fl_contracts::generated::{OperationReceipt, UiMethod};
+use fl_contracts::{
+    SchemaValidator,
+    generated::{OperationReceipt, UiMethod},
+};
 use fl_domain::{
     ids::{OperationId, SecretRef},
     time::MonoTime,
@@ -62,7 +65,12 @@ impl Operations {
         self.pending.remove(&id);
     }
 
-    pub fn complete(&mut self, id: OperationId, outcome: Result<Value, RpcFault>) -> bool {
+    pub fn complete(
+        &mut self,
+        id: OperationId,
+        outcome: Result<Value, RpcFault>,
+        validator: &impl SchemaValidator,
+    ) -> bool {
         let Some(operation) = self
             .pending
             .get_mut(&id)
@@ -72,7 +80,7 @@ impl Operations {
         };
         let packet = completion(
             id,
-            outcome.and_then(|value| safe_output(&operation.method, value)),
+            outcome.and_then(|value| safe_output(&operation.method, value, validator)),
         );
         operation.packet = Some(if super::fits_wire(&packet) {
             packet
@@ -128,8 +136,12 @@ pub(super) fn receipt(id: OperationId) -> OperationReceipt {
     }
 }
 
-pub(super) fn safe_output(method: &Method, value: Value) -> Result<Value, RpcFault> {
-    match method {
+pub(super) fn safe_output(
+    method: &Method,
+    value: Value,
+    validator: &impl SchemaValidator,
+) -> Result<Value, RpcFault> {
+    let schema = match method {
         Method::Ui(UiMethod::SecretsSet) => {
             let reference = value
                 .get("reference")
@@ -137,9 +149,25 @@ pub(super) fn safe_output(method: &Method, value: Value) -> Result<Value, RpcFau
                 .filter(|reference| reference.starts_with("secret://targets/"))
                 .ok_or(RpcFault::Internal)?;
             let reference = SecretRef::parse(reference).map_err(|_| RpcFault::Internal)?;
-            Ok(json!({ "reference": reference.as_str() }))
+            return Ok(json!({ "reference": reference.as_str() }));
         }
-        Method::Ui(UiMethod::SecretsDelete) => Ok(Value::Null),
-        _ => Ok(value),
-    }
+        Method::Ui(UiMethod::SecretsDelete) => return Ok(Value::Null),
+        Method::Ui(UiMethod::DiscoveryScan) => {
+            "https://filterlight.local/schemas/rpc/ha-scan.schema.json"
+        }
+        Method::Ui(UiMethod::PluginsDiscover) => {
+            "https://filterlight.local/schemas/rpc/light-inventory.schema.json"
+        }
+        Method::Ui(UiMethod::GamesDiscover) => {
+            "https://filterlight.local/schemas/rpc/game-discovery.schema.json"
+        }
+        Method::Ui(UiMethod::FiltersInspect) => {
+            "https://filterlight.local/schemas/rpc/filter-inspection.schema.json"
+        }
+        _ => return Ok(value),
+    };
+    validator
+        .validate(schema, &value)
+        .map_err(|_| RpcFault::Internal)?;
+    Ok(value)
 }

@@ -15,12 +15,16 @@ import {
   validateConfig,
 } from "./configuration";
 
+import { GameFinder, type GameChoice } from "./GameFinder";
+import { PatchSuggestions } from "./PatchSuggestions";
+
 type Props = {
   actions: ConfigActions;
   config: ConfigDocument;
   generatedCopies: Readonly<Partial<Record<Game, string>>>;
   onGenerated(game: Game, copy: string): void;
   openTargets(): void;
+  openLighting(): void;
   openPipelines(): void;
   close(): void;
 };
@@ -51,6 +55,7 @@ export function Setup({
   generatedCopies,
   onGenerated,
   openTargets,
+  openLighting,
   openPipelines,
   close,
 }: Props) {
@@ -65,8 +70,13 @@ export function Setup({
     config.filters?.[game] ?? defaultFilter,
   );
   const [inspection, setInspection] = useState<FilterInspection>();
-  const [blockId, setBlockId] = useState("");
-  const [eventName, setEventName] = useState("drop-alert");
+  const [resetApproved, setResetApproved] = useState(false);
+  const savedFilter = base.filters?.[game];
+  const resetting =
+    !!savedFilter?.bindings.length &&
+    (savedFilter.source.kind !== filter.source.kind ||
+      savedFilter.source.path !== filter.source.path);
+  const needsApproval = resetting && !resetApproved;
   const task = useTask();
   const canWrite =
     actions.can("config.patch") && actions.can("config.validate");
@@ -89,7 +99,54 @@ export function Setup({
     setPaths(base.games[selected] ?? { enabled: true });
     setFilter(base.filters?.[selected] ?? defaultFilter);
     setInspection(undefined);
-    setBlockId("");
+    setResetApproved(false);
+  }
+
+  function changeSource(
+    selected: Game,
+    current: FilterConfig,
+    source: FilterConfig["source"],
+  ) {
+    const original = base.filters?.[selected];
+    const bindings =
+      original?.source.kind === source.kind &&
+      original.source.path === source.path
+        ? original.bindings
+        : [];
+    setFilter({ ...current, source, bindings });
+    setInspection(undefined);
+    setResetApproved(false);
+  }
+
+  function applyPaths(choice: GameChoice) {
+    const previous = choice.game === game ? paths : base.games[choice.game];
+    const current =
+      choice.game === game
+        ? filter
+        : (base.filters?.[choice.game] ?? defaultFilter);
+    setGame(choice.game);
+    setPaths({
+      enabled: previous?.enabled ?? true,
+      installPath: choice.installPath || previous?.installPath,
+      myGamesPath: choice.myGamesPath || previous?.myGamesPath,
+      logPath:
+        choice.installPath && choice.installPath !== previous?.installPath
+          ? undefined
+          : previous?.logPath,
+      iniPath:
+        choice.myGamesPath && choice.myGamesPath !== previous?.myGamesPath
+          ? undefined
+          : previous?.iniPath,
+    });
+    if (choice.filterPath === current.source.path || !choice.myGamesPath)
+      setFilter(current);
+    else
+      changeSource(choice.game, current, {
+        kind: "local",
+        path: choice.filterPath,
+      });
+    setInspection(undefined);
+    setResetApproved(false);
   }
 
   function editFilter(next: FilterConfig) {
@@ -119,6 +176,25 @@ export function Setup({
   return (
     <>
       <ErrorNotice error={task.error} />
+      <GameFinder
+        actions={actions}
+        disabled={busy || stale}
+        applyPaths={applyPaths}
+      />
+      {actions.can("plugins.discover") && (
+        <Panel title="Home Assistant & MiBoxer">
+          <div className="event-controls">
+            <p>
+              Find Home Assistant, connect your account and check which lights
+              support color, flash and restoration. You can do this before
+              choosing a game.
+            </p>
+            <button type="button" className="outline" onClick={openLighting}>
+              Set up lights
+            </button>
+          </div>
+        </Panel>
+      )}
       {task.message && (
         <p className="feedback" role="status">
           {task.message}
@@ -137,7 +213,7 @@ export function Setup({
               void task.run(async () => {
                 setBase(await actions.refresh());
                 setInspection(undefined);
-                setBlockId("");
+                setResetApproved(false);
                 return "Revision refreshed. Review your edits before continuing.";
               })
             }
@@ -235,16 +311,13 @@ export function Setup({
               value={filter.source.kind}
               disabled={busy}
               onChange={(event) => {
-                editFilter({
-                  ...filter,
-                  source:
-                    event.currentTarget.value === "template"
-                      ? { kind: "template" }
-                      : { kind: "local", path: "" },
-                  bindings: [],
-                });
-                setInspection(undefined);
-                setBlockId("");
+                changeSource(
+                  game,
+                  filter,
+                  event.currentTarget.value === "template"
+                    ? { kind: "template" }
+                    : { kind: "local", path: "" },
+                );
               }}
             >
               <option value="local">Use a local filter</option>
@@ -259,13 +332,10 @@ export function Setup({
                 placeholder="C:\Users\…\My Games\Path of Exile\MyFilter.filter"
                 disabled={busy}
                 onChange={(event) => {
-                  editFilter({
-                    ...filter,
-                    source: { kind: "local", path: event.currentTarget.value },
-                    bindings: [],
+                  changeSource(game, filter, {
+                    kind: "local",
+                    path: event.currentTarget.value,
                   });
-                  setInspection(undefined);
-                  setBlockId("");
                 }}
               />
             </Field>
@@ -284,6 +354,22 @@ export function Setup({
             />
           </Field>
         </div>
+        {resetting && (
+          <label className="event-controls">
+            <span>
+              <input
+                type="checkbox"
+                checked={resetApproved}
+                disabled={busy}
+                onChange={(event) =>
+                  setResetApproved(event.currentTarget.checked)
+                }
+              />{" "}
+              Replace the saved bindings for this game when saving the new
+              source
+            </span>
+          </label>
+        )}
         <div className="panel-footer">
           <button
             className="outline"
@@ -293,21 +379,23 @@ export function Setup({
               stale ||
               !canWrite ||
               !path ||
+              needsApproval ||
+              !paths.installPath ||
               !paths.myGamesPath ||
               !actions.can("filters.inspect")
             }
             onClick={() =>
               void task.run(async () => {
+                setInspection(undefined);
                 await save(filter);
                 const result = await actions.client.call("filters.inspect", {
                   game,
                   path,
                 });
                 setInspection(result);
-                setBlockId(
-                  result.blocks.find((block) => block.bindable)?.blockId ?? "",
-                );
-                return result.blocks.some((block) => block.bindable)
+                return result.nextBlockOffset ||
+                  result.suggestions?.length ||
+                  result.blocks.some((block) => block.bindable)
                   ? "Filter inspected. Bind a rule to an event name."
                   : "This filter has no rules that FilterLight can bind.";
               })
@@ -319,49 +407,24 @@ export function Setup({
       </Panel>
       <Panel title="Event bindings">
         {inspection ? (
-          <div className="form-grid">
-            {inspection.importLines.length > 0 && (
-              <p className="muted">Rules from imported files stay unchanged.</p>
-            )}
-            <Field label="Filter rule">
-              <select
-                value={blockId}
-                disabled={
-                  busy || !inspection.blocks.some((block) => block.bindable)
-                }
-                onChange={(event) => setBlockId(event.currentTarget.value)}
-              >
-                <option value="">Select a rule</option>
-                {inspection.blocks.map((block) => (
-                  <option
-                    key={`${block.blockId}/${block.line}`}
-                    value={block.blockId}
-                    disabled={!block.bindable}
-                  >
-                    Line {block.line} · {block.kind}
-                    {block.bindable ? "" : " · unavailable"}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Event name">
-              <input
-                value={eventName}
-                disabled={busy}
-                spellCheck={false}
-                onChange={(event) => setEventName(event.currentTarget.value)}
-              />
-            </Field>
-            <button
-              type="button"
-              disabled={
-                busy || !blockId || !/^[A-Za-z0-9._-]{1,128}$/.test(eventName)
-              }
-              onClick={() => addBinding({ blockId, eventName })}
-            >
-              Bind event
-            </button>
-          </div>
+          <PatchSuggestions
+            page={inspection}
+            disabled={busy || stale}
+            bind={addBinding}
+            inspect={(options, done) =>
+              void task.run(async () => {
+                setInspection(
+                  await actions.client.call("filters.inspect", {
+                    game,
+                    path,
+                    ...options,
+                  }),
+                );
+                done();
+                return undefined;
+              })
+            }
+          />
         ) : (
           <p className="empty">Inspect a filter to select rules.</p>
         )}
@@ -398,6 +461,7 @@ export function Setup({
               stale ||
               !canWrite ||
               !actions.can("filters.generate") ||
+              needsApproval ||
               filter.bindings.length === 0 ||
               !path
             }

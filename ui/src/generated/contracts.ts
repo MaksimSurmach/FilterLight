@@ -908,6 +908,55 @@ export type Connection =
 
 export type PluginManifestKind = "action" | "source";
 
+export interface FilterRulePage {
+  blocks: InspectedRule[];
+  importLines: number[];
+  importsTruncated?: boolean;
+  nextBlockOffset?: number;
+  suggestions?: RuleSuggestion[];
+  suggestionsTruncated?: boolean;
+}
+
+export interface InspectedRule {
+  bindable: boolean;
+  blockId: string;
+  kind: string;
+  line: number;
+}
+
+export interface RuleSuggestion {
+  ambiguous: boolean;
+  blockId: string;
+  continues: boolean;
+  kind: string;
+  line: number;
+  match: string;
+  otherConditions: boolean;
+  specificBlockId?: string;
+  suggestedEvent?: string;
+  value: string;
+  valueCount: number;
+}
+
+export interface GameDiscoveryResult {
+  games: DiscoveredGame[];
+}
+
+export interface DiscoveredGame {
+  filterPath: null | string;
+  filterPaths: string[];
+  filterSelection: string;
+  game: string;
+  installPath: null | string;
+  installPaths: string[];
+  installStatus: string;
+  myGamesPath: null | string;
+}
+
+export interface HaScan {
+  urls: string[];
+}
+
 export interface HelloResult {
   apiVersion: string;
   capabilities: string[];
@@ -917,6 +966,22 @@ export interface HelloResult {
 export interface LaggedParams {
   missed: number;
   [property: string]: unknown;
+}
+
+export interface LightInventory {
+  entities: DiscoveredEntity[];
+  truncated: boolean;
+}
+
+export interface DiscoveredEntity {
+  available: boolean;
+  color: boolean;
+  entityId: string;
+  flash: boolean;
+  kind: string;
+  name: string;
+  reason: string;
+  restore: boolean;
 }
 
 export interface RPCNotification {
@@ -982,6 +1047,7 @@ export type UIMethod =
   | "sources.recheck"
   | "sources.restart"
   | "filters.inspect"
+  | "games.discover"
   | "filters.generate"
   | "filters.regenerate"
   | "sounds.import"
@@ -992,6 +1058,8 @@ export type UIMethod =
   | "sounds.preview"
   | "sounds.restore"
   | "plugins.list"
+  | "discovery.scan"
+  | "plugins.discover"
   | "plugins.validate"
   | "plugins.testAction"
   | "pipeline.dryRun"
@@ -1019,8 +1087,12 @@ export interface SchemaTypes {
   "https://filterlight.local/schemas/domain/state-delta.schema.json": StateDelta;
   "https://filterlight.local/schemas/domain/tray-view.schema.json": TrayView;
   "https://filterlight.local/schemas/plugins/plugin-manifest.schema.json": PluginManifest;
+  "https://filterlight.local/schemas/rpc/filter-inspection.schema.json": FilterRulePage;
+  "https://filterlight.local/schemas/rpc/game-discovery.schema.json": GameDiscoveryResult;
+  "https://filterlight.local/schemas/rpc/ha-scan.schema.json": HaScan;
   "https://filterlight.local/schemas/rpc/hello.schema.json": HelloResult;
   "https://filterlight.local/schemas/rpc/lagged.schema.json": LaggedParams;
+  "https://filterlight.local/schemas/rpc/light-inventory.schema.json": LightInventory;
   "https://filterlight.local/schemas/rpc/notification.schema.json": RPCNotification;
   "https://filterlight.local/schemas/rpc/operation.schema.json": OperationReceipt;
   "https://filterlight.local/schemas/rpc/request.schema.json": RPCRequest;

@@ -1,4 +1,7 @@
-use super::{FilterFault, UnsupportedSound, digest};
+use super::{
+    FilterFault, UnsupportedSound, digest,
+    suggestions::{Selector, SelectorKind, SelectorValue, WHOLE_PREFIX},
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, ops::Range};
@@ -12,6 +15,7 @@ pub enum BlockKind {
 
 pub struct FilterDocument<'input> {
     pub(super) checksum: [u8; 32],
+    pub(super) source: &'input str,
     pub(super) newline: &'input str,
     pub(super) blocks: Vec<FilterBlock<'input>>,
     imports: Vec<usize>,
@@ -34,6 +38,9 @@ pub struct FilterBlock<'input> {
     pub(super) alert: Option<Result<Alert<'input>, FilterFault>>,
     pub(super) insertion: Insertion<'input>,
     pub(super) ambiguous: bool,
+    pub(super) start: usize,
+    pub(super) selectors: [Option<Selector<'input>>; 2],
+    pub(super) condition_count: usize,
     kind: BlockKind,
     continues: bool,
 }
@@ -89,10 +96,11 @@ struct Token<'input> {
 struct BlockBuilder<'input> {
     block: FilterBlock<'input>,
     identity: Sha256,
+    seen_selectors: [bool; 2],
 }
 
 impl<'input> BlockBuilder<'input> {
-    fn new(kind: BlockKind, line: usize, insertion: Insertion<'input>) -> Self {
+    fn new(kind: BlockKind, line: usize, start: usize, insertion: Insertion<'input>) -> Self {
         Self {
             block: FilterBlock {
                 id: String::new(),
@@ -100,10 +108,14 @@ impl<'input> BlockBuilder<'input> {
                 alert: None,
                 insertion,
                 ambiguous: false,
+                start,
+                selectors: [None, None],
+                condition_count: 0,
                 kind,
                 continues: false,
             },
             identity: Sha256::new_with_prefix(b"filterlight/filter-block/v1\0"),
+            seen_selectors: [false, false],
         }
     }
 
@@ -118,10 +130,30 @@ impl<'input> BlockBuilder<'input> {
 
     fn finish(mut self) -> FilterBlock<'input> {
         self.block.id = format!(
-            "block-v1-{}",
+            "{WHOLE_PREFIX}{}",
             URL_SAFE_NO_PAD.encode(self.identity.finalize())
         );
         self.block
+    }
+
+    fn observe_condition(&mut self, command: &str, args: &[Token<'input>], offset: usize) {
+        if self.block.kind != BlockKind::Show || command == "Continue" || is_action(command) {
+            return;
+        }
+        self.block.condition_count += 1;
+        let kind = match command {
+            "BaseType" => SelectorKind::Item,
+            "Class" => SelectorKind::Class,
+            _ => return,
+        };
+        let index = kind.index();
+        self.block.selectors[index] = if self.seen_selectors[index] {
+            // Repeated predicates combine with AND. Avoid guessing how their lists intersect.
+            None
+        } else {
+            parse_selector(kind, args, offset)
+        };
+        self.seen_selectors[index] = true;
     }
 }
 
@@ -172,7 +204,7 @@ pub fn inspect_filter(input: &[u8]) -> Result<FilterDocument<'_>, FilterFault> {
                 indent: "    ",
                 newline,
             };
-            let mut next = BlockBuilder::new(kind, line, insertion);
+            let mut next = BlockBuilder::new(kind, line, start, insertion);
             next.hash_line(&tokens);
             current = Some(next);
         } else if command.text == "Import" {
@@ -184,6 +216,7 @@ pub fn inspect_filter(input: &[u8]) -> Result<FilterDocument<'_>, FilterFault> {
             let block = current.as_mut().ok_or(FilterFault::Structure { line })?;
             block.hash_line(&tokens);
             block.block.continues |= command.text == "Continue";
+            block.observe_condition(command.text, &tokens[1..], start);
             block.block.insertion = Insertion {
                 offset,
                 indent: &body[..command.span.start],
@@ -219,10 +252,64 @@ pub fn inspect_filter(input: &[u8]) -> Result<FilterDocument<'_>, FilterFault> {
 
     Ok(FilterDocument {
         checksum: digest(input),
+        source: text,
         newline: preferred_newline.unwrap_or("\n"),
         blocks,
         imports,
     })
+}
+
+fn parse_selector<'input>(
+    kind: SelectorKind,
+    args: &[Token<'input>],
+    offset: usize,
+) -> Option<Selector<'input>> {
+    let operator = args.first()?.text;
+    let exact = operator == "==";
+    let args = match operator {
+        "==" | "=" => &args[1..],
+        _ => args,
+    };
+    let span = offset + args.first()?.span.start..offset + args.last()?.span.end;
+    let mut values = Vec::with_capacity(args.len());
+    for token in args {
+        let raw = token.text;
+        let name = match raw.strip_prefix('"') {
+            Some(quoted) => quoted.strip_suffix('"')?,
+            None if raw.starts_with(['=', '!', '<', '>']) => return None,
+            None => raw,
+        };
+        if name.is_empty()
+            || name.trim() != name
+            || name.len() > 128
+            || name.contains(['"', '\\'])
+            || name.contains("://")
+            || name.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            return None;
+        }
+        values.push(SelectorValue { raw, name });
+    }
+    Some(Selector::new(kind, exact, span, values))
+}
+
+fn is_action(command: &str) -> bool {
+    is_alert(command)
+        || matches!(
+            command,
+            "SetBorderColor"
+                | "SetTextColor"
+                | "SetBackgroundColor"
+                | "SetFontSize"
+                | "MinimapIcon"
+                | "PlayEffect"
+                | "EnableDropSound"
+                | "DisableDropSound"
+                | "EnableDropSoundIfAlertSound"
+                | "DisableDropSoundIfAlertSound"
+        )
 }
 
 fn lex<'input>(line: &'input str, out: &mut Vec<Token<'input>>) -> Result<(), ()> {

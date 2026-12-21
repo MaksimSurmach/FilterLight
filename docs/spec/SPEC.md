@@ -61,6 +61,12 @@ until the end and runs with the batch count. A new event never extends the curre
 
 ## Windows detection and setup
 
+Opening setup requests local game discovery. Show detected installations, the My Games
+folder and a verified local match for the saved filter selection when available. Allow
+manual correction and require confirmation before saving or inspecting the source.
+Offer item and class suggestions from the selected filter. Show the affected line and
+whether the change affects one value or the whole rule. Only publish a separate copy.
+
 The user confirms the game locations and selects a local item filter or the
 [bundled starter template](../../filters/minimal.filter). Inspect a local copy of any online
 filter the user wants to instrument. The setup flow covers source checks, event and sound
@@ -123,10 +129,11 @@ or an explicit user request.
 | MQTT | Publish to a configured broker and topic | Client acceptance for QoS 0 or broker acknowledgement for QoS 1, with possible duplicates |
 | Home Assistant | REST event and service calls, plus targeted MiBoxer actions | Home Assistant API acceptance |
 
-Targets are configured explicitly and validated against each plugin's manifest. A capability
-check can narrow what a configured entity supports. Select the integration that matches the
-actual MiBoxer controller. Smart Life Wi-Fi uses a user-defined scene imported into Home
-Assistant. For other controllers, use a supported native Home Assistant light flash or a
+Targets are configured explicitly and validated against each plugin's manifest. Windows
+can suggest Home Assistant endpoints from local announcements. The lighting wizard reads
+services and entity states only from a saved, enabled Home Assistant target on request.
+Select the integration that matches the actual MiBoxer controller. Smart Life Wi-Fi can use
+a Home Assistant color light or an imported scene. Other options include native flash or a
 Zigbee2MQTT blink. The selected route performs one configured action without switching
 protocols. Direct Tuya is outside the desktop registry. [MiBoxer setup](../testing/miboxer.md) ·
 [Discovery boundaries](../architecture/discovery.md)

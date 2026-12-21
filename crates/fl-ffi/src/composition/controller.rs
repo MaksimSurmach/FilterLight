@@ -1,3 +1,4 @@
+use super::inventory::{HomeAssistant, Inventory};
 use super::platform::Upload;
 use super::{
     ActionPlugin, Arc, BTreeMap, Bootstrap, Duration, Fault, Handle, MonoTime, Value, json,
@@ -16,6 +17,7 @@ use tokio::sync::oneshot;
 
 pub(super) type Outcome = Result<Value, RpcFault>;
 type Plugin = (PluginManifest, Arc<dyn ActionPlugin>);
+const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct Services {
     pub platform: bool,
     pub settings_dirty: bool,
@@ -24,6 +26,10 @@ pub(super) struct Services {
     pub pending: BTreeMap<OperationId, MonoTime>,
     pub uploads: BTreeMap<Caller, Upload>,
     pub serial: u64,
+    pub inventory: Inventory,
+    pub game_discovery: Option<OperationId>,
+    scan: Option<OperationId>,
+    scan_after: MonoTime,
     plugins: BTreeMap<String, Plugin>,
     executor: Handle,
     validations: BTreeMap<OperationId, oneshot::Receiver<Outcome>>,
@@ -32,7 +38,7 @@ pub(super) struct Services {
 }
 
 impl Services {
-    pub fn new(plugins: &[Plugin], executor: Handle) -> Self {
+    pub fn new(plugins: &[Plugin], executor: Handle, ha: Option<HomeAssistant>) -> Self {
         Self {
             platform: false,
             settings_dirty: false,
@@ -41,6 +47,10 @@ impl Services {
             pending: BTreeMap::new(),
             uploads: BTreeMap::new(),
             serial: 0,
+            inventory: Inventory::new(ha, executor.clone()),
+            game_discovery: None,
+            scan: None,
+            scan_after: MonoTime::default(),
             plugins: plugins
                 .iter()
                 .map(|p| (p.0.id.0.clone(), p.clone()))
@@ -119,11 +129,17 @@ fn numeric(p: &Value, key: &str) -> Result<u64, RpcFault> {
 }
 impl<C: Send + 'static> Bootstrap<C> {
     pub(crate) fn take_completions(&mut self) -> Vec<(OperationId, Outcome)> {
-        self.ui.poll(self.clock.now());
+        self.poll_ui(self.clock.now());
         std::mem::take(&mut self.ui.ready)
+    }
+    pub(super) fn poll_ui(&mut self, now: MonoTime) {
+        self.ui.poll(now);
+        let revision = self.state.as_ref().map(|state| state.snapshot().revision());
+        self.ui.inventory.poll(now, revision, &mut self.ui.ready);
     }
     pub(crate) fn disconnect(&mut self, caller: Caller) {
         self.ui.uploads.remove(&caller);
+        self.ui.inventory.disconnect(caller);
     }
     pub(crate) fn status(&mut self) -> Value {
         self.reconcile();
@@ -138,6 +154,38 @@ impl<C: Send + 'static> Bootstrap<C> {
         }
         view["revision"] = json!(self.ui.revision);
         view
+    }
+    fn scan(&mut self, id: OperationId, params: Value) -> Result<Reply, RpcFault> {
+        let now = self.clock.now();
+        if now < self.ui.scan_after
+            || self
+                .ui
+                .scan
+                .is_some_and(|id| self.ui.pending.contains_key(&id))
+        {
+            return Err(RpcFault::Busy);
+        }
+        let reply = self.dispatch(id, "discovery.scan", params, false)?;
+        let deadline = now.after(SCAN_TIMEOUT);
+        self.ui.pending.insert(id, deadline);
+        self.ui.scan = Some(id);
+        self.ui.scan_after = deadline;
+        Ok(reply)
+    }
+    fn discover_games(&mut self, id: OperationId, params: Value) -> Result<Reply, RpcFault> {
+        if self
+            .ui
+            .game_discovery
+            .is_some_and(|active| self.ui.pending.contains_key(&active))
+        {
+            return Err(RpcFault::Busy);
+        }
+        let reply = self.dispatch(id, "games.discover", params, false)?;
+        self.ui
+            .pending
+            .insert(id, self.clock.now().after(Duration::from_secs(10)));
+        self.ui.game_discovery = Some(id);
+        Ok(reply)
     }
     fn service(&mut self, request: ApplicationRequest) -> Result<Reply, RpcFault> {
         use UiMethod::*;
@@ -185,7 +233,22 @@ impl<C: Send + 'static> Bootstrap<C> {
                 target_id,
                 action,
                 params,
+                revision,
             } => {
+                if let Some(expected) = revision {
+                    let current = self
+                        .state
+                        .as_ref()
+                        .ok_or(RpcFault::Busy)?
+                        .snapshot()
+                        .revision();
+                    if expected != current {
+                        return Err(RpcFault::Conflict { current });
+                    }
+                    if self.app.config_revision() != Some(current) {
+                        return Err(RpcFault::Busy);
+                    }
+                }
                 let bindings = self.bindings();
                 self.app
                     .test_action(&target_id, &action, params, &bindings)
@@ -199,6 +262,12 @@ impl<C: Send + 'static> Bootstrap<C> {
                             Internal => RpcFault::Internal,
                         }
                     })?
+            }
+            Command::DiscoverPlugin {
+                target_id,
+                revision,
+            } => {
+                return self.discover_plugin(operation()?, request.caller, target_id, revision);
             }
             Command::SetSecret { id, value } => {
                 let value =
@@ -226,6 +295,8 @@ impl<C: Send + 'static> Bootstrap<C> {
                 )));
             }
             Command::Service { method, params } => match method {
+                DiscoveryScan => return self.scan(operation()?, params),
+                GamesDiscover => return self.discover_games(operation()?, params),
                 ProblemsList => self.status()["problems"].take(),
                 ProblemsAck => {
                     if !self
@@ -300,9 +371,12 @@ impl<C: Send + 'static> ApplicationPort for Bootstrap<C> {
                 | UiMethod::SoundsUploadChunk
                 | UiMethod::SoundsUploadFinish
                 | UiMethod::SoundsUploadCancel
+                | UiMethod::DiscoveryScan
+                | UiMethod::GamesDiscover
                 | UiMethod::SecretsSet
                 | UiMethod::SecretsDelete,
             ) => self.ui.platform,
+            Method::Ui(UiMethod::PluginsDiscover) => self.ui.inventory.available(),
             _ => true,
         }
     }

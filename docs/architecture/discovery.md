@@ -1,17 +1,45 @@
 # FilterLight device discovery
 
-FilterLight currently uses manual target setup for Webhook, Home Assistant
-and MQTT. The user supplies an endpoint and any required credentials, and
-the plugin validates and connects to that target. The target's manifest
-describes supported actions and parameter schemas. Discovery, dynamic
-capability enumeration and a discovery setup wizard are not available in
-the desktop application. Direct Tuya is a separate experiment outside the
-desktop target registry.
+## Current desktop behavior
 
-The sections below describe the design and acceptance criteria for any
-future discovery feature. The provider prototype exercises the boundary with
-synthetic observations. It does not establish live network support.
-[Offline provider experiment](../../spikes/lanwatch/)
+**Set up lights** and **Targets** support an explicit Home Assistant search. On Windows,
+`discovery.scan` asks the platform worker for a single bounded DNS-SD snapshot of
+`_home-assistant._tcp.local`. Windows supplies discovery and routing APIs. The provider
+selects at most four active, private physical Ethernet or Wi-Fi interfaces and checks
+direct routes to private IPv4 addresses. The platform returns up to twelve numeric
+HTTP suggestions. Scans have a ten-second start interval. There is no background polling,
+port sweep, automatic connection, credential transfer or persistent device registry.
+A suggestion is untrusted. Users verify the endpoint and can enter HTTPS manually.
+Manual setup also remains available for MQTT and webhooks.
+
+The WinDNS adapter limits outstanding callback registrations to sixteen. Opaque
+tokens are never reused. Late callbacks release native data without delivering
+it to a later scan. If Windows cannot confirm cancellation, the adapter keeps
+only the pinned cancellation word and retires its slot until process exit.
+This protects callback memory at the cost of reduced scan capacity. Network
+address changes cancel pending work. Mixed network profiles are excluded.
+
+`plugins.discover` receives only a saved target ID and configuration revision.
+The core resolves the enabled Home Assistant target, leases its credential through
+the existing plugin and runs the service and state reads off the actor. The worker
+deadline is five seconds. At most four lookups can run, one per target.
+The result goes only to the requesting session. It contains at most 100 bounded
+light and scene summaries. MiBoxer name matches affect ordering only. Light
+compatibility uses the execution checks for groups, availability, color, restore
+and native flash. A scene has no per-device restore guarantee. Results remain
+temporary. A changed revision invalidates the selection. Preview requests from
+the editor include the configuration revision and require explicit confirmation.
+
+The [setup guide](../testing/miboxer.md) describes the user flow. Direct Tuya is a
+separate [experiment](../testing/tuya-spike.md). The desktop wizard finds MiBoxer
+through Home Assistant. Tests exercise injected announcements, simulated server
+responses and the authenticated dashboard. Real network and device acceptance is pending.
+
+## Broader discovery design
+
+The remaining sections describe the broader provider design and acceptance criteria
+for continuous discovery, identity matching and other protocols. The
+[offline provider experiment](../../spikes/lanwatch/) exercises synthetic observations.
 
 ## Provider boundary
 
@@ -34,13 +62,12 @@ provenance. Ignore results from cancelled scans or superseded networks.
 LANwatch was rejected. Its Windows build retains mandatory packet-capture
 dependencies with optional features disabled and failed to link without
 `Packet.lib`. Capture drivers and elevation are outside the product
-boundary. For Home Assistant and MQTT, evaluate `mdns-sd` first behind
+boundary. For portable multicast discovery, evaluate `mdns-sd` first behind
 `Discoverer`. Verify selected-interface isolation, receive attribution,
 UDP 5353 coexistence and cancellation on Windows before adoption. Consider
 `ssdp-client` separately only with reliable interface binding. Prefer host
 interface facts and evaluate `netdev` only if a portable host needs it.
-All candidates require dependency review and audits. No fallback provider
-has been adopted. [Decision record](ADR.md)
+All candidates require dependency review and audits. Windows Home Assistant discovery uses WinDNS. [Decision record](ADR.md)
 
 ## Network and privacy boundaries
 

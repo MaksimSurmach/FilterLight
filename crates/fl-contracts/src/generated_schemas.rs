@@ -66,12 +66,28 @@ pub(super) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../schemas/plugins/plugin-manifest.schema.json"),
     ),
     (
+        "https://filterlight.local/schemas/rpc/filter-inspection.schema.json",
+        include_str!("../../../schemas/rpc/filter-inspection.schema.json"),
+    ),
+    (
+        "https://filterlight.local/schemas/rpc/game-discovery.schema.json",
+        include_str!("../../../schemas/rpc/game-discovery.schema.json"),
+    ),
+    (
+        "https://filterlight.local/schemas/rpc/ha-scan.schema.json",
+        include_str!("../../../schemas/rpc/ha-scan.schema.json"),
+    ),
+    (
         "https://filterlight.local/schemas/rpc/hello.schema.json",
         include_str!("../../../schemas/rpc/hello.schema.json"),
     ),
     (
         "https://filterlight.local/schemas/rpc/lagged.schema.json",
         include_str!("../../../schemas/rpc/lagged.schema.json"),
+    ),
+    (
+        "https://filterlight.local/schemas/rpc/light-inventory.schema.json",
+        include_str!("../../../schemas/rpc/light-inventory.schema.json"),
     ),
     (
         "https://filterlight.local/schemas/rpc/notification.schema.json",

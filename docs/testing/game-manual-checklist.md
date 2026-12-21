@@ -22,12 +22,14 @@ scenario IDs in the [reliability test catalogue](../architecture/reliability.md#
    that the generated file is distinct and record the checksum comparison after
    testing. Keep paths and raw checksums out of shared evidence.
 4. From the candidate checkout run `nmake check` in Developer PowerShell for
-   Visual Studio. Run both [Windows file-open smoke modes](m1-smoke.md) with
+   Visual Studio. Run both [Windows file-open smoke modes](m1-smoke.md) for each game with
    the owned test inputs and loopback recorder.
 
    ```powershell
-   pwsh -File tools/smoke.ps1 -Detector CloudFiles
-   pwsh -File tools/smoke.ps1 -Detector Oplock
+   foreach ($game in 'poe1', 'poe2') {
+       pwsh -File tools/smoke.ps1 -Detector CloudFiles -Game $game
+       pwsh -File tools/smoke.ps1 -Detector Oplock -Game $game
+   }
    ```
 
    Record one helper-to-webhook result per mode, including counts and terminal
@@ -109,6 +111,43 @@ a game has a watched file open.
 [Oplock recovery and release criteria](../architecture/reliability.md#test-catalogue-and-release-gates)
 
 ## In-game release gates
+
+### C09 — Currency, item scope and negative controls
+
+Repeat each case for each game. Record the game, filter revision, effective
+detector, observation time, owned file opens, verified events and trace outcome.
+Keep the other game closed. Use a disposable profile and a game-specific
+`LogOnly` pipeline with no external actions. Only a human player operates the
+game. Never risk valuable currency or use a public zone for an inventory test.
+
+1. **Discovery.** With both clients closed, open setup and record the games,
+   folders and saved selections. Repeat with one client running. A secondary
+   Steam library should be found even when the registry location is blank.
+   If the saved setting is `None`, require an explicit local choice. Check
+   the original checksum and record the previous selection before proceeding.
+2. **Class rule.** Inspect the local source and search for the Currency class.
+   Check its other conditions and rule order. Bind a distinct event, generate
+   a separate copy and compare the files. A class-only edit should change
+   just its sound. For unsupported original audio, record the failure, then
+   repeat with the bundled sound. Confirm the original remains byte-identical.
+3. **Load control.** The player selects the generated copy and confirms a
+   successful load in the game. Reload twice without any new items. Expect
+   zero actionable drops. Record probe opens separately as in C11.
+4. **Positive control.** In a safe private area where the game permits it,
+   the player drops one common, expendable currency item and recovers it.
+   If manual drops are disallowed or suppressed, record that and use a
+   natural matching drop separately. Expect one verified event for the
+   correct game and binding, one matching trace and no external action.
+   Repeat with an unrelated non-currency item. Expect zero currency events.
+5. **Single item.** Use a disposable exact two-value `BaseType` rule for
+   two inexpensive currency types supported by that game. Isolate one
+   value, leaving the other unbound, and generate a fresh copy. The player
+   repeats the load control and tests both types in separate windows.
+   Expect one event only for the isolated value. A class-only source does
+   not provide an item-specific rule. Record fixture results separately.
+6. **Recovery.** Restore the previous game selection through the game UI,
+   close the client, stop the test profile and verify the source checksum.
+   Mark any case lacking a witnessed drop or matching trace unverified.
 
 ### C11 — Filter reload without false drops
 

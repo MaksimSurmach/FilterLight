@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://filterlight.local/schemas/rpc/light-inventory.schema.json",
+  "title": "LightInventory",
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "title": "DiscoveredEntity",
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "pattern": "^(light|scene)\\.[a-z0-9_]+$",
+            "maxLength": 255
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 96
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^(light|scene)$"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "color": {
+            "type": "boolean"
+          },
+          "restore": {
+            "type": "boolean"
+          },
+          "flash": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "entityId",
+          "name",
+          "kind",
+          "available",
+          "color",
+          "restore",
+          "flash",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities",
+    "truncated"
+  ],
+  "additionalProperties": false
+}

@@ -26,6 +26,7 @@ const PRIVATE: &str = "synthetic-private-http-token";
 struct App {
     names: Vec<&'static str>,
     last_operation: Option<OperationId>,
+    last_test_revision: Option<Revision>,
     revision: u64,
     now: MonoTime,
     mode: ExecutionMode,
@@ -47,6 +48,8 @@ impl ApplicationPort for App {
                 | "core.init"
                 | "diagnostics.export"
                 | "secrets.set"
+                | "discovery.scan"
+                | "plugins.discover"
                 | "pipeline.testEvent"
                 | "plugins.testAction"
         )
@@ -115,7 +118,16 @@ impl ApplicationPort for App {
                     "echo":PRIVATE
                 })))
             }
-            Command::TestEvent(_) | Command::TestAction { .. } => Ok(ApplicationReply::Pending),
+            Command::TestEvent(_) => Ok(ApplicationReply::Pending),
+            Command::TestAction { revision, .. } => {
+                self.last_test_revision = revision;
+                Ok(ApplicationReply::Pending)
+            }
+            Command::DiscoverPlugin { .. }
+            | Command::Service {
+                method: fl_contracts::generated::UiMethod::DiscoveryScan,
+                ..
+            } => Ok(ApplicationReply::Pending),
             _ => Err(RpcFault::Internal),
         }
     }
@@ -275,6 +287,64 @@ fn canonical_ui_inventory_and_controller_allowlist_match() {
         let method: fl_contracts::generated::UiMethod =
             serde_json::from_value(name.clone()).unwrap();
         assert_eq!(Method::Ui(method).name(), name.as_str().unwrap());
+    }
+}
+
+#[test]
+fn discovery_requests_and_results_are_closed_and_scoped_to_the_owner() {
+    let mut controller = Controller::new().unwrap();
+    let mut app = App::default();
+    let owner = ui(1);
+    for (name, params) in [
+        ("discovery.scan", json!({"url":"http://192.168.3.15:8123"})),
+        ("plugins.discover", json!({"targetId":"ha"})),
+        (
+            "plugins.discover",
+            json!({"targetId":"ha","revision":1,"token":PRIVATE}),
+        ),
+        ("plugins.discover", json!({"targetId":"a/b","revision":1})),
+        (
+            "plugins.discover",
+            json!({"targetId":"ha","revision":9007199254740992_u64}),
+        ),
+    ] {
+        let response = call(&mut controller, &mut app, owner, name, params);
+        assert_eq!(response["error"]["data"]["code"], "rpc.invalid_params");
+        assert!(!response.to_string().contains(PRIVATE));
+    }
+    assert!(app.names.is_empty());
+
+    let scan = json!({"urls":["http://192.168.3.15:8123"]});
+    let inventory = json!({"entities":[{"entityId":"light.desk","name":"Desk","kind":"light",
+        "available":true,"color":true,"restore":true,"flash":false,"reason":"ready"}],"truncated":false});
+    for (method, params, result) in [
+        ("discovery.scan", json!({}), scan),
+        (
+            "plugins.discover",
+            json!({"targetId":"ha","revision":1}),
+            inventory,
+        ),
+    ] {
+        let receipt = call(&mut controller, &mut app, owner, method, params.clone());
+        assert!(controller.complete_operation(app.last_operation.unwrap(), Ok(result.clone())));
+        assert!(controller.drain_notifications(ui(2), 8).is_empty());
+        let completed = controller.drain_notifications(owner, 8);
+        assert_eq!(
+            completed[0]["params"]["operationId"],
+            receipt["result"]["operationId"]
+        );
+        assert_eq!(completed[0]["params"]["result"], result);
+
+        call(&mut controller, &mut app, owner, method, params);
+        let mut malformed = result;
+        malformed["authorization"] = json!(PRIVATE);
+        assert!(controller.complete_operation(app.last_operation.unwrap(), Ok(malformed)));
+        let rejected = controller.drain_notifications(owner, 8);
+        assert_eq!(
+            rejected[0]["params"]["error"]["data"]["code"],
+            "rpc.internal"
+        );
+        assert!(!rejected[0].to_string().contains(PRIVATE));
     }
 }
 
@@ -545,6 +615,57 @@ fn explicit_test_requires_confirmation_and_cannot_bypass_suppression() {
     );
     assert!(live["result"]["operationId"].is_string());
     assert_eq!(app.names, ["pipeline.testEvent"]);
+}
+
+#[test]
+fn test_action_accepts_only_an_optional_json_safe_revision() {
+    let mut controller = Controller::new().unwrap();
+    let mut app = App::default();
+    let params = json!({"targetId":"ha","action":"fire_event","params":{},"confirmed":true});
+    for revision in [
+        json!(null),
+        json!(false),
+        json!("1"),
+        json!(-1),
+        json!(1.5),
+        json!(9_007_199_254_740_992_u64),
+    ] {
+        let mut guarded = params.clone();
+        guarded["revision"] = revision;
+        let reply = call(
+            &mut controller,
+            &mut app,
+            ui(1),
+            "plugins.testAction",
+            guarded,
+        );
+        assert_eq!(reply["error"]["data"]["code"], "rpc.invalid_params");
+        assert_eq!(reply["error"]["data"]["paths"], json!(["/revision"]));
+    }
+    assert!(app.names.is_empty());
+
+    for revision in [0, 9_007_199_254_740_991] {
+        let mut guarded = params.clone();
+        guarded["revision"] = json!(revision);
+        let reply = call(
+            &mut controller,
+            &mut app,
+            ui(1),
+            "plugins.testAction",
+            guarded,
+        );
+        assert!(reply["result"]["operationId"].is_string());
+        assert_eq!(app.last_test_revision, Some(Revision(revision)));
+    }
+    let legacy = call(
+        &mut controller,
+        &mut app,
+        ui(1),
+        "plugins.testAction",
+        params,
+    );
+    assert!(legacy["result"]["operationId"].is_string());
+    assert_eq!(app.last_test_revision, None);
 }
 
 #[test]

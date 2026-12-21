@@ -42,6 +42,8 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     private Task? systemPump;
     private Task? callbackPump;
     private Task? platformPump;
+    private readonly Func<CancellationToken, Task<string[]>> findHomeAssistant;
+    private readonly Func<CancellationToken, Task<Platform.Discovery.GameDiscoveryFacts>> findGames;
     private Task? producerStop;
     private IProcessFacts? processFacts;
     private JsonElement committed;
@@ -55,13 +57,17 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
 
     internal HostApplication(Func<Action<JsonElement>, ICoreClient> createCore, IConfigStore config, ISecretStore secrets,
         IGameSources sources, string assets, Func<IEnumerable<string>, IProcessFacts> makeProcessFacts,
-        Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem = null)
+        Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem = null,
+        Func<CancellationToken, Task<string[]>>? findHomeAssistant = null,
+        Func<CancellationToken, Task<Platform.Discovery.GameDiscoveryFacts>>? findGames = null)
     {
         this.config = config;
         this.sources = sources;
         this.assets = assets;
         this.makeProcessFacts = makeProcessFacts;
         this.watchSystem = watchSystem;
+        this.findHomeAssistant = findHomeAssistant ?? new Platform.Discovery.HomeAssistantDiscovery().FindAsync;
+        this.findGames = findGames ?? new Platform.Discovery.GameDiscovery(assets).FindAsync;
         core = createCore(OnNotification);
         rpc = new HostRpc(core);
         callbacks = new HostCallbacks(config, secrets, rpc, () => Volatile.Read(ref processFacts), TrustedProcess);

@@ -2,6 +2,7 @@
 
 mod capability;
 mod input;
+mod inventory;
 mod led;
 mod registration;
 mod transport;
@@ -206,6 +207,27 @@ impl<T: HaTransport + 'static> HomeAssistantPlugin<T> {
             let token = worker.token(&settings, deadline).await?;
             worker.status(&settings, token, deadline).await
         })
+    }
+
+    /// Read a bounded entity and service projection from a confirmed, saved target.
+    pub async fn inventory(
+        &self,
+        settings: ValidateContext,
+        deadline: MonoTime,
+    ) -> Result<serde_json::Value, PluginFault> {
+        let target = Target {
+            settings: Settings::parse(&settings).map_err(|_| INVALID_CONFIGURATION)?,
+            observations: Mutex::default(),
+        };
+        let services = self
+            .worker
+            .read(&target, Operation::Services, deadline)
+            .await?;
+        let states = self
+            .worker
+            .read(&target, Operation::States, deadline)
+            .await?;
+        inventory::project(&services.evidence, &states.evidence)
     }
 }
 

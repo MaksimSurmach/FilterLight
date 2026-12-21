@@ -1,8 +1,29 @@
 use fl_engine::filters::*;
-use fl_rpc::bootstrap::{Fault, Result, encode, text};
+use fl_rpc::bootstrap::{Fault, Result, encode, number, text};
 use serde_json::{Value, json};
 
 pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
+    const PAGE: usize = 128;
+    let query = match p.get("query") {
+        None => "",
+        Some(query) => query
+            .as_str()
+            .filter(|value| value.chars().count() <= 128 && !value.chars().any(char::is_control))
+            .ok_or(Fault::Invalid)?,
+    };
+    let kind = match p.get("kind") {
+        None => None,
+        Some(kind) => Some(match kind.as_str() {
+            Some("item") => SelectorKind::Item,
+            Some("class") => SelectorKind::Class,
+            _ => return Err(Fault::Invalid),
+        }),
+    };
+    let offset = if p.get("blockOffset").is_some() {
+        usize::try_from(number(p, "blockOffset")?).map_err(|_| Fault::Invalid)?
+    } else {
+        0
+    };
     let game = text(p, "game")?;
     let filter = &config["filters"][game];
     if p["revision"] != config["revision"] || filter.is_null() {
@@ -18,10 +39,34 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
         local.as_deref().ok_or(Fault::Invalid)?
     };
     let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
-    let blocks=document.blocks().iter().map(|b|json!({
+    let blocks=document.blocks().get(offset..).unwrap_or_default().iter().take(PAGE).map(|b|json!({
         "blockId":b.id(),"line":b.line(),"kind":format!("{:?}",b.kind()),"bindable":b.binding_fault().is_none()
     })).collect::<Vec<_>>();
-    Ok(json!({"blocks":blocks,"importLines":document.import_lines()}))
+    let next = offset + blocks.len();
+    let imports = document.import_lines();
+    let (suggestions, suggestions_truncated) = document.suggest(query, kind);
+    let suggestions = suggestions.into_iter().map(|row| {
+        let mut suggestion = json!({
+            "blockId": row.block_id, "line": row.line, "kind": row.kind.as_str(),
+            "value": row.value, "valueCount": row.value_count, "otherConditions": row.other_conditions,
+            "ambiguous": row.ambiguous, "continues": row.continues,
+            "match": if row.exact { "exact" } else { "contains" },
+            "suggestedEvent": row.suggested_event
+        });
+        if let Some(id) = row.specific_block_id {
+            suggestion["specificBlockId"] = json!(id);
+        }
+        suggestion
+    }).collect::<Vec<_>>();
+    let mut page = json!({
+        "blocks": blocks, "importLines": &imports[..imports.len().min(PAGE)],
+        "suggestions": suggestions, "suggestionsTruncated": suggestions_truncated,
+        "importsTruncated": imports.len() > PAGE
+    });
+    if next < document.blocks().len() {
+        page["nextBlockOffset"] = json!(next);
+    }
+    Ok(page)
 }
 
 pub(super) fn plan(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
@@ -89,4 +134,81 @@ pub(super) fn plan(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<
     Ok(
         json!({"filename":destination.filename(),"sourceSha256":source,"filter":encode(&plan.render(original).map_err(|_|Fault::Invalid)?),"sounds":prepared}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fl_contracts::SchemaValidator;
+    use std::fmt::Write as _;
+
+    fn config() -> Value {
+        json!({"revision":3,"filters":{"poe1":{"source":{"kind":"local"}}}})
+    }
+
+    #[test]
+    fn inspection_searches_past_the_manual_page_and_keeps_wire_size_bounded() {
+        let label = "A".repeat(115);
+        let mut source = String::new();
+        for index in 0..340 {
+            writeln!(
+                source,
+                "Show\n  BaseType == \"{label} {index:03}\" \"{label} B{index:03}\"\nImport \"other.filter\""
+            ).unwrap();
+        }
+        source.push_str("Show\n  Class Currency\n  BaseType == \"Late Label\" \"Other Label\"\n");
+        let request = json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter"});
+        let result = inspect(&config(), &request, Some(source.clone().into_bytes())).unwrap();
+        assert_eq!(result["blocks"].as_array().unwrap().len(), 128);
+        assert_eq!(result["nextBlockOffset"], 128);
+        assert_eq!(result["suggestions"].as_array().unwrap().len(), 40);
+        assert_eq!(result["suggestionsTruncated"], true);
+        assert_eq!(result["importsTruncated"], true);
+        assert!(serde_json::to_vec(&result).unwrap().len() < 40960);
+        fl_contracts::ContractValidator::new()
+            .unwrap()
+            .validate(
+                "https://filterlight.local/schemas/rpc/filter-inspection.schema.json",
+                &result,
+            )
+            .unwrap();
+
+        let mut request = request;
+        request["query"] = json!("Late Label");
+        request["kind"] = json!("item");
+        request["blockOffset"] = json!(256);
+        let later = inspect(&config(), &request, Some(source.into_bytes())).unwrap();
+        let row = &later["suggestions"][0];
+        assert_eq!(later["suggestions"].as_array().unwrap().len(), 1);
+        assert_eq!(later["suggestionsTruncated"], false);
+        assert_eq!(row["value"], "Late Label");
+        assert_eq!(row["suggestedEvent"], "late-label");
+        assert!(
+            row["specificBlockId"]
+                .as_str()
+                .unwrap()
+                .starts_with("specific-v1-")
+        );
+        assert_eq!(later["blocks"].as_array().unwrap().len(), 85);
+        assert!(later.get("nextBlockOffset").is_none());
+    }
+
+    #[test]
+    fn inspection_rejects_malformed_search_fields() {
+        for (key, value) in [
+            ("query", json!(null)),
+            ("query", json!("\n")),
+            ("query", json!("x".repeat(129))),
+            ("kind", json!("BaseType")),
+            ("blockOffset", json!(-1)),
+            ("blockOffset", json!(9007199254740992_u64)),
+        ] {
+            let mut request = json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter"});
+            request[key] = value;
+            assert_eq!(
+                inspect(&config(), &request, Some(b"Show".to_vec())),
+                Err(Fault::Invalid)
+            );
+        }
+    }
 }

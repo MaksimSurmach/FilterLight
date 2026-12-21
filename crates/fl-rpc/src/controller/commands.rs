@@ -39,6 +39,11 @@ pub enum Command {
         target_id: String,
         action: String,
         params: Value,
+        revision: Option<Revision>,
+    },
+    DiscoverPlugin {
+        target_id: String,
+        revision: Revision,
     },
     SetSecret {
         id: String,
@@ -113,6 +118,15 @@ pub(super) fn prepare(
             let patch = ConfigPatch::from_json(operations)?;
             Ok(Command::ConfigPatch { revision, patch })
         }
+        UiMethod::PluginsDiscover => {
+            shape(&params, &["targetId", "revision"], &[])?;
+            let target_id = identifier(&params, "targetId")?.to_owned();
+            let revision = Revision(integer(&params, "revision", 0..=MAX_SAFE_INTEGER)?);
+            Ok(Command::DiscoverPlugin {
+                target_id,
+                revision,
+            })
+        }
         UiMethod::AppPause => {
             empty(&params)?;
             Ok(Command::Pause)
@@ -142,12 +156,20 @@ pub(super) fn prepare(
             )?))
         }
         UiMethod::PluginsTestAction => {
-            shape(&params, &["targetId", "action", "params", "confirmed"], &[])?;
+            shape(
+                &params,
+                &["targetId", "action", "params", "confirmed"],
+                &["revision"],
+            )?;
             if !field::<bool>(&params, "confirmed")? {
                 return Err(RpcFault::invalid("/confirmed"));
             }
             let target_id = identifier(&params, "targetId")?.to_owned();
             let action = identifier(&params, "action")?.to_owned();
+            let revision = params
+                .get("revision")
+                .map(|_| integer(&params, "revision", 0..=MAX_SAFE_INTEGER).map(Revision))
+                .transpose()?;
             let params = take(&mut params, "params")?;
             if !params.is_object() {
                 return Err(RpcFault::invalid("/params"));
@@ -156,6 +178,7 @@ pub(super) fn prepare(
                 target_id,
                 action,
                 params,
+                revision,
             })
         }
         UiMethod::SecretsSet => {
@@ -212,6 +235,7 @@ fn service_params(
     validator: &impl SchemaValidator,
 ) -> Result<(), RpcFault> {
     match method {
+        UiMethod::DiscoveryScan | UiMethod::GamesDiscover => empty(fields),
         UiMethod::ProblemsList | UiMethod::HealthCheckAll | UiMethod::PluginsList => empty(fields),
         UiMethod::ProblemsAck => {
             shape(fields, &["problemId"], &[])?;
@@ -232,9 +256,23 @@ fn service_params(
             field::<WireGame>(fields, "game").map(|_| ())
         }
         UiMethod::FiltersInspect => {
-            shape(fields, &["game", "path"], &[])?;
+            shape(fields, &["game", "path"], &["query", "kind", "blockOffset"])?;
             field::<WireGame>(fields, "game")?;
-            nonempty(fields, "path").map(|_| ())
+            nonempty(fields, "path")?;
+            if fields.contains_key("query") {
+                let query: String = field(fields, "query")?;
+                if query.chars().count() > 128 || query.chars().any(char::is_control) {
+                    return Err(RpcFault::invalid("/query"));
+                }
+            }
+            if fields.contains_key("kind") && !matches!(nonempty(fields, "kind")?, "item" | "class")
+            {
+                return Err(RpcFault::invalid("/kind"));
+            }
+            if fields.contains_key("blockOffset") {
+                integer(fields, "blockOffset", 0..=MAX_SAFE_INTEGER)?;
+            }
+            Ok(())
         }
         UiMethod::SoundsImport => {
             shape(fields, &["game", "eventName", "path"], &[])?;
@@ -398,6 +436,8 @@ pub(super) fn can_pend(method: &Method) -> bool {
         method,
         Method::Ui(
             UiMethod::ConfigPatch
+                | UiMethod::DiscoveryScan
+                | UiMethod::GamesDiscover
                 | UiMethod::HealthCheck
                 | UiMethod::HealthCheckAll
                 | UiMethod::SourcesRecheck
@@ -410,6 +450,7 @@ pub(super) fn can_pend(method: &Method) -> bool {
                 | UiMethod::SoundsPreview
                 | UiMethod::SoundsRestore
                 | UiMethod::PluginsValidate
+                | UiMethod::PluginsDiscover
                 | UiMethod::PluginsTestAction
                 | UiMethod::PipelineTestEvent
                 | UiMethod::SecretsSet

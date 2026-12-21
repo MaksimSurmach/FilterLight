@@ -3,7 +3,7 @@ use fl_contracts::generated::UiMethod;
 use fl_domain::ids::OperationId;
 use fl_rpc::{
     ApplicationReply as Reply, Caller, RpcFault,
-    bootstrap::{bytes, number, text},
+    bootstrap::{bytes, game_discovery, number, text},
 };
 
 pub(super) struct Upload {
@@ -15,12 +15,17 @@ pub(super) struct Upload {
 }
 
 impl Services {
-    pub fn complete(&mut self, p: &Value) -> Result<Value, Fault> {
+    pub fn complete(&mut self, p: &Value, document: &Value) -> Result<Value, Fault> {
         let id = OperationId(number(p, "operationId")?);
         if self.pending.remove(&id).is_none() {
             return Ok(json!({"ignored":true}));
         }
+        let is_game_discovery = self
+            .game_discovery
+            .take_if(|operation| *operation == id)
+            .is_some();
         let result = match (p.get("result"), p.get("error")) {
+            (Some(value), None) if is_game_discovery => game_discovery::project(value, document),
             (Some(value), None) => Ok(value.clone()),
             (None, Some(err)) if err["code"] == "rpc.invalid_params" => {
                 Err(RpcFault::invalid("/params"))

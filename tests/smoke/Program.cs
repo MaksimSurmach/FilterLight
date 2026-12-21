@@ -18,13 +18,13 @@ internal static class Program
     private const int SampleWorkers = 6;
 
     private static Task<int> Main(string[] args) =>
-        args is ["--reader", var root, var token] ? Task.FromResult(ReadOwnedSound(root, token)) : RunFixtureAsync(args);
+        args is ["--reader", var root, var token, var game] ? Task.FromResult(ReadOwnedSound(root, token, game)) : RunFixtureAsync(args);
 
     private static async Task<int> RunFixtureAsync(string[] args)
     {
-        if (args is not ["cloudfiles" or "oplock"])
+        if (args is not (["cloudfiles" or "oplock"] or ["cloudfiles" or "oplock", "poe1" or "poe2"]))
         {
-            Console.Error.WriteLine("Specify cloudfiles or oplock.");
+            Console.Error.WriteLine("Specify cloudfiles or oplock and optionally poe1 or poe2.");
             return 2;
         }
         try
@@ -35,7 +35,7 @@ internal static class Program
             ThreadPool.GetMaxThreads(out _, out int maxIo);
             Require(ThreadPool.SetMinThreads(SampleWorkers, minIo) && ThreadPool.SetMaxThreads(SampleWorkers, maxIo),
                 "fixture worker bounds");
-            using var profile = new SmokeProfile();
+            using var profile = new SmokeProfile(args.Length == 2 ? args[1] : "poe1");
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
             return await RunAsync(profile, args[0], timeout.Token);
         }
@@ -59,7 +59,7 @@ internal static class Program
         }, ct)));
     }
 
-    private static int ReadOwnedSound(string root, string token)
+    private static int ReadOwnedSound(string root, string token, string game)
     {
         try
         {
@@ -70,7 +70,7 @@ internal static class Program
             if (path is null) return 2;
             while (Console.ReadLine() == "open")
             {
-                var owned = SmokeProfile.ValidateSound(root, token, path);
+                var owned = SmokeProfile.ValidateSound(root, token, path, game);
                 using (var file = File.Open(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
                     if (file.ReadByte() != 'R') return 3;
                 Console.WriteLine("read");
@@ -90,7 +90,7 @@ internal static class Program
         File.Copy(Path.Combine(AppContext.BaseDirectory, "FilterLight.Tests.exe"), executable);
         return Process.Start(new ProcessStartInfo(executable)
         {
-            ArgumentList = { "--reader", profile.Root, profile.Token },
+            ArgumentList = { "--reader", profile.Root, profile.Token, profile.Game },
             CreateNoWindow = true,
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -100,6 +100,7 @@ internal static class Program
 
     private static async Task<int> RunAsync(SmokeProfile profile, string mode, CancellationToken ct)
     {
+        var game = profile.Game;
         var root = profile.Root;
         var install = Path.Combine(root, "fixture");
         using var reader = StartReader(profile, install, "PathOfExile.exe");
@@ -113,17 +114,17 @@ internal static class Program
             var originalBytes = "Show\n"u8.ToArray();
             await File.WriteAllBytesAsync(original, originalBytes, ct);
             var sounds = Path.Combine(root, "sounds");
-            using var recorder = new Recorder();
+            using var recorder = new Recorder(game);
             var config = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 schemaVersion = 1,
                 revision = 1,
                 commitId = "fixture",
-                games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = games } },
-                sources = new { poe1 = new { filterSound = new { mode }, soundsDir = sounds, clientLog = new { enabled = false }, checkGameSettings = false } },
-                filters = new
+                games = new Dictionary<string, object> { [game] = new { enabled = true, installPath = install, myGamesPath = games } },
+                sources = new Dictionary<string, object> { [game] = new { filterSound = new { mode }, soundsDir = sounds, clientLog = new { enabled = false }, checkGameSettings = false } },
+                filters = new Dictionary<string, object>
                 {
-                    poe1 = new
+                    [game] = new
                     {
                         source = new { kind = "local", path = original },
                         generatedName = "test.filter",
@@ -131,7 +132,7 @@ internal static class Program
                     }
                 },
                 targets = new[] { new { id = "local", name = "Recorder", plugin = "webhook", config = new { url = recorder.Endpoint } } },
-                pipelines = new[]{new{id="drops",name="Fixture",trigger=new{type="drop"},stages=new object[]{
+                pipelines = new[]{new{id="drops",name="Fixture",trigger=new{type="drop",game},stages=new object[]{
                     new{stageId="game",use="require_game_session"},new{stageId="batch",use="coalesce",windowMs=750,edge="trailing",groupBy="name"}
                 },actions=new[]{new {target="local",action="post",@params=new{}}}}}
             });
@@ -162,7 +163,7 @@ internal static class Program
                         Console.WriteLine($"UNVERIFIED {mode} environment cannot arm requested detector");
                         return 3;
                     }
-                    Require(view.GetProperty("sources"u8).EnumerateArray().Any(s => s.GetProperty("detector"u8).GetString() == mode), "detector activation");
+                    Require(view.GetProperty("sources"u8).EnumerateArray().Any(s => s.GetProperty("game"u8).GetString() == game && s.GetProperty("detector"u8).GetString() == mode), "detector activation");
                     var sound = Directory.EnumerateFiles(sounds, "currency.wav", SearchOption.AllDirectories).Single(p => Path.GetFileName(Path.GetDirectoryName(p)) == (mode == "oplock" ? "plain" : "cloudfiles"));
                     activeSound ??= sound;
                     Require(sound.Equals(activeSound, StringComparison.OrdinalIgnoreCase), "active generation changed on restart");
@@ -170,7 +171,7 @@ internal static class Program
                     {
                         await reader.StandardInput.WriteLineAsync(sound);
                         await foreign.StandardInput.WriteLineAsync(sound);
-                        await ExerciseAsync(reader, foreign, facts, rpc, recorder, mode, ct);
+                        await ExerciseAsync(reader, foreign, facts, rpc, recorder, mode, game, ct);
                     }
                     await host.StopAsync(TimeSpan.FromSeconds(8));
                     Require(core!.FinalHealth == CoreStatus.Ok, "core shutdown");
@@ -194,7 +195,7 @@ internal static class Program
                 Console.WriteLine($"Stopped cleanly, handles {finalHandles}, threads {current.Threads.Count}, managed pool {ThreadPool.ThreadCount}");
             }
             Require(recorder.Requests == 4 && !recorder.Pending, "unexpected webhook request");
-            Console.WriteLine($"Verified {mode} warmupCycles={warmupCycles} measuredCycles={MeasuredCycles} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
+            Console.WriteLine($"Verified {mode} game={game} warmupCycles={warmupCycles} measuredCycles={MeasuredCycles} webhookRequests={recorder.Requests} originalUnchanged=true audioIntact=true");
             Require(finalHandles <= baselineHandles + HandleAllowance, $"retained handles (baseline {baselineHandles}, final {finalHandles}, allowance {HandleAllowance})");
             Console.WriteLine($"PASS {mode}");
             return 0;
@@ -226,7 +227,7 @@ internal static class Program
         throw new InvalidOperationException(component);
     }
 
-    private static async Task ExerciseAsync(Process reader, Process foreign, ReaderFacts facts, HostRpc rpc, Recorder recorder, string mode, CancellationToken ct)
+    private static async Task ExerciseAsync(Process reader, Process foreign, ReaderFacts facts, HostRpc rpc, Recorder recorder, string mode, string game, CancellationToken ct)
     {
         async Task<JsonElement> UntilAsync(string step, Func<JsonElement, bool> predicate)
         {
@@ -276,7 +277,7 @@ internal static class Program
         // Oplock has no PID. With no verified session the native open must be rejected.
         if (mode == "oplock") await VerifyRejectedAsync(initial, "game_not_running");
         facts.Enabled = true;
-        var running = await UntilAsync("registered session", v => v.GetProperty("games"u8)[0].GetProperty("sessions"u8).GetArrayLength() == 1);
+        var running = await UntilAsync("registered session", v => v.GetProperty("games"u8).EnumerateArray().Single(row => row.GetProperty("game"u8).GetString() == game).GetProperty("sessions"u8).GetArrayLength() == 1);
         if (mode == "cloudfiles") await VerifyRejectedAsync(running, "foreign_process");
         var started = Stopwatch.GetTimestamp();
         await OpenAsync(1);

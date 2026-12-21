@@ -1,0 +1,15 @@
+{
+  "entities": [
+    {
+      "entityId": "switch.socket",
+      "name": "MiBoxer Desk",
+      "kind": "light",
+      "available": true,
+      "color": true,
+      "restore": true,
+      "flash": false,
+      "reason": "ready"
+    }
+  ],
+  "truncated": false
+}

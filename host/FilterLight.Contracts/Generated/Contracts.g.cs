@@ -1782,6 +1782,148 @@ namespace FilterLight.Contracts.Generated
         public required long Version { get; set; }
     }
 
+    public partial class FilterRulePage
+    {
+        [JsonRequired]
+        [JsonPropertyName("blocks")]
+        public required InspectedRule[] Blocks { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("importLines")]
+        public required long[] ImportLines { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("importsTruncated")]
+        public bool? ImportsTruncated { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("nextBlockOffset")]
+        public long? NextBlockOffset { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("suggestions")]
+        public RuleSuggestion[]? Suggestions { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("suggestionsTruncated")]
+        public bool? SuggestionsTruncated { get; set; }
+    }
+
+    public partial class InspectedRule
+    {
+        [JsonRequired]
+        [JsonPropertyName("bindable")]
+        public required bool Bindable { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("blockId")]
+        public required string BlockId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("kind")]
+        public required string Kind { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("line")]
+        public required long Line { get; set; }
+    }
+
+    public partial class RuleSuggestion
+    {
+        [JsonRequired]
+        [JsonPropertyName("ambiguous")]
+        public required bool Ambiguous { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("blockId")]
+        public required string BlockId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("continues")]
+        public required bool Continues { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("kind")]
+        public required string Kind { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("line")]
+        public required long Line { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("match")]
+        public required string Match { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("otherConditions")]
+        public required bool OtherConditions { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("specificBlockId")]
+        public string? SpecificBlockId { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("suggestedEvent")]
+        public string? SuggestedEvent { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("value")]
+        public required string Value { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("valueCount")]
+        public required long ValueCount { get; set; }
+    }
+
+    public partial class GameDiscoveryResult
+    {
+        [JsonRequired]
+        [JsonPropertyName("games")]
+        public required DiscoveredGame[] Games { get; set; }
+    }
+
+    public partial class DiscoveredGame
+    {
+        [JsonRequired]
+        [JsonPropertyName("filterPath")]
+        public required string? FilterPath { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("filterPaths")]
+        public required string[] FilterPaths { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("filterSelection")]
+        public required string FilterSelection { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("game")]
+        public required string Game { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("installPath")]
+        public required string? InstallPath { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("installPaths")]
+        public required string[] InstallPaths { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("installStatus")]
+        public required string InstallStatus { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("myGamesPath")]
+        public required string? MyGamesPath { get; set; }
+    }
+
+    public partial class HaScan
+    {
+        [JsonRequired]
+        [JsonPropertyName("urls")]
+        public required string[] Urls { get; set; }
+    }
+
     public partial class HelloResult
     {
         [JsonRequired]
@@ -1798,6 +1940,52 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("missed")]
         public required long Missed { get; set; }
+    }
+
+    public partial class LightInventory
+    {
+        [JsonRequired]
+        [JsonPropertyName("entities")]
+        public required DiscoveredEntity[] Entities { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("truncated")]
+        public required bool Truncated { get; set; }
+    }
+
+    public partial class DiscoveredEntity
+    {
+        [JsonRequired]
+        [JsonPropertyName("available")]
+        public required bool Available { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("color")]
+        public required bool Color { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("entityId")]
+        public required string EntityId { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("flash")]
+        public required bool Flash { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("kind")]
+        public required string Kind { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("reason")]
+        public required string Reason { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("restore")]
+        public required bool Restore { get; set; }
     }
 
     public partial class RpcNotification
@@ -1986,7 +2174,7 @@ namespace FilterLight.Contracts.Generated
     /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
     /// authorization checks still apply.
     /// </summary>
-    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiagnosticsExport, FiltersGenerate, FiltersInspect, FiltersRegenerate, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
+    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiagnosticsExport, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
 
     public partial struct ContextFlag
     {
@@ -4336,12 +4524,16 @@ namespace FilterLight.Contracts.Generated
                     return UiMethodEnum.CoreHello;
                 case "diagnostics.export":
                     return UiMethodEnum.DiagnosticsExport;
+                case "discovery.scan":
+                    return UiMethodEnum.DiscoveryScan;
                 case "filters.generate":
                     return UiMethodEnum.FiltersGenerate;
                 case "filters.inspect":
                     return UiMethodEnum.FiltersInspect;
                 case "filters.regenerate":
                     return UiMethodEnum.FiltersRegenerate;
+                case "games.discover":
+                    return UiMethodEnum.GamesDiscover;
                 case "health.check":
                     return UiMethodEnum.HealthCheck;
                 case "health.checkAll":
@@ -4350,6 +4542,8 @@ namespace FilterLight.Contracts.Generated
                     return UiMethodEnum.PipelineDryRun;
                 case "pipeline.testEvent":
                     return UiMethodEnum.PipelineTestEvent;
+                case "plugins.discover":
+                    return UiMethodEnum.PluginsDiscover;
                 case "plugins.list":
                     return UiMethodEnum.PluginsList;
                 case "plugins.testAction":
@@ -4424,6 +4618,9 @@ namespace FilterLight.Contracts.Generated
                 case UiMethodEnum.DiagnosticsExport:
                     JsonSerializer.Serialize(writer, "diagnostics.export", options);
                     return;
+                case UiMethodEnum.DiscoveryScan:
+                    JsonSerializer.Serialize(writer, "discovery.scan", options);
+                    return;
                 case UiMethodEnum.FiltersGenerate:
                     JsonSerializer.Serialize(writer, "filters.generate", options);
                     return;
@@ -4432,6 +4629,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case UiMethodEnum.FiltersRegenerate:
                     JsonSerializer.Serialize(writer, "filters.regenerate", options);
+                    return;
+                case UiMethodEnum.GamesDiscover:
+                    JsonSerializer.Serialize(writer, "games.discover", options);
                     return;
                 case UiMethodEnum.HealthCheck:
                     JsonSerializer.Serialize(writer, "health.check", options);
@@ -4444,6 +4644,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case UiMethodEnum.PipelineTestEvent:
                     JsonSerializer.Serialize(writer, "pipeline.testEvent", options);
+                    return;
+                case UiMethodEnum.PluginsDiscover:
+                    JsonSerializer.Serialize(writer, "plugins.discover", options);
                     return;
                 case UiMethodEnum.PluginsList:
                     JsonSerializer.Serialize(writer, "plugins.list", options);

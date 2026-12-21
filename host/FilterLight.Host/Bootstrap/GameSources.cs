@@ -23,7 +23,7 @@ internal interface IGameSources
 
 internal interface IPlatformGameAssets
 {
-    Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct);
+    Task<JsonElement> InspectAsync(GameSettings game, long revision, JsonElement options, HostRpc rpc, CancellationToken ct);
     Task<SourceStart> ReplaceAsync(GameSettings game, ulong generation, long revision, bool publish, HostRpc rpc, CancellationToken ct);
     Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct);
     Task RestoreAsync(GameSettings game, string detector, string eventName, CancellationToken ct);
@@ -96,15 +96,19 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
     }
 
-    public async Task<JsonElement> InspectAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
+    public async Task<JsonElement> InspectAsync(GameSettings game, long revision, JsonElement options, HostRpc rpc, CancellationToken ct)
     {
         await UploadFilterAsync(game.OriginalFilter, rpc, ct).ConfigureAwait(false);
-        return await rpc.CallAsync("filters.inspect_uploaded", new()
+        Dictionary<string, object> request = new()
         {
             ["game"] = game.Key,
             ["originalFilename"] = game.OriginalFilter is null ? HostRpc.Null : Path.GetFileName(game.OriginalFilter),
             ["revision"] = revision,
-        }, ct).ConfigureAwait(false);
+        };
+        if (options.TryGetProperty("query"u8, out var query)) request["query"] = query;
+        if (options.TryGetProperty("kind"u8, out var kind)) request["kind"] = kind;
+        if (options.TryGetProperty("blockOffset"u8, out var offset)) request["blockOffset"] = offset;
+        return await rpc.CallAsync("filters.inspect_uploaded", request, ct).ConfigureAwait(false);
     }
 
     internal static void AuthorizeInspectPath(GameSettings game, string path)

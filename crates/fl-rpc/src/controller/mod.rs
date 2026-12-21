@@ -178,7 +178,7 @@ impl Controller {
         operation: OperationId,
         result: Result<Value, RpcFault>,
     ) -> bool {
-        self.operations.complete(operation, result)
+        self.operations.complete(operation, result, &self.validator)
     }
 
     pub fn publish_delta(&mut self, delta: StateDelta) -> Result<(), RpcFault> {
@@ -333,7 +333,9 @@ impl Controller {
                 Ok(facts.export())
             }
             (Method::Ui(UiMethod::DiagnosticsExport), _) => Err(RpcFault::Internal),
-            (method, ApplicationReply::Immediate(value)) => safe_output(&method, value),
+            (method, ApplicationReply::Immediate(value)) => {
+                safe_output(&method, value, &self.validator)
+            }
             _ => Err(RpcFault::Internal),
         }
     }

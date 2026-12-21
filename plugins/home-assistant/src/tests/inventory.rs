@@ -1,0 +1,179 @@
+use super::*;
+use fl_contracts::SchemaValidator;
+
+const INVENTORY_SCHEMA: &str = "https://filterlight.local/schemas/rpc/light-inventory.schema.json";
+const SERVICES: &[u8] = br#"[
+  {"domain":"light","services":{"turn_on":{},"turn_off":{}}},
+  {"domain":"scene","services":{"turn_on":{}}}
+]"#;
+
+#[tokio::test]
+async fn saved_target_inventory_reads_only_and_projects_safe_entity_facts() {
+    let states = br#"[
+      {"entity_id":"light.miboxer_desk","state":"off","attributes":{"friendly_name":"Desk strip","supported_features":8,"supported_color_modes":["rgb"],"raw_private":"private-state-marker"}},
+      {"entity_id":"light.restorable","state":"on","attributes":{"supported_color_modes":["rgb","color_temp"],"color_mode":"color_temp","color_temp_kelvin":3400,"brightness":123}},
+      {"entity_id":"light.no_snapshot","state":"on","attributes":{"supported_color_modes":["rgb"],"color_mode":"rgb"}},
+      {"entity_id":"light.grouped","state":"on","attributes":{"entity_id":["light.miboxer_desk"],"supported_features":8,"supported_color_modes":["rgb"]}},
+      {"entity_id":"light.effect","state":"on","attributes":{"effect":"colorloop","supported_color_modes":["rgb"]}},
+      {"entity_id":"light.offline","state":"unavailable","attributes":{"supported_features":8,"supported_color_modes":["rgb"]}},
+      {"entity_id":"light.native","state":"off","attributes":{"supported_features":8,"supported_color_modes":["brightness"]}},
+      {"entity_id":"light.unknown","state":"on","attributes":{"supported_color_modes":123}},
+      {"entity_id":"scene.desk_flash","state":"unknown","attributes":{"friendly_name":"Strip effect","entity_id":["light.miboxer_desk"]}},
+      {"entity_id":"scene.offline","state":"unavailable","attributes":{}},
+      {"entity_id":"scene.all","state":"unknown","attributes":{}},
+      {"entity_id":"light.first,light.second","state":"off","attributes":{}},
+      {"entity_id":"sensor.ignored","state":"private-state-marker","attributes":{}}
+    ]"#;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let services = accept_ok_with(&listener, SERVICES).await;
+        let states = accept_ok_with(&listener, states).await;
+        (services, states)
+    });
+    let plugin = HomeAssistantPlugin::new(
+        ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
+        Arc::new(FixtureSecret),
+        ManualClock::new(),
+    );
+    let result = plugin.inventory(settings(&url), DEADLINE).await.unwrap();
+    let (services, states) = server.await.unwrap();
+    assert_eq!(services.line, "GET /proxy/ha/api/services HTTP/1.1");
+    assert_eq!(states.line, "GET /proxy/ha/api/states HTTP/1.1");
+    assert!(services.authorized && states.authorized);
+    assert!(services.body.is_empty() && states.body.is_empty());
+    assert!(!result.to_string().contains("private-state-marker"));
+    assert_eq!(result["truncated"], false);
+    fl_contracts::ContractValidator::new()
+        .unwrap()
+        .validate(INVENTORY_SCHEMA, &result)
+        .unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(
+        rows[0],
+        json!({
+            "entityId":"light.miboxer_desk", "name":"Desk strip", "kind":"light",
+            "available":true, "color":true, "restore":true, "flash":true, "reason":"ready"
+        })
+    );
+    for (entity, available, color, restore, flash, reason) in [
+        ("light.restorable", true, true, true, false, "ready"),
+        ("light.no_snapshot", true, true, false, false, "restore"),
+        ("light.grouped", true, false, false, false, "group"),
+        ("light.effect", true, false, false, false, "effect"),
+        ("light.offline", false, false, false, false, "unavailable"),
+        ("light.native", true, false, false, true, "color"),
+        ("light.unknown", true, false, false, false, "unknown"),
+        ("scene.desk_flash", true, false, false, false, "scene"),
+        ("scene.offline", false, false, false, false, "unavailable"),
+    ] {
+        let row = rows.iter().find(|row| row["entityId"] == entity).unwrap();
+        assert_eq!(row["available"], available, "{entity}");
+        assert_eq!(row["color"], color, "{entity}");
+        assert_eq!(row["restore"], restore, "{entity}");
+        assert_eq!(row["flash"], flash, "{entity}");
+        assert_eq!(row["reason"], reason, "{entity}");
+    }
+}
+
+#[tokio::test]
+async fn inventory_respects_service_availability() {
+    let transport = RecordingTransport::with_replies([
+        evidence_response(br#"[{"domain":"light","services":{"turn_on":{}}}]"#),
+        evidence_response(br#"[
+          {"entity_id":"light.strip","state":"off","attributes":{"supported_features":8,"supported_color_modes":["rgb"]}},
+          {"entity_id":"scene.strip","state":"unknown","attributes":{}}
+        ]"#),
+    ]);
+    let plugin = HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+    let result = plugin
+        .inventory(settings(FIXTURE_URL), DEADLINE)
+        .await
+        .unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows[0]["reason"], "services");
+    assert_eq!(rows[0]["flash"], true);
+    assert_eq!(rows[0]["color"], false);
+    assert_eq!(rows[0]["restore"], false);
+    assert_eq!(rows[1]["reason"], "services");
+}
+
+#[tokio::test]
+async fn inventory_reports_auth_and_rate_failures_without_retrying() {
+    for (response, fault) in [(401, AUTH_FAILED), (403, AUTH_FAILED), (429, RATE_LIMITED)] {
+        for fail_on_states in [false, true] {
+            let replies = fail_on_states.then(|| evidence_response(SERVICES));
+            let transport = RecordingTransport::with_replies(
+                replies.into_iter().chain([status_response(response)]),
+            );
+            let requests = transport.requests.clone();
+            let plugin =
+                HomeAssistantPlugin::new(transport, Arc::new(FixtureSecret), ManualClock::new());
+            assert_eq!(
+                plugin.inventory(settings(FIXTURE_URL), DEADLINE).await,
+                Err(fault)
+            );
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests.len(), 1 + usize::from(fail_on_states));
+            assert!(requests.iter().all(|(method, _)| *method == HaMethod::Get));
+        }
+    }
+}
+
+#[test]
+fn caps_utf8_friendly_names_and_fallback_names_and_prioritizes_hints() {
+    let mut states: Vec<_> = (0..105)
+        .map(|id| {
+            json!({
+                "entity_id":format!("light.a{id:03}{}", "x".repeat(120)),
+                "state":"off",
+                "attributes":{"friendly_name":"\"".repeat(140),"supported_color_modes":["rgb"]}
+            })
+        })
+        .collect();
+    states.push(json!({"entity_id":"scene.z", "state":"unknown","attributes":{"friendly_name":format!("MiBoxer {}", "💡".repeat(100))}}));
+    states.push(json!({
+        "entity_id":format!("light.miboxer_{}", "z".repeat(110)), "state":"off",
+        "attributes":{"friendly_name":"https://synthetic-private.example/sensitive","supported_color_modes":["rgb"]}
+    }));
+    let result =
+        crate::inventory::project(SERVICES, &serde_json::to_vec(&states).unwrap()).unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 100);
+    assert_eq!(result["truncated"], true);
+    assert!(rows[..2].iter().all(|row| {
+        row["name"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .starts_with("miboxer")
+            || row["entityId"].as_str().unwrap().contains("miboxer")
+    }));
+    assert!(
+        rows.iter()
+            .all(|row| row["name"].as_str().unwrap().len() <= 96)
+    );
+    assert!(!result.to_string().contains("synthetic-private"));
+    assert!(serde_json::to_vec(&result).unwrap().len() < 64 * 1024);
+    fl_contracts::ContractValidator::new()
+        .unwrap()
+        .validate(INVENTORY_SCHEMA, &result)
+        .unwrap();
+}
+
+#[test]
+fn malformed_inventory_and_conflicting_entity_ids_fail_closed() {
+    assert_eq!(
+        crate::inventory::project(SERVICES, b"{}"),
+        Err(BAD_EVIDENCE)
+    );
+    assert_eq!(crate::inventory::project(b"{}", b"[]"), Err(BAD_EVIDENCE));
+    assert_eq!(
+        crate::inventory::project(
+            SERVICES,
+            br#"[{"entity_id":"light.same"},{"entity_id":"light.same"}]"#
+        ),
+        Err(BAD_EVIDENCE)
+    );
+}

@@ -99,6 +99,14 @@ Read only the approved user INI keys for filter selection and load evidence. Use
 for saved selection, successful load and observed owned-file opens. Treat unknown or conflicting
 evidence as such, and continue routing valid opens. Source and target readiness are distinct. An
 idle game or quiet log alone says nothing about failure.
+
+During setup the host reports bounded installation candidates, local filter filenames,
+ownership evidence and approved settings through `games.discover`. The core resolves
+the current saved selection against local files. It excludes generated copies, preserves
+ambiguity and returns paths and statuses without raw INI values. The user confirms a
+source before the host uploads its bytes for inspection. The core owns rule search,
+selection identities and [copy generation](../../filters/README.md).
+
 [Windows bootstrap](../../host/FilterLight.Host/Bootstrap/README.md) ·
 [Reliability](reliability.md)
 
@@ -170,6 +178,8 @@ prevents dispatch. A compatible chain reuses its snapshot and restores after the
 when configured. Wait for restoration to complete before handing off the resource. These are
 framework capabilities. A registered action supports only the cancellation and restoration it
 explicitly declares.
+
+During setup, `discovery.scan` delegates a bounded Home Assistant DNS-SD query to the Windows host. `plugins.discover` runs the Home Assistant inventory reader on a worker against a saved target at the requested configuration revision. Both operations return only to the requesting session. [Discovery boundaries](discovery.md)
 
 The Home Assistant `led_flash` effect owns one entity for one sequence. Its per-action
 `restore` option controls the final light command inside the worker. Generic chain capture

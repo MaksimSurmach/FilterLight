@@ -10,6 +10,8 @@ import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
 import { Trace } from "./Trace";
+import { LightDiscovery } from "./LightDiscovery";
+import type { DiscoveredEntity } from "../generated/contracts";
 
 export const ledAction = "led_flash";
 const limits = ledSchema.properties;
@@ -46,6 +48,8 @@ const sliders = [
 
 export function LedEditor({
   targets,
+  revision,
+  selectedLight,
   initial,
   actions,
   mode,
@@ -53,6 +57,8 @@ export function LedEditor({
   onCancel,
 }: {
   targets: TargetConfig[];
+  revision: number;
+  selectedLight?: DiscoveredEntity;
   initial?: PipelineAction;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
@@ -65,7 +71,8 @@ export function LedEditor({
   );
   const target = targets.find((t) => t.id === targetId);
   const [entityId, setEntity] = useState(
-    typeof p?.entityId === "string" ? p.entityId : "",
+    selectedLight?.entityId ??
+      (typeof p?.entityId === "string" ? p.entityId : ""),
   );
   const [color, setColor] = useState(toHex(p?.rgb));
   const [values, setValues] = useState({
@@ -73,7 +80,9 @@ export function LedEditor({
     flashMs: typeof p?.flashMs === "number" ? p.flashMs : 500,
     repeatCount: typeof p?.repeatCount === "number" ? p.repeatCount : 2,
   });
-  const [restore, setRestore] = useState(p?.restore !== false);
+  const [restore, setRestore] = useState(
+    selectedLight?.restore ?? p?.restore !== false,
+  );
   const [preview, setPreview] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [trace, setTrace] = useState<RunTrace>();
@@ -114,6 +123,7 @@ export function LedEditor({
                 onChange={(e) => {
                   reset();
                   setTargetId(e.currentTarget.value);
+                  setEntity("");
                 }}
               >
                 {!target && <option value={targetId}>Choose a target</option>}
@@ -141,6 +151,20 @@ export function LedEditor({
           Choose a single color light in Home Assistant. Groups and scenes are
           unsupported.
         </p>
+        {target && onApply && (
+          <LightDiscovery
+            key={`${target.id}-${revision}`}
+            ledOnly
+            targetId={target.id}
+            revision={revision}
+            actions={actions}
+            choose={(item) => {
+              reset();
+              setEntity(item.entityId);
+              setRestore(item.restore);
+            }}
+          />
+        )}
         <div className="led-sample" aria-hidden="true">
           <span
             key={preview}
@@ -264,6 +288,7 @@ export function LedEditor({
                         action: ledAction,
                         params,
                         confirmed: true,
+                        revision,
                       }),
                     );
                     return undefined;

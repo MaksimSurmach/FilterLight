@@ -27,7 +27,7 @@ For UI work without a running game or smart-home connection, use the [dashboard 
 
 ## Windows preview packaging
 
-The [0.1.0 preview](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.1) is a self-contained, single-file Release build for `win-x64`. The executable extracts its bundled runtime, native core, dashboard and notices under the current user profile. The embedded dashboard uses the installed WebView2 Runtime.
+The [0.1.0 preview](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.2) is a self-contained, single-file Release build for `win-x64`. The executable extracts its bundled runtime, native core, dashboard and notices under the current user profile. The embedded dashboard uses the installed WebView2 Runtime.
 
 The preview used a local MSBuild publish override to include the optimized `filterlight_core.dll` and notices as content before bundling. A plain `dotnet publish` can leave the native DLL beside the EXE. Check a single-file package by launching it from an empty directory with a disposable profile and verifying the extracted files against the build outputs.
 

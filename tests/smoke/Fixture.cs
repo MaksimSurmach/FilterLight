@@ -35,7 +35,12 @@ internal sealed class ReaderFacts(Process reader) : IProcessFacts
 internal sealed class Recorder : IDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
-    public Recorder() => listener.Start(8);
+    private readonly string expectedGame;
+    public Recorder(string game)
+    {
+        expectedGame = game;
+        listener.Start(8);
+    }
     public string Endpoint => $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/capture";
     public bool Pending => listener.Pending();
     public int Requests { get; private set; }
@@ -56,7 +61,8 @@ internal sealed class Recorder : IDisposable
         if (await input.ReadBlockAsync(data, ct) != length) throw new InvalidDataException("Incomplete request.");
         using var body = JsonDocument.Parse(new string(data));
         var json = body.RootElement;
-        if (json.GetProperty("name"u8).GetString() != "currency" || json.GetProperty("count"u8).GetInt32() != expected || json.GetProperty("test"u8).GetBoolean())
+        if (json.GetProperty("game"u8).GetString() != expectedGame ||
+            json.GetProperty("name"u8).GetString() != "currency" || json.GetProperty("count"u8).GetInt32() != expected || json.GetProperty("test"u8).GetBoolean())
             throw new InvalidDataException("Unexpected verified event or coalescing count.");
         if (response == Response.Success)
             await stream.WriteAsync("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"u8.ToArray(), ct);

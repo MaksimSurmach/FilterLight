@@ -33,11 +33,8 @@ impl<C: Send + 'static> Application<C> {
             return Err(TestActionFault::Mode(ModeFault::ExecutionSuppressed));
         }
         let revision = self
-            .pipeline
-            .as_ref()
-            .ok_or(TestActionFault::Mode(ModeFault::ExecutionSuppressed))?
-            .snapshot()
-            .revision();
+            .config_revision()
+            .ok_or(TestActionFault::Mode(ModeFault::ExecutionSuppressed))?;
         let target = self
             .scheduling
             .targets

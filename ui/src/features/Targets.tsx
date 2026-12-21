@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { isRecord, RpcError, schema, strictValidator } from "../api/contracts";
 import type {
   ConfigDocument,
+  DiscoveredEntity,
   ModeEnum,
   PluginManifest,
   RunTrace,
@@ -26,9 +27,22 @@ import {
   validateConfig,
 } from "./configuration";
 import { LedEditor, ledAction } from "./LedEditor";
+import { LightDiscovery, ServerSearch } from "./LightDiscovery";
 import { Trace } from "./Trace";
 
 const pluginKeys = ["webhook", "home-assistant", "mqtt"] as const;
+function LightSteps({ step }: { step: number }) {
+  return (
+    <ol className="light-steps" aria-label="Lighting setup">
+      {["Connect", "Check lights", "Preview"].map((label, index) => (
+        <li key={label} aria-current={step === index ? "step" : undefined}>
+          <span>{step > index ? "✓" : index + 1}</span> {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const credential = {
   webhook: { key: "url", label: "Private webhook URL" },
   "home-assistant": { key: "token", label: "Access token" },
@@ -37,11 +51,15 @@ const credential = {
 
 function TargetTest({
   target,
+  guided,
+  revision,
   mode,
   manifest,
   actions,
 }: {
   target: TargetConfig;
+  guided: boolean;
+  revision: number;
   mode: ModeEnum | undefined;
   manifest?: PluginManifest;
   actions: ConfigActions;
@@ -51,6 +69,9 @@ function TargetTest({
   const initial =
     choices.find(({ id }) => id === suggested.id)?.id ?? choices[0]?.id ?? "";
   const [action, setAction] = useState(initial);
+  const [manual, setManual] = useState(!guided);
+  const [selection, setSelection] = useState(0);
+  const [light, setLight] = useState<DiscoveredEntity>();
   const strip = miBoxerAction(target.plugin, action);
   function initialParams(id: string) {
     return miBoxerAction(target.plugin, id)
@@ -74,143 +95,186 @@ function TargetTest({
     setTrace(undefined);
   }
 
+  const discover =
+    target.plugin === "home-assistant" && actions.can("plugins.discover");
   return (
-    <Panel title="Test action">
+    <Panel title={discover ? "Home Assistant & MiBoxer" : "Test action"}>
+      {discover && <LightSteps step={action === ledAction || strip ? 2 : 1} />}
       <div className="event-controls">
-        <p className="muted">
-          Send one action to {target.name} using its saved connection settings.
-        </p>
-        <Field label="Action">
-          <select
-            value={action}
-            disabled={task.busy}
-            onChange={(event) => {
-              const id = event.currentTarget.value;
-              setAction(id);
-              edit(initialParams(id));
+        {target.plugin === "home-assistant" && (
+          <LightDiscovery
+            targetId={target.id}
+            revision={revision}
+            actions={actions}
+            disabled={task.busy || !!confirm}
+            choose={(item, route) => {
+              setSelection((value) => value + 1);
+              setManual(true);
+              setAction(route);
+              setLight(route === ledAction ? item : undefined);
+              edit(item.entityId);
             }}
+          />
+        )}
+        {discover && !manual ? (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setManual(true)}
           >
-            {choices.map(({ id }) => (
-              <option key={`form-${id}`} value={id}>
-                {id === ledAction
-                  ? "LED flash"
-                  : (miBoxerAction(target.plugin, id)?.name ?? id)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {action === ledAction && target.plugin === "home-assistant" ? (
-          <LedEditor targets={[target]} mode={mode} actions={actions} />
+            Choose an action manually
+          </button>
         ) : (
           <>
-            {strip ? (
-              <>
-                <Field label={strip.label}>
-                  <input
-                    value={params}
-                    placeholder={strip.example}
-                    spellCheck={false}
-                    disabled={task.busy}
-                    onChange={(event) => edit(event.currentTarget.value)}
-                  />
-                </Field>
-                <p className="muted">{strip.hint}</p>
-                {params && (
-                  <details>
-                    <summary>Pipeline action JSON</summary>
-                    <pre>
-                      {textValue({
-                        target: target.id,
-                        action,
-                        params: stripParams,
-                      })}
-                    </pre>
-                  </details>
-                )}
-              </>
-            ) : (
-              <Field label="Action parameters (JSON)">
-                <textarea
-                  className="small-code"
-                  value={params}
-                  disabled={task.busy}
-                  spellCheck={false}
-                  onChange={(event) => edit(event.currentTarget.value)}
-                />
-              </Field>
-            )}
-            <div className="toolbar">
-              <button
-                type="button"
-                disabled={!available}
-                onClick={() => setConfirm(true)}
+            <p className="muted">
+              Send one action to {target.name} using its saved connection
+              settings.
+            </p>
+            <Field label="Action">
+              <select
+                value={action}
+                disabled={task.busy}
+                onChange={(event) => {
+                  const id = event.currentTarget.value;
+                  setLight(undefined);
+                  setAction(id);
+                  edit(initialParams(id));
+                }}
               >
-                Test Action
-              </button>
-            </div>
-            {confirm &&
-              (mode !== "Live" ? (
-                <Notice code="app.execution_suppressed" />
-              ) : (
-                <div className="confirm">
-                  <p>
-                    {strip
-                      ? `Run ${strip.name} for ${params} through ${target.name}?`
-                      : `Send this action to ${target.name}?`}
-                  </p>
-                  <div className="toolbar">
-                    <button type="button" onClick={() => setConfirm(false)}>
-                      Cancel
-                    </button>
+                {choices.map(({ id }) => (
+                  <option key={`form-${id}`} value={id}>
+                    {id === ledAction
+                      ? "LED flash"
+                      : (miBoxerAction(target.plugin, id)?.name ?? id)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {action === ledAction && target.plugin === "home-assistant" ? (
+              <LedEditor
+                key={selection}
+                revision={revision}
+                selectedLight={light}
+                targets={[target]}
+                mode={mode}
+                actions={actions}
+              />
+            ) : (
+              <>
+                {strip ? (
+                  <>
+                    <Field label={strip.label}>
+                      <input
+                        value={params}
+                        placeholder={strip.example}
+                        spellCheck={false}
+                        disabled={task.busy}
+                        onChange={(event) => edit(event.currentTarget.value)}
+                      />
+                    </Field>
+                    <p className="muted">{strip.hint}</p>
+                    {params && (
+                      <details>
+                        <summary>Pipeline action JSON</summary>
+                        <pre>
+                          {textValue({
+                            target: target.id,
+                            action,
+                            params: stripParams,
+                          })}
+                        </pre>
+                      </details>
+                    )}
+                  </>
+                ) : (
+                  <Field label="Action parameters (JSON)">
+                    <textarea
+                      className="small-code"
+                      value={params}
+                      disabled={task.busy}
+                      spellCheck={false}
+                      onChange={(event) => edit(event.currentTarget.value)}
+                    />
+                  </Field>
+                )}
+                <div className="toolbar">
+                  <button
+                    type="button"
+                    disabled={!available}
+                    onClick={() => setConfirm(true)}
+                  >
+                    Test Action
+                  </button>
+                </div>
+                {confirm &&
+                  (mode !== "Live" ? (
+                    <Notice code="app.execution_suppressed" />
+                  ) : (
+                    <div className="confirm">
+                      <p>
+                        {strip
+                          ? `Run ${strip.name} for ${params} through ${target.name}?`
+                          : `Send this action to ${target.name}?`}
+                      </p>
+                      <div className="toolbar">
+                        <button type="button" onClick={() => setConfirm(false)}>
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={!available}
+                          onClick={() =>
+                            void task.run(async () => {
+                              const value = stripParams ?? parseJson(params);
+                              if (!isRecord(value))
+                                throw new RpcError("rpc.invalid_params", [
+                                  "/params",
+                                ]);
+                              setConfirm(false);
+                              setTrace(
+                                await actions.client.call(
+                                  "plugins.testAction",
+                                  {
+                                    targetId: target.id,
+                                    action,
+                                    params: value,
+                                    confirmed: true,
+                                    revision,
+                                  },
+                                ),
+                              );
+                              return undefined;
+                            })
+                          }
+                        >
+                          Confirm Test Action
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                <ErrorNotice error={task.error} />
+                {trace && (
+                  <>
                     <button
                       type="button"
-                      className="primary"
-                      disabled={!available}
+                      disabled={task.busy || !actions.can("runs.get")}
                       onClick={() =>
                         void task.run(async () => {
-                          const value = stripParams ?? parseJson(params);
-                          if (!isRecord(value))
-                            throw new RpcError("rpc.invalid_params", [
-                              "/params",
-                            ]);
-                          setConfirm(false);
                           setTrace(
-                            await actions.client.call("plugins.testAction", {
-                              targetId: target.id,
-                              action,
-                              params: value,
-                              confirmed: true,
+                            await actions.client.call("runs.get", {
+                              runId: trace.summary.runId,
                             }),
                           );
                           return undefined;
                         })
                       }
                     >
-                      Confirm Test Action
+                      Refresh test trace
                     </button>
-                  </div>
-                </div>
-              ))}
-            <ErrorNotice error={task.error} />
-            {trace && (
-              <>
-                <button
-                  type="button"
-                  disabled={task.busy || !actions.can("runs.get")}
-                  onClick={() =>
-                    void task.run(async () => {
-                      setTrace(
-                        await actions.client.call("runs.get", {
-                          runId: trace.summary.runId,
-                        }),
-                      );
-                      return undefined;
-                    })
-                  }
-                >
-                  Refresh test trace
-                </button>
-                <Trace trace={trace} test actions={actions} />
+                    <Trace trace={trace} test actions={actions} />
+                  </>
+                )}
               </>
             )}
           </>
@@ -222,6 +286,7 @@ function TargetTest({
 
 function TargetForm({
   config,
+  lighting,
   original,
   health,
   actions,
@@ -229,15 +294,24 @@ function TargetForm({
 }: {
   config: ConfigDocument;
   original?: TargetConfig;
+  lighting: boolean;
   health?: TargetView["health"];
   actions: ConfigActions;
-  onSaved(target: TargetConfig): void;
+  onSaved(target: TargetConfig, revision: number): void;
 }) {
   const [base, setBase] = useState(config);
   // The form is keyed by selection. Refreshing must never turn an edit into an insert.
   const [editing] = useState(!!original);
   const [draft, setDraft] = useState<TargetConfig>(
-    original ?? { id: "", name: "", plugin: "webhook", config: {} },
+    original ??
+      (lighting
+        ? {
+            id: config.targets.some((t) => t.id === "ha") ? "" : "ha",
+            name: "Home Assistant",
+            plugin: "home-assistant",
+            config: {},
+          }
+        : { id: "", name: "", plugin: "webhook", config: {} }),
   );
   const [privateUrl, setPrivateUrl] = useState(!!original?.secrets?.url);
   const secretInput = useRef<HTMLInputElement>(null);
@@ -280,7 +354,11 @@ function TargetForm({
 
   return (
     <Panel
-      title="Target details"
+      title={
+        !editing && draft.plugin === "home-assistant"
+          ? "Connect Home Assistant"
+          : "Target details"
+      }
       tools={
         health && (
           <Signal
@@ -290,6 +368,9 @@ function TargetForm({
         )
       }
     >
+      {!editing &&
+        draft.plugin === "home-assistant" &&
+        actions.can("plugins.discover") && <LightSteps step={0} />}
       {removed && (
         <p className="notice warning" role="alert">
           This target was removed. Select another target or choose Add target.
@@ -362,17 +443,25 @@ function TargetForm({
             if (index >= 0) targets[index] = target;
             else targets.push(target);
             await validateConfig(actions, { ...base, targets });
-            setBase(
-              await patchConfig(actions, base.revision, [
-                { op: "replace", path: "/targets", value: targets },
-              ]),
-            );
-            onSaved(target);
+            const updated = await patchConfig(actions, base.revision, [
+              { op: "replace", path: "/targets", value: targets },
+            ]);
+            setBase(updated);
+            onSaved(target, updated.revision);
             return undefined;
           });
         }}
       >
         <div className="form-grid">
+          {!editing && draft.plugin === "home-assistant" && !busy && (
+            <ServerSearch
+              actions={actions}
+              choose={(url) => {
+                if (secretInput.current) secretInput.current.value = "";
+                setDraft({ ...draft, config: { url }, secrets: undefined });
+              }}
+            />
+          )}
           <Field label="Name">
             <input
               required
@@ -611,6 +700,7 @@ function TargetForm({
 
 export function Targets({
   config,
+  lighting = false,
   mode,
   targets,
   manifests,
@@ -619,11 +709,23 @@ export function Targets({
   config: ConfigDocument;
   mode: ModeEnum | undefined;
   targets: TargetView[];
+  lighting?: boolean;
   manifests: PluginManifest[];
   actions: ConfigActions;
 }) {
-  const [id, setId] = useState(config.targets[0]?.id ?? "");
-  const [saved, setSaved] = useState(false);
+  const [id, setId] = useState(
+    (lighting
+      ? config.targets.find(
+          (t) => t.plugin === "home-assistant" && t.enabled !== false,
+        )
+      : config.targets[0]
+    )?.id ?? "",
+  );
+  const [newLighting, setNewLighting] = useState(lighting);
+  const [savedRevision, setSavedRevision] = useState<number>();
+  // A concurrent refresh can delay the saved target's arrival in props.
+  const current =
+    savedRevision === undefined || config.revision >= savedRevision;
   const selected = config.targets.find((target) => target.id === id);
   const health = targets.find(
     (target) => target.targetId === selected?.id,
@@ -637,7 +739,8 @@ export function Targets({
             type="button"
             onClick={() => {
               setId("");
-              setSaved(false);
+              setNewLighting(false);
+              setSavedRevision(undefined);
             }}
           >
             Add target
@@ -655,7 +758,7 @@ export function Targets({
                   aria-pressed={id === target.id}
                   onClick={() => {
                     setId(target.id);
-                    setSaved(false);
+                    setSavedRevision(undefined);
                   }}
                 >
                   <strong>{target.name}</strong>
@@ -667,31 +770,36 @@ export function Targets({
         )}
       </Panel>
       <div className="stack">
-        {saved && (
+        {savedRevision !== undefined && (
           <p role="status" className="feedback">
             Target saved.
           </p>
         )}
-        <TargetForm
-          key={`form-${id}`}
-          config={config}
-          original={selected}
-          health={health}
-          actions={actions}
-          onSaved={(target) => {
-            setId(target.id);
-            setSaved(true);
-          }}
-        />
-        {selected && selected.enabled !== false && (
+        {current && selected && selected.enabled !== false && (
           <TargetTest
             key={`test-${selected.id}-${config.revision}`}
+            revision={config.revision}
+            guided={newLighting}
             target={selected}
             mode={mode}
             actions={actions}
             manifest={manifests.find(
               (manifest) => manifest.id === selected.plugin,
             )}
+          />
+        )}
+        {current && (
+          <TargetForm
+            key={`form-${newLighting}-${id}`}
+            lighting={newLighting}
+            config={config}
+            original={selected}
+            health={health}
+            actions={actions}
+            onSaved={(target, revision) => {
+              setId(target.id);
+              setSavedRevision(revision);
+            }}
           />
         )}
       </div>

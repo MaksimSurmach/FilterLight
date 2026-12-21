@@ -1,5 +1,5 @@
 use fl_contracts::generated::{Data, Error, Jsonrpc, RpcResponse, RpcResponseId};
-use fl_domain::ids::Revision;
+use fl_domain::{action::PluginFault, ids::Revision};
 use fl_engine::{config::ConfigFault, modes::ModeFault};
 use serde_json::Value;
 
@@ -16,6 +16,7 @@ pub enum RpcFault {
     ModeSuppressed,
     Timeout,
     ResponseTooLarge,
+    Plugin(PluginFault),
     Internal,
 }
 
@@ -39,6 +40,7 @@ impl RpcFault {
             Self::ModeSuppressed => "app.execution_suppressed",
             Self::Timeout => "rpc.timeout",
             Self::ResponseTooLarge => "rpc.response_too_large",
+            Self::Plugin(fault) => fault.code.0,
             Self::Internal => "rpc.internal",
         }
     }
@@ -78,6 +80,7 @@ impl RpcFault {
             Self::ModeSuppressed => (-32005, "Real actions require Live mode"),
             Self::Timeout => (-32006, "Operation completion was not confirmed"),
             Self::ResponseTooLarge => (-32007, "Response exceeded the message size limit"),
+            Self::Plugin(_) => (-32008, "Plugin operation failed"),
             Self::Internal => (-32603, "Internal error"),
         };
         Error {
@@ -116,6 +119,9 @@ fn safe_paths(paths: &[String]) -> Vec<String> {
         "intentId",
         "subject",
         "path",
+        "query",
+        "kind",
+        "blockOffset",
         "eventName",
         "offset",
         "data",

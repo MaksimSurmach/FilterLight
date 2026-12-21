@@ -3,10 +3,15 @@
 Run these commands from the candidate checkout on Windows x64.
 
 ```powershell
-pwsh -NoProfile -File tools/smoke.ps1 -Detector CloudFiles
-pwsh -NoProfile -File tools/smoke.ps1 -Detector Oplock
+pwsh -NoProfile -File tools/smoke.ps1 -Game poe1 -Detector CloudFiles
+pwsh -NoProfile -File tools/smoke.ps1 -Game poe1 -Detector Oplock
+pwsh -NoProfile -File tools/smoke.ps1 -Game poe2 -Detector CloudFiles
+pwsh -NoProfile -File tools/smoke.ps1 -Game poe2 -Detector Oplock
 ```
 
+The game defaults to `poe1`. Each run checks the requested game's session,
+active detector, sound directory and game-specific pipeline. The fixture
+uses a controlled reader. A passing run cannot establish in-game drop behavior.
 The runner builds the locked native library and managed smoke executable.
 Exit code `0` indicates a pass, `1` indicates a failed assertion or operation,
 and `3` indicates that the requested detector could not be armed. Record the

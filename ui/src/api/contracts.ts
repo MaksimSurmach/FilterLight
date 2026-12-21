@@ -4,6 +4,7 @@ import type {
   ConfigDocument,
   EventType,
   Game,
+  FilterRulePage,
   PluginManifest,
   RunTrace,
   SchemaTypes,
@@ -17,7 +18,11 @@ export const schema = {
   action: `${base}domain/action-result.schema.json`,
   config: `${base}config/config-document.schema.json`,
   delta: `${base}domain/state-delta.schema.json`,
+  games: `${base}rpc/game-discovery.schema.json`,
+  rules: `${base}rpc/filter-inspection.schema.json`,
   hello: `${base}rpc/hello.schema.json`,
+  scan: `${base}rpc/ha-scan.schema.json`,
+  inventory: `${base}rpc/light-inventory.schema.json`,
   lagged: `${base}rpc/lagged.schema.json`,
   manifest: `${base}plugins/plugin-manifest.schema.json`,
   notification: `${base}rpc/notification.schema.json`,
@@ -83,48 +88,11 @@ export interface EventRequest {
   name?: string;
 }
 
-export interface FilterBlock {
-  blockId: string;
-  line: number;
-  kind: "Show" | "Hide" | "Minimal";
-  bindable: boolean;
-}
-
-export interface FilterInspection {
-  blocks: FilterBlock[];
-  importLines: number[];
-}
-
-function decodeBlock(value: unknown): FilterBlock {
-  if (!isRecord(value)) throw new RpcError("rpc.invalid_response");
-  const { blockId, kind, line, bindable } = value;
-  if (
-    typeof blockId !== "string" ||
-    (kind !== "Show" && kind !== "Hide" && kind !== "Minimal") ||
-    typeof line !== "number" ||
-    !Number.isSafeInteger(line) ||
-    line < 1 ||
-    typeof bindable !== "boolean"
-  )
-    throw new RpcError("rpc.invalid_response");
-  return { blockId, kind, line, bindable };
-}
-
-function inspection(value: unknown): FilterInspection {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.blocks) ||
-    !Array.isArray(value.importLines) ||
-    !value.importLines.every(
-      (line): line is number =>
-        typeof line === "number" && Number.isSafeInteger(line) && line > 0,
-    )
-  )
-    throw new RpcError("rpc.invalid_response");
-  return {
-    blocks: value.blocks.map(decodeBlock),
-    importLines: value.importLines,
-  };
+export type FilterInspection = FilterRulePage;
+export interface InspectOptions {
+  kind?: "item" | "class";
+  query?: string;
+  blockOffset?: number;
 }
 
 function decodeSecret(value: unknown): { reference: SecretRef } {
@@ -165,7 +133,8 @@ interface Params {
   "config.get": Empty;
   "config.validate": { document: ConfigDocument };
   "config.patch": { revision: number; patch: ConfigOperation[] };
-  "filters.inspect": { game: Game; path: string };
+  "games.discover": Empty;
+  "filters.inspect": { game: Game; path: string } & InspectOptions;
   "filters.generate": { game: Game };
   "filters.regenerate": { game: Game };
   "app.setMode": { mode: Mode };
@@ -175,7 +144,10 @@ interface Params {
   "pipeline.dryRun": EventRequest;
   "pipeline.testEvent": EventRequest & { confirmed: true };
   "plugins.list": Empty;
+  "discovery.scan": Empty;
+  "plugins.discover": { targetId: string; revision: number };
   "plugins.testAction": {
+    revision?: number;
     targetId: string;
     action: string;
     params: Record<string, unknown>;
@@ -197,7 +169,8 @@ export const decoders = {
   "config.get": read(schema.config),
   "config.validate": completed,
   "config.patch": completed,
-  "filters.inspect": inspection,
+  "games.discover": read(schema.games),
+  "filters.inspect": read(schema.rules),
   "filters.generate": completed,
   "filters.regenerate": completed,
   "app.setMode": completed,
@@ -207,6 +180,8 @@ export const decoders = {
   "pipeline.dryRun": readList<RunTrace>(read(schema.run)),
   "pipeline.testEvent": readList<RunTrace>(read(schema.run)),
   "plugins.list": readList<PluginManifest>(read(schema.manifest)),
+  "discovery.scan": read(schema.scan),
+  "plugins.discover": read(schema.inventory),
   "plugins.testAction": read(schema.run),
   "plugins.validate": completed,
   "runs.get": read(schema.run),

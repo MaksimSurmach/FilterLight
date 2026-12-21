@@ -1,4 +1,5 @@
 //! Host-only bootstrap transport. The UI method allowlist never delegates here.
+pub mod game_discovery;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};

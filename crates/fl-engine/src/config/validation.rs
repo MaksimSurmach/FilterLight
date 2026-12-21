@@ -1,4 +1,5 @@
 use super::{ConfigFault, ConfigIssue, ConfigIssueKind, ConfigSnapshot};
+use crate::filters::first_scope_overlap;
 use crate::pipeline::{
     CompileError, CompileFailure, CompileMode, ManifestRegistry, PipelineIssue, PipelineSet,
     compile,
@@ -138,6 +139,20 @@ fn check_relationships(document: &ConfigDocument) -> Result<(), ConfigFault> {
                 "/health/backoffMaxSec",
                 ConfigIssueKind::ConflictingFields,
             ));
+        }
+    }
+
+    if let Some(filters) = &document.filters {
+        for (game, filter) in [("poe1", &filters.poe1), ("poe2", &filters.poe2)] {
+            if let Some(index) = filter
+                .as_ref()
+                .and_then(|filter| first_scope_overlap(&filter.bindings))
+            {
+                issues.push(ConfigIssue::new(
+                    format!("/filters/{game}/bindings/{index}/blockId"),
+                    ConfigIssueKind::ConflictingFields,
+                ));
+            }
         }
     }
 

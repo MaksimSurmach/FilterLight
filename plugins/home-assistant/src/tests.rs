@@ -11,6 +11,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+mod inventory;
 mod led;
 
 const FIXTURE_TOKEN: &[u8] = b"synthetic-ha-fixture-token";

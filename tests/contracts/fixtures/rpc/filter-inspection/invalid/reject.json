@@ -1,0 +1,29 @@
+{
+  "blocks": [
+    {
+      "blockId": "test-block",
+      "line": 12,
+      "kind": "Show",
+      "bindable": true
+    }
+  ],
+  "importLines": [],
+  "suggestions": [
+    {
+      "blockId": "test-block",
+      "line": 12,
+      "kind": "raw",
+      "value": "Divine Orb",
+      "valueCount": 2,
+      "otherConditions": false,
+      "ambiguous": false,
+      "continues": false,
+      "match": "exact",
+      "specificBlockId": "divine-only",
+      "suggestedEvent": "divine-orb"
+    }
+  ],
+  "nextBlockOffset": null,
+  "suggestionsTruncated": false,
+  "importsTruncated": false
+}

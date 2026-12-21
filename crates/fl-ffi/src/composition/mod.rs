@@ -2,6 +2,7 @@ mod controller;
 #[cfg(test)]
 mod controller_tests;
 mod filters;
+mod inventory;
 mod notifications;
 mod platform;
 mod secrets;
@@ -17,6 +18,7 @@ use fl_engine::{
     config::{ConfigService, ConfigState},
     sessions::{SessionEffect, VerifyDecision},
 };
+use fl_plugin_home_assistant::{HomeAssistantPlugin, ReqwestHaTransport};
 use fl_plugin_webhook::{ReqwestTransport, WebhookPlugin, encode_invocation};
 use fl_rpc::bootstrap::{Fault, Result, Transfers};
 use fl_runtime::{
@@ -123,20 +125,23 @@ impl<C: Send + 'static> Bootstrap<C> {
                 problems.insert("webhook.unavailable");
             }
         }
-        match fl_plugin_home_assistant::registration(
-            Duration::from_secs(3),
-            secrets.clone(),
-            clock.clone(),
-        ) {
-            Ok((manifest, plugin)) => {
-                plugins.push((manifest, plugin as Arc<dyn ActionPlugin>));
+        let ha = match ReqwestHaTransport::new(Duration::from_secs(3)) {
+            Ok(transport) => {
+                let plugin = Arc::new(HomeAssistantPlugin::new(
+                    transport,
+                    secrets.clone(),
+                    clock.clone(),
+                ));
+                plugins.push((plugin.manifest(), plugin.clone() as Arc<dyn ActionPlugin>));
+                Some(plugin)
             }
             Err(_) => {
                 problems.insert("ha.unavailable");
+                None
             }
-        }
+        };
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
-        let ui = controller::Services::new(&plugins, executor.clone());
+        let ui = controller::Services::new(&plugins, executor.clone(), ha);
         let RegisteredPlugins {
             registry,
             descriptors,
@@ -222,13 +227,14 @@ impl<C: Send + 'static> Bootstrap<C> {
     pub(crate) fn stop(&mut self) {
         if !self.stopping {
             self.stopping = true;
+            self.ui.inventory.cancel();
             self.app.shutdown();
         }
     }
     pub(crate) fn tick(&mut self) {
         let now = self.clock.now();
         self.transfers.expire(now.0);
-        self.ui.poll(now);
+        self.poll_ui(now);
         self.expire_storage(now);
         self.refresh_settings();
         let effects = self.sources.tick(now, &self.out);
@@ -423,7 +429,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             "config.patch" if self.state.is_some() && self.deferred.is_none() => self.patch(p),
             "config.patch" | "targets.start" => Err(Fault::Startup),
             "storage.complete" if self.state.is_some() => self.complete(p),
-            "platform.complete" if self.ui.platform => self.ui.complete(p),
+            "platform.complete" if self.ui.platform => self.ui.complete(p, &self.document),
             "notifications.poll" if self.initialized => self.notification_poll(p),
             "notifications.report" if self.initialized => self.notification_report(p),
             "filters.inspect_uploaded" if self.state.is_some() => {

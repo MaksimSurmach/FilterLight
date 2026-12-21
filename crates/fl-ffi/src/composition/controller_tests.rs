@@ -29,6 +29,10 @@ const OWNER: Caller = Caller::AuthenticatedUi(UiSessionId(1));
 const OTHER: Caller = Caller::AuthenticatedUi(UiSessionId(2));
 impl Fixture {
     fn run(test: impl FnOnce(&mut Fixture)) {
+        Self::run_with(config(), test);
+    }
+
+    fn run_with(document: Value, test: impl FnOnce(&mut Fixture)) {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -53,7 +57,7 @@ impl Fixture {
                 &json!({"capabilities":["process","storage","src.filterSound","platform"]}),
             )
             .unwrap();
-        actor.request("config.chunk",&json!({"slot":"primary","offset":0,"data":encode(&serde_json::to_vec(&config()).unwrap())})).unwrap();
+        actor.request("config.chunk",&json!({"slot":"primary","offset":0,"data":encode(&serde_json::to_vec(&document).unwrap())})).unwrap();
         actor
             .request(
                 "config.load",
@@ -82,6 +86,251 @@ impl Fixture {
         }
         self.rpc.drain_notifications(OWNER, 8)
     }
+}
+
+#[test]
+fn game_discovery_requires_empty_input_and_returns_core_suggestions_only() {
+    Fixture::run(|f| {
+        let invalid = f.request(OWNER, "games.discover", json!({"path":r"C:\Windows"}));
+        assert_eq!(invalid["error"]["data"]["code"], "rpc.invalid_params");
+        let receipt = f.call("games.discover", json!({}));
+        let id = receipt["operationId"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("operation-")
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(
+            f.request(OTHER, "games.discover", json!({}))["error"]["data"]["code"],
+            "rpc.busy"
+        );
+        let evidence = json!({"games":[{"game":"poe1","installPaths":[r"C:\Games\Path of Exile"],
+            "myGamesPath":r"C:\Documents\My Games\Path of Exile","filters":[{"fileName":"Loot.filter","generated":false}],
+            "filtersComplete":true,"selection":{"itemFilter":"Loot.filter","itemFilterLoadedSuccessfully":"Stale.filter"}}]});
+        f.actor
+            .request(
+                "platform.complete",
+                &json!({"operationId":id,"result":evidence}),
+            )
+            .unwrap();
+        let completion = f.completions();
+        let game = &completion[0]["params"]["result"]["games"][0];
+        assert_eq!(
+            game["filterPath"],
+            r"C:\Documents\My Games\Path of Exile\Loot.filter"
+        );
+        assert!(!game.to_string().contains("Stale.filter"));
+        assert!(f.rpc.drain_notifications(OTHER, 8).is_empty());
+
+        f.actor.out.close().unwrap();
+        let mut requests = Vec::new();
+        f.actor
+            .out
+            .dispatch(|_, body| {
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                if request["params"]["method"] == "games.discover" {
+                    requests.push(request["params"].clone());
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!(
+            requests,
+            [json!({"operationId":id,"method":"games.discover","params":{}})]
+        );
+    });
+}
+
+#[test]
+fn filter_inspection_validates_and_forwards_optional_search_parameters() {
+    Fixture::run(|f| {
+        let basic = json!({"game":"poe1","path":"template"});
+        for (field, invalid) in [
+            ("query", json!(null)),
+            ("query", json!("search\n")),
+            ("query", json!("a".repeat(129))),
+            ("kind", json!("rarity")),
+            ("blockOffset", json!(-1)),
+            ("blockOffset", json!(9007199254740992_u64)),
+        ] {
+            let mut params = basic.clone();
+            params[field] = invalid;
+            let reply = f.request(OWNER, "filters.inspect", params);
+            assert_eq!(reply["error"]["data"]["code"], "rpc.invalid_params");
+            assert_eq!(
+                reply["error"]["data"]["paths"],
+                json!([format!("/{field}")])
+            );
+        }
+        let typed = json!({"game":"poe1","path":"template","query":"Chaos Orb","kind":"item","blockOffset":128});
+        assert!(f.call("filters.inspect", basic.clone())["operationId"].is_string());
+        assert!(f.call("filters.inspect", typed.clone())["operationId"].is_string());
+
+        f.actor.out.close().unwrap();
+        let mut inspections = Vec::new();
+        f.actor
+            .out
+            .dispatch(|_, body| {
+                let mut request: Value = serde_json::from_slice(&body).unwrap();
+                if request["params"]["method"] == "filters.inspect" {
+                    let mut params = request["params"]["params"].take();
+                    assert!(
+                        params
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("config")
+                            .unwrap()
+                            .is_number()
+                    );
+                    inspections.push(params);
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!(inspections, [basic, typed]);
+    });
+}
+
+#[test]
+fn test_action_rejects_replaced_configuration_before_recording_a_run() {
+    let mut document = config();
+    document["targets"] = json!([{"id":"ha","name":"HA","plugin":"home-assistant",
+        "config":{"url":"http://127.0.0.1:8123"},
+        "secrets":{"token":"secret://targets/ha/token/v1"}}]);
+    Fixture::run_with(document, |f| {
+        f.call("config.patch", json!({"revision":1,"patch":[{"op":"replace","path":"/targets/0/config/url","value":"http://127.0.0.1:8124"}]}));
+        f.actor
+            .request(
+                "storage.complete",
+                &json!({"operationId":f.actor.operation,"outcome":"Committed"}),
+            )
+            .unwrap();
+        assert_eq!(f.completions()[0]["params"]["result"]["revision"], 2);
+
+        let legacy = json!({"targetId":"ha","action":"fire_event","params":{"event":"fixture"},"confirmed":true});
+        let mut guarded = legacy.clone();
+        guarded["revision"] = json!(1);
+        let stale = f.request(OWNER, "plugins.testAction", guarded.clone());
+        assert_eq!(stale["error"]["data"]["code"], "config.revision_conflict");
+        assert_eq!(stale["error"]["data"]["currentRevision"], 2);
+        assert_eq!(f.actor.status()["recentRuns"], json!([]));
+
+        guarded["revision"] = json!(2);
+        for request in [guarded, legacy] {
+            let trace = f.call("plugins.testAction", request);
+            assert_eq!(trace["summary"]["type"], "test_action");
+        }
+    });
+}
+
+#[test]
+fn discovery_uses_only_saved_enabled_home_assistant_targets_and_current_revision() {
+    let mut document = config();
+    let ha = json!({"id":"ha","name":"HA","plugin":"home-assistant",
+        "config":{"url":"http://127.0.0.1:8123"},
+        "secrets":{"token":"secret://targets/ha/token/v1"}});
+    let mut disabled = ha.clone();
+    disabled["id"] = json!("disabled");
+    disabled["enabled"] = json!(false);
+    document["targets"] = json!([ha, disabled]);
+    Fixture::run_with(document, |f| {
+        let stale = f.request(
+            OWNER,
+            "plugins.discover",
+            json!({"targetId":"ha","revision":0}),
+        );
+        assert_eq!(stale["error"]["data"]["code"], "config.revision_conflict");
+        assert_eq!(stale["error"]["data"]["currentRevision"], 1);
+        for id in ["missing", "disabled"] {
+            let reply = f.request(
+                OWNER,
+                "plugins.discover",
+                json!({"targetId":id,"revision":1}),
+            );
+            assert_eq!(reply["error"]["data"]["paths"], json!(["/targetId"]));
+        }
+
+        let params = json!({"targetId":"ha","revision":1});
+        assert!(f.call("plugins.discover", params.clone())["operationId"].is_string());
+        let overlapping = f.request(OTHER, "plugins.discover", params.clone());
+        assert_eq!(overlapping["error"]["data"]["code"], "rpc.busy");
+        f.actor.disconnect(OWNER);
+        f.rpc.disconnect(OWNER);
+        assert!(f.completions().is_empty());
+
+        let receipt = f.call("plugins.discover", params);
+        f.call(
+            "config.patch",
+            json!({"revision":1,"patch":[{"op":"add","path":"/app","value":{"uiPort":54321}}]}),
+        );
+        f.actor
+            .request(
+                "storage.complete",
+                &json!({"operationId":f.actor.operation,"outcome":"Committed"}),
+            )
+            .unwrap();
+        let completed = f.completions();
+        let inventory = completed
+            .iter()
+            .find(|notice| notice["params"]["operationId"] == receipt["operationId"])
+            .unwrap();
+        assert_eq!(
+            inventory["params"]["error"]["data"]["code"],
+            "config.revision_conflict"
+        );
+        assert_eq!(inventory["params"]["error"]["data"]["currentRevision"], 2);
+        assert!(f.rpc.drain_notifications(OTHER, 8).is_empty());
+    });
+}
+
+#[test]
+fn scan_dispatches_one_bounded_platform_operation_without_configuration() {
+    Fixture::run(|f| {
+        let receipt = f.call("discovery.scan", json!({}));
+        let id = receipt["operationId"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("operation-")
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(
+            f.actor.ui.pending.get(&fl_domain::ids::OperationId(id)),
+            Some(&MonoTime(Duration::from_secs(13)))
+        );
+        let overlapping = f.request(OTHER, "discovery.scan", json!({}));
+        assert_eq!(overlapping["error"]["data"]["code"], "rpc.busy");
+        let urls = json!({"urls":["http://192.168.3.15:8123"]});
+        f.actor
+            .request(
+                "platform.complete",
+                &json!({"operationId":id,"result":urls}),
+            )
+            .unwrap();
+        let completed = f.completions();
+        assert_eq!(completed[0]["params"]["result"], urls);
+        let repeated = f.request(OWNER, "discovery.scan", json!({}));
+        assert_eq!(repeated["error"]["data"]["code"], "rpc.busy");
+        f.actor.out.close().unwrap();
+        let mut scans = Vec::new();
+        f.actor
+            .out
+            .dispatch(|_, bytes| {
+                let request: Value = serde_json::from_slice(&bytes).unwrap();
+                if request["method"] == "platform.request"
+                    && request["params"]["method"] == "discovery.scan"
+                {
+                    scans.push(request["params"].clone());
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!(
+            scans,
+            [json!({"operationId":id,"method":"discovery.scan","params":{}})]
+        );
+    });
 }
 
 #[test]
@@ -271,6 +520,18 @@ fn mismatched_sound_ids_have_a_distinct_native_rejection_and_allow_rearm() {
                     && issue["severity"] == "Warning"
                     && issue["subject"]["game"] == "poe1")
         );
+        f.actor
+            .sources
+            .fault(&json!({"game":"poe1","sourceGeneration":1,"code":"filter.publish_failed"}))
+            .unwrap();
+        let failed = f.call("status.snapshot", json!({}));
+        assert!(
+            failed["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["code"] == "filter.publish_failed")
+        );
         status["fileIds"] = json!(["currency"]);
         status["sourceGeneration"] = json!(2);
         f.actor.request("sources.status", &status).unwrap();
@@ -281,7 +542,8 @@ fn mismatched_sound_ids_have_a_distinct_native_rejection_and_allow_rearm() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|issue| issue["code"] == "filter.source_changed")
+                .any(|issue| issue["code"] == "filter.source_changed"
+                    || issue["code"] == "filter.publish_failed")
         );
     })
 }

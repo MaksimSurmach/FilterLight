@@ -1,3 +1,4 @@
+import rulesExample from "../../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 import ledSchema from "../../../schemas/plugins/home-assistant/led-flash.json";
 import flashSchema from "../../../schemas/plugins/home-assistant/miboxer-flash.json";
 import sceneSchema from "../../../schemas/plugins/home-assistant/miboxer-scene.json";
@@ -35,7 +36,55 @@ export class MemoryCore implements CoreClient {
   private readonly listeners = new Set<() => void>();
   readonly calls: { method: RpcMethod; params: unknown }[] = [];
   config: ConfigDocument;
+  gameDiscovery: unknown = { games: [] };
+  rules: unknown = rulesExample;
   conflictOnce = false;
+  servers = ["http://192.168.10.8:8123"];
+  inventory: unknown = {
+    entities: [
+      {
+        entityId: "light.desk_strip",
+        name: "MiBoxer Desk",
+        kind: "light",
+        available: true,
+        color: true,
+        restore: true,
+        flash: false,
+        reason: "ready",
+      },
+      {
+        entityId: "light.lamp",
+        name: "Table lamp",
+        kind: "light",
+        available: true,
+        color: false,
+        restore: false,
+        flash: true,
+        reason: "color",
+      },
+      {
+        entityId: "light.group",
+        name: "All rooms",
+        kind: "light",
+        available: true,
+        color: false,
+        restore: false,
+        flash: false,
+        reason: "group",
+      },
+      {
+        entityId: "scene.desk_flash",
+        name: "Desk flash",
+        kind: "scene",
+        available: true,
+        color: false,
+        restore: false,
+        flash: false,
+        reason: "scene",
+      },
+    ],
+    truncated: false,
+  };
   private trace: RunTrace = baseTrace;
 
   constructor(sample = false, mode: ModeEnum = "Live") {
@@ -159,6 +208,8 @@ export class MemoryCore implements CoreClient {
         });
         return null;
       }
+      case "games.discover":
+        return this.gameDiscovery;
       case "filters.inspect":
         if (params.game !== "poe1" && params.game !== "poe2")
           throw new RpcError("rpc.invalid_params", ["/game"]);
@@ -170,12 +221,7 @@ export class MemoryCore implements CoreClient {
               params.path
           )
             throw new RpcError("rpc.invalid_params", ["/path"]);
-          return {
-            blocks: [
-              { blockId: "test-block", line: 12, kind: "Show", bindable: true },
-            ],
-            importLines: [],
-          };
+          return this.rules;
         }
       case "filters.generate":
         if (
@@ -184,6 +230,10 @@ export class MemoryCore implements CoreClient {
         )
           throw new RpcError("rpc.invalid_params", ["/filters"]);
         return null;
+      case "discovery.scan":
+        return { urls: this.servers };
+      case "plugins.discover":
+        return this.inventory;
       case "plugins.list": {
         const instant = (id: string, paramsSchema: object) => ({
           id,

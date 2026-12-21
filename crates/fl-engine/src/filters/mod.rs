@@ -3,6 +3,7 @@
 mod document;
 mod generation;
 mod paths;
+mod suggestions;
 
 pub use document::{BlockKind, FilterBlock, FilterDocument, inspect_filter};
 pub use fl_contracts::generated::FilterBinding;
@@ -10,6 +11,8 @@ pub use generation::{
     CustomSoundSource, Edit, FilterDestination, GenerationPlan, SoundInput, SoundManifest,
     SoundPreference, SoundPreparation, plan_generation,
 };
+pub(crate) use suggestions::first_scope_overlap;
+pub use suggestions::{FilterSuggestion, SelectorKind};
 
 use fl_domain::diagnostics::{ProblemCode, SafeParam, SafeParams, Severity};
 use sha2::{Digest, Sha256};
@@ -65,6 +68,8 @@ pub enum FilterFault {
     BindingAmbiguous,
     #[error("the source filter no longer matches an inspected revision or selected block")]
     SourceChanged,
+    #[error("the selected rule copies exceed the specialization size limit")]
+    SpecializationTooLarge,
 }
 
 impl FilterFault {
@@ -90,6 +95,7 @@ impl FilterFault {
             Self::EventName => (FILTER_INVALID, Some("event_name")),
             Self::SoundPath => (FILTER_INVALID, Some("sound_path")),
             Self::OriginalUnavailable => (FILTER_INVALID, Some("no_original_sound")),
+            Self::SpecializationTooLarge => (FILTER_INVALID, Some("specialization_too_large")),
         };
         let details = reason.map_or_else(SafeParams::new, |value| {
             SafeParams::from([("reason".into(), SafeParam::Text(value.into()))])

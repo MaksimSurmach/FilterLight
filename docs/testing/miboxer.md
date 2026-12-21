@@ -2,6 +2,16 @@
 
 Use the route that matches your strip's controller and its configured Home Assistant or MQTT integration.
 
+## Find Home Assistant and check lights
+
+1. From **Status**, open setup and choose **Set up lights**. If an enabled Home Assistant target exists, the wizard opens it. To add another, use **Targets → Add target** and select **Home Assistant**.
+2. Select **Scan network** or enter the server endpoint. The Windows scan looks for Home Assistant announcements on private IPv4 Wi-Fi and Ethernet networks. You may see a Windows firewall prompt. Manual setup remains available. Scans are limited to one every ten seconds.
+3. Check any advertised address against your own server. **Use address** copies an unverified HTTP address into the form and clears any token you typed. HTTP sends data unencrypted. Prefer your known HTTPS address. Enter a Home Assistant access token and choose **Save target**.
+4. Choose **Find lights** to read services, lights and scenes from the saved server. Search by name or entity ID. MiBoxer names appear first as a convenience. Renamed devices can still appear in the list. A name cannot establish a manufacturer, model or LAN control path.
+5. **Edit LED** selects a single color light. **Short flash** selects a light with native flash support. **Use scene** selects a scene. None of these buttons sends a device command. Verify the selected entity before a physical test. For a saved rule, use **Pipelines → Add LED flash → Find lights** and apply your selection to the draft.
+
+The list shows up to 100 entities. An unavailable light or group cannot be selected for LED effects. If restoration is unavailable, selecting a color light starts with restoration off. A light that starts off can only return to off. Use **Refresh lights** after changes. Compatibility reflects the server's reported state at the time of the check. **Healthy** alone only confirms that the server responded.
+
 ## Visual LED editor
 
 Use the editor when Home Assistant exposes a single color-capable `light.*` entity. It works through ordinary color and power commands even if the light lacks native flash. Check that the selected entity controls just your strip. Some bridges expose a zone as a single light.
@@ -41,6 +51,25 @@ The following action produces two orange flashes and restores the reported state
 ```
 
 Replace example target IDs throughout with your configured IDs. This sends one [scene.turn_on](https://www.home-assistant.io/integrations/scene/#list-of-actions) request. A successful response only establishes Home Assistant's acceptance. A misspelled ID, disabled scene or offline device can still produce no effect. Verify the scene in Home Assistant before retrying. The [Tuya scene integration](https://github.com/home-assistant/core/blob/dev/homeassistant/components/tuya/scene.py) may use cloud services even when FilterLight talks to a local server.
+
+## Local Wi-Fi control
+
+For a compatible Smart Life controller, use [Tuya Local](https://github.com/make-all/tuya-local) in Home Assistant. Check the [device list](https://github.com/make-all/tuya-local/blob/main/DEVICES.md) against the controller or gateway label. It includes the MiBoxer WL-Box2 zone gateway. Other models can expose different features. Keep the local key in the integration. FilterLight only needs access to Home Assistant.
+
+Select one color-capable light in the LED editor. Verify the intended strip responds alone, especially when using a multi-zone bridge. To check LAN operation, repeat the test with internet access disconnected and the local network available. An imported Smart Life scene can still depend on the cloud.
+
+The [direct Tuya LAN experiment](tuya-spike.md) tests power pulses separately from the desktop app. Its simulated device cannot establish compatibility with a particular controller.
+
+## Automated checks
+
+Run these commands from the repository root on Windows. Both use simulated devices.
+
+```powershell
+dotnet test host/FilterLight.Tests --filter FullyQualifiedName~MiBoxerThroughNativeDashboard
+cargo test --locked --manifest-path spikes/tuya/Cargo.toml --target x86_64-pc-windows-msvc
+```
+
+The first command exercises the authenticated dashboard WebSocket, native host, Rust core and Home Assistant plugin against a loopback server. It checks one scene call, one short flash after a capability check, and zero service calls for a light without flash support. The second runs the separate Tuya tests, including a simulated LAN connection and a device identity mismatch.
 
 ## Other controllers
 

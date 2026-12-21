@@ -33,6 +33,176 @@ fn manifest() -> SoundManifest {
 }
 
 #[test]
+fn suggests_declared_items_and_classes_with_whole_rule_context() {
+    let input = br#"# BaseType ignored
+Show
+  Class Currency
+  BaseType == "Divine Orb" "Mirror of Kalandra" # alternatives
+  ItemLevel >= 68
+  SetTextColor 255 255 0
+Show
+  BaseType = "Divine Orb"
+  Continue
+Show
+  BaseType != "Divine Orb"
+Show
+  BaseType == "Divine Orb"
+  CustomAlertSound "one.wav;two.wav"
+Hide
+  BaseType == "Divine Orb"
+Minimal
+  Class Currency
+Show
+  BaseType "Duplicated Orb"
+Show
+  BaseType "Duplicated Orb"
+Show
+  Class "Stackable Currency"
+  SetTextColor 255 0 0
+Import "external.filter"
+"#;
+    let document = inspect_filter(input).unwrap();
+    let (items, truncated) = document.suggest("dIvInE OrB", Some(SelectorKind::Item));
+    assert!(!truncated);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].value, "Divine Orb");
+    assert_eq!(items[0].value_count, 2);
+    assert_eq!(items[0].suggested_event, "divine-orb");
+    assert!(items[0].exact && items[0].other_conditions && items[0].ambiguous);
+    assert!(items[0].specific_block_id.is_some());
+    assert!(items[1].continues && items[1].ambiguous);
+    assert!(!items[1].exact);
+    assert!(items[1].specific_block_id.is_none());
+    assert!(document.suggest("duplicated", None).0.is_empty());
+
+    let (classes, _) = document.suggest("currency", Some(SelectorKind::Class));
+    assert_eq!(
+        classes.iter().map(|row| row.value).collect::<Vec<_>>(),
+        ["Currency", "Stackable Currency"]
+    );
+    assert!(classes[0].other_conditions);
+    assert!(!classes[1].other_conditions);
+    assert_eq!(document.import_lines(), &[26]);
+}
+
+fn specific(
+    document: &FilterDocument<'_>,
+    kind: SelectorKind,
+    label: &str,
+    name: &str,
+) -> FilterBinding {
+    let (rows, _) = document.suggest(label, Some(kind));
+    let selected = rows.iter().find(|row| row.value == label).unwrap();
+    FilterBinding {
+        block_id: selected.specific_block_id.clone().unwrap(),
+        event_name: name.into(),
+    }
+}
+
+#[test]
+fn exact_item_binding_specializes_only_the_selected_literal() {
+    let input = b"\xef\xbb\xbf# original\r\nShow # main rule\r\n\tBaseType == \"Divine Orb\" \"Mirror of Kalandra\" # list\r\n\tItemLevel >= 68\r\n\tSetTextColor 255 255 0\r\n\tPlayAlertSound 4 25 # alert\r\n\r\nHide\r\n";
+    let document = inspect_filter(input).unwrap();
+    let selected = specific(&document, SelectorKind::Item, "Divine Orb", "divine");
+    let parent = document.blocks()[0].id().strip_prefix("block-v1-").unwrap();
+    assert!(
+        selected
+            .block_id
+            .starts_with(&format!("specific-v1-{parent}-item-"))
+    );
+    let plan = plan_generation(&document, &[selected], &manifest(), &destination()).unwrap();
+    assert_eq!(
+        plan.edits()[0].replacement(),
+        "Show # main rule\r\n\tBaseType == \"Divine Orb\" # list\r\n\tItemLevel >= 68\r\n\tSetTextColor 255 255 0\r\n\tCustomAlertSound \"C:\\FilterLight\\Owned Audio\\divine.wav\" 25 # alert\r\n"
+    );
+    let output = plan.render(input).unwrap();
+    let offset = plan.edits()[0].span().start;
+    assert_eq!(&output[..offset], &input[..offset]);
+    assert!(output.ends_with(&input[offset..]));
+    assert_eq!(inspect_filter(&output).unwrap().blocks().len(), 3);
+}
+
+#[test]
+fn exact_class_bindings_add_disjoint_copies_before_the_source_rule() {
+    let input = b"Show\n  Rarity Rare\n  Class == Currency \"Stackable Currency\"\n  MinimapIcon 0 Red Star";
+    let document = inspect_filter(input).unwrap();
+    let first = specific(&document, SelectorKind::Class, "Currency", "currency");
+    let second = specific(
+        &document,
+        SelectorKind::Class,
+        "Stackable Currency",
+        "stackable",
+    );
+    let plan = plan_generation(&document, &[second, first], &manifest(), &destination()).unwrap();
+    assert_eq!(plan.edits().len(), 2);
+    assert!(
+        plan.edits()[0]
+            .replacement()
+            .contains("Class == Currency\n")
+    );
+    assert!(
+        plan.edits()[1]
+            .replacement()
+            .contains("Class == \"Stackable Currency\"\n")
+    );
+    for edit in plan.edits() {
+        assert!(edit.replacement().contains("MinimapIcon 0 Red Star\n"));
+        assert!(edit.replacement().ends_with(".wav\"\n"));
+    }
+    assert!(plan.render(input).unwrap().ends_with(input));
+}
+
+#[test]
+fn specific_binding_ids_survive_formatting_and_fail_closed_when_rules_change() {
+    let original = inspect_filter(b"Show\n  Class == Currency \"Stackable Currency\"\n  BaseType == Orb Shard\n  Rarity Rare\n").unwrap();
+    let item = specific(&original, SelectorKind::Item, "Orb", "orb");
+    let class = specific(&original, SelectorKind::Class, "Currency", "currency");
+    let moved = inspect_filter(b"Hide\n\nShow # moved\r\n\tClass == Currency   \"Stackable Currency\"\r\n\tBaseType\t== Orb Shard\r\n\tRarity Rare\r\n").unwrap();
+    assert_eq!(
+        specific(&moved, SelectorKind::Item, "Orb", "orb").block_id,
+        item.block_id
+    );
+    let reordered = inspect_filter(b"Show\n  Rarity Rare\n  Class == Currency \"Stackable Currency\"\n  BaseType == Orb Shard\n").unwrap();
+    let continued = inspect_filter(b"Show\n  Class == Currency \"Stackable Currency\"\n  BaseType == Orb Shard\n  Rarity Rare\n  Continue\n").unwrap();
+    assert!(
+        continued.suggest("Orb", Some(SelectorKind::Item)).0[0]
+            .specific_block_id
+            .is_none()
+    );
+    for changed in [reordered, continued] {
+        assert_eq!(
+            plan_generation(
+                &changed,
+                std::slice::from_ref(&item),
+                &manifest(),
+                &destination()
+            )
+            .err(),
+            Some(FilterFault::SourceChanged)
+        );
+    }
+    for conflict in [class, binding(&original.blocks()[0], "whole")] {
+        assert_eq!(
+            plan_generation(
+                &original,
+                &[item.clone(), conflict],
+                &manifest(),
+                &destination()
+            )
+            .err(),
+            Some(FilterFault::BindingAmbiguous)
+        );
+    }
+    let duplicates = b"Show\n  BaseType == Orb orb Shard\n";
+    let duplicates = inspect_filter(duplicates).unwrap();
+    assert!(
+        duplicates.suggest("Orb", Some(SelectorKind::Item)).0[0]
+            .specific_block_id
+            .is_none()
+    );
+}
+
+#[test]
 fn selected_block_only_changes_sound_directive() {
     let before = POE1.to_vec();
     let document = inspect_filter(POE1).unwrap();

@@ -2,7 +2,7 @@
 
 Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light when a Divine Orb drops, publish a message to MQTT, or send a webhook to your own service.
 
-**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.1.0-preview.1/FilterLight-0.1.0-preview.1-win-x64.exe)** · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.1) · [Build from source](docs/development.md)
+**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.1.0-preview.2/FilterLight-0.1.0-preview.2-win-x64.exe)** · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.1.0-preview.2) · [Build from source](docs/development.md)
 
 The unsigned preview runs as a standard Windows user. The EXE includes the .NET runtime, Rust core and dashboard. The dashboard opens in WebView2 or falls back to your default browser. Live game detection and physical device behavior still need verification on your setup.
 
@@ -22,10 +22,10 @@ For a **MiBoxer Wi-Fi strip** paired with Smart Life, use the [LED editor](docs/
 
 ## Design a light alert
 
-The LED editor is available in this branch's build. The linked 0.1.0 preview predates it.
+This branch includes the lighting setup wizard and LED editor. The linked 0.1.0 preview predates both.
 
-1. Add a Home Assistant target, open **Pipelines** and select **Add LED flash**.
-2. Select your connection and enter a single light entity, such as `light.desk_strip`. Choose a color, brightness, duration and repeat count. **Restore previous state** starts enabled.
+1. Choose **Status → Set up FilterLight → Set up lights**. Scan for Home Assistant or enter its address. Verify the server before entering a token, then save the target. Select **Find lights** to [check compatibility](docs/testing/miboxer.md#find-home-assistant-and-check-lights).
+2. To create a saved alert, open **Pipelines → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose a color, brightness, duration and repeat count. Check **Restore previous state** before applying.
 3. Use **Preview** to check the timing on screen. **Preview on light** requires Live mode and an explicit confirmation. It can change the physical light.
 4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Targets → Home Assistant → LED flash**.
 
@@ -33,8 +33,8 @@ The LED editor is available in this branch's build. The linked 0.1.0 preview pre
 
 Before connecting a target, open **Status** and choose **Log only**. Use **Set up FilterLight** to return to setup. Keep this mode active while you check your configuration.
 
-1. **Choose a game.** In setup, select PoE 1 or PoE 2 and enter its installation and My Games folders. The client log and settings INI paths are optional.
-2. **Pick a rule.** Choose a local `.filter` file or the [starter template](filters/minimal.filter). Select **Save paths and inspect filter**. The first rule in the template matches both Divine Orbs and Mirrors of Kalandra. Use a separate rule in your own filter if you only want one of them.
+1. **Choose a game.** Open **Set up FilterLight**. Under **Games on this PC**, review the installation, My Games folder and saved item filter for PoE 1 or PoE 2. Click **Use paths** or enter the paths manually. The saved selection can differ from what the running game loaded. For an online filter or generated copy, choose a local original.
+2. **Pick an item or class.** Select **Save paths and inspect filter**. Search by item (`BaseType`) or class (`Class`). Check the line and scope before binding. For example, choose **Isolate value** for Divine Orb in the [starter template](filters/minimal.filter) to leave Mirrors of Kalandra unchanged. Selecting the line manually binds the whole rule.
 3. **Name the event.** Select the rule, enter `currency`, click **Bind event**, then **Generate filter copy**. In the game's Item Filter settings, select the generated copy, named `FilterLight.filter` by default.
 4. **Connect a target.** In **Targets**, add a Home Assistant server, MQTT broker or webhook. Enter credentials in the target's secret fields. Keep them out of pipeline JSON.
 5. **Create a pipeline.** In **Pipelines**, use **New pipeline** or click **Add pipeline** if another one is open. Check the game, event name and target ID in the suggested JSON. Select **Validate**, then **Save pipeline**. On **Status**, select **Set up FilterLight** and then **Finish setup**.

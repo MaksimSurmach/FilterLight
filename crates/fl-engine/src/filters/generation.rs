@@ -1,10 +1,15 @@
 use super::document::{FilterBlock, FilterDocument};
 use super::paths::{OwnedSoundRoot, valid_filename, valid_identifier, valid_sound_reference};
+use super::suggestions::{
+    Selector, first_scope_overlap, specific_id, specific_selector, suggestible, whole_parent,
+};
 use super::{FilterBinding, FilterFault, digest};
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     ops::Range,
 };
+
+const MAX_SPECIALIZATION_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Eq, PartialEq)]
 pub enum CustomSoundSource {
@@ -185,6 +190,7 @@ pub fn plan_generation(
     destination: &FilterDestination,
 ) -> Result<GenerationPlan, FilterFault> {
     let mut pending = BTreeMap::new();
+    let mut specific_parents = BTreeSet::new();
     for binding in bindings {
         validate_event_name(&binding.event_name)?;
         if pending
@@ -193,40 +199,56 @@ pub fn plan_generation(
         {
             return Err(FilterFault::BindingAmbiguous);
         }
+        if let Some((parent, _)) = specific_selector(&binding.block_id) {
+            specific_parents.insert(parent);
+        }
+    }
+    if first_scope_overlap(bindings).is_some() {
+        return Err(FilterFault::BindingAmbiguous);
     }
 
     let mut edits = Vec::new();
     let mut preparations: BTreeMap<String, SoundPreparation> = BTreeMap::new();
+    let mut added = 0usize;
     for block in &document.blocks {
-        let Some(event) = pending.remove(block.id.as_str()) else {
-            continue;
-        };
-        if let Some(fault) = block.binding_fault() {
-            return Err(fault);
+        let parent = whole_parent(&block.id);
+        let has_specific = parent.is_some_and(|parent| specific_parents.contains(parent));
+        if let Some(event) = pending.remove(block.id.as_str()) {
+            if let Some(fault) = block.binding_fault() {
+                return Err(fault);
+            }
+            let path = prepare_path(&mut preparations, sounds, block, event)?;
+            edits.push(rewrite(block, path, document.newline));
+        } else if has_specific {
+            if let Some(FilterFault::BindingAmbiguous) = block.binding_fault() {
+                return Err(FilterFault::BindingAmbiguous);
+            }
+            if !suggestible(block) || block.continues() {
+                return Err(FilterFault::SourceChanged);
+            }
+            for selector in block
+                .selectors
+                .iter()
+                .flatten()
+                .filter(|s| s.specific_ids())
+            {
+                for value in &selector.values {
+                    let Some(id) = specific_id(block.id(), selector.kind, value.raw) else {
+                        continue;
+                    };
+                    let Some(event) = pending.remove(id.as_str()) else {
+                        continue;
+                    };
+                    let path = prepare_path(&mut preparations, sounds, block, event)?;
+                    let inserted = specialize(document, block, selector, value.raw, path);
+                    added += inserted.replacement.len();
+                    if added > MAX_SPECIALIZATION_BYTES {
+                        return Err(FilterFault::SpecializationTooLarge);
+                    }
+                    edits.push(inserted);
+                }
+            }
         }
-        let input = sounds.select_input(event, block.original_sound())?;
-        let path = match preparations.entry(event.to_ascii_uppercase()) {
-            Entry::Vacant(slot) => {
-                &slot
-                    .insert(SoundPreparation {
-                        event_name: event.to_owned(),
-                        owned_wav_path: sounds.root.wav(event),
-                        input,
-                    })
-                    .owned_wav_path
-            }
-            Entry::Occupied(slot) => {
-                let existing = slot.into_mut();
-                if existing.event_name != event {
-                    return Err(FilterFault::EventName);
-                }
-                if existing.input != input {
-                    return Err(FilterFault::BindingAmbiguous);
-                }
-                &existing.owned_wav_path
-            }
-        };
-        edits.push(rewrite(block, path, document.newline));
     }
 
     if !pending.is_empty() {
@@ -239,6 +261,65 @@ pub fn plan_generation(
         edits,
         sounds: preparations.into_values().collect(),
     })
+}
+
+fn prepare_path<'a>(
+    preparations: &'a mut BTreeMap<String, SoundPreparation>,
+    sounds: &SoundManifest,
+    block: &FilterBlock<'_>,
+    event: &str,
+) -> Result<&'a str, FilterFault> {
+    let input = sounds.select_input(event, block.original_sound())?;
+    let preparation = match preparations.entry(event.to_ascii_uppercase()) {
+        Entry::Vacant(slot) => slot.insert(SoundPreparation {
+            event_name: event.to_owned(),
+            owned_wav_path: sounds.root.wav(event),
+            input,
+        }),
+        Entry::Occupied(slot) => {
+            let existing = slot.into_mut();
+            if existing.event_name != event {
+                return Err(FilterFault::EventName);
+            }
+            if existing.input != input {
+                return Err(FilterFault::BindingAmbiguous);
+            }
+            existing
+        }
+    };
+    Ok(&preparation.owned_wav_path)
+}
+
+fn specialize(
+    document: &FilterDocument<'_>,
+    block: &FilterBlock<'_>,
+    selector: &Selector<'_>,
+    literal: &str,
+    path: &str,
+) -> Edit {
+    let mut local = [
+        Edit {
+            span: selector.span.clone(),
+            replacement: literal.to_owned(),
+        },
+        rewrite(block, path, document.newline),
+    ];
+    local.sort_unstable_by_key(|edit| edit.span.start);
+    let mut cursor = block.start;
+    let mut text = String::new();
+    for edit in local {
+        text.push_str(&document.source[cursor..edit.span.start]);
+        text.push_str(&edit.replacement);
+        cursor = edit.span.end;
+    }
+    text.push_str(&document.source[cursor..block.insertion.offset]);
+    if !text.ends_with('\n') {
+        text.push_str(document.newline);
+    }
+    Edit {
+        span: block.start..block.start,
+        replacement: text,
+    }
 }
 
 fn rewrite(block: &FilterBlock<'_>, path: &str, newline: &str) -> Edit {
@@ -266,7 +347,7 @@ fn rewrite(block: &FilterBlock<'_>, path: &str, newline: &str) -> Edit {
     }
 }
 
-fn validate_event_name(event_name: &str) -> Result<(), FilterFault> {
+pub(super) fn validate_event_name(event_name: &str) -> Result<(), FilterFault> {
     if event_name.len() <= 251 && valid_identifier(event_name) && valid_filename(event_name) {
         Ok(())
     } else {

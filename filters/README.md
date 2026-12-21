@@ -10,6 +10,16 @@
 
 ## Identity and publication
 
+Search covers bindable `Show` rules with recognizable `BaseType` or `Class` values
+in the selected document. A result identifies a line and match mode. Conditions and
+earlier rules can still prevent a match. Imported rules stay outside the search.
+
+When **Isolate value** is offered for a multi-value exact selector without `Continue`,
+the planner inserts a narrowed rule immediately before the untouched original in the
+generated copy. It preserves the other conditions and styling. A `specific-v1-` binding
+identifies the parent block, selector kind and literal. Choose either individual values
+of one kind or the whole block. Other suggestions apply to the entire rule.
+
 `block-v1-` identifiers use SHA-256 over length-framed block tokens, excluding comments and unquoted formatting. The planner encodes the digest using the already locked `base64` package with its URL-safe alphabet and no padding. IDs survive comment edits, indentation changes, and block movement. Identical blocks are ambiguous. A missing identifier requires fresh selection, and a plan can be rendered only against the exact bytes inspected for it.
 
 The named output is a sibling of the source. The planner validates distinct filenames and creates one absolute owned WAV path for each selected event. The host confirms directory ownership and checks actual source and destination file identities before publishing, including aliases and links. [Windows filename rules](https://learn.microsoft.com/en-us/windows/desktop/fileio/naming-a-file)
