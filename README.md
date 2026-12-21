@@ -2,11 +2,11 @@
 
 Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light when a Divine Orb drops, publish a message to MQTT, or send a webhook to your own service.
 
-**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.4.0-preview.1/FilterLight-0.4.0-preview.1-win-x64.exe)** · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.4.0-preview.1) · [Build from source](docs/development.md)
+**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.5.0-preview.1/FilterLight-0.5.0-preview.1-win-x64.exe)** · [ZIP with testing guide](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.5.0-preview.1/FilterLight-0.5.0-preview.1-win-x64.zip) · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.5.0-preview.1) · [Build from source](docs/development.md)
 
 The unsigned preview runs as a standard Windows user. The EXE includes the .NET runtime, Rust core and dashboard. The dashboard opens in WebView2 or falls back to your default browser. Live game detection and physical device behavior still need verification on your setup.
 
-**Testing 0.5 from source?** See the [preview guide](docs/testing/preview-05.md).
+**Upgrading to 0.5?** Close FilterLight and back up `%APPDATA%\FilterLight\config.json` first. Earlier versions may reject new languages and conditional branches. See the [preview guide](docs/testing/preview-05.md).
 This branch adds a language selector, filter comparison, IF/ELSE, a draft simulator,
 a device inventory with Home Assistant scenes and scripts, and recent activity summaries.
 The public download above remains 0.4. Use a separate test profile before trying a newer
