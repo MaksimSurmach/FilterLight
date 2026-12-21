@@ -1,0 +1,56 @@
+.coverage-tools,
+.coverage-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.coverage-choice {
+  flex-wrap: nowrap;
+  padding: 5px 0;
+  cursor: pointer;
+}
+.coverage-choice:has(:checked) {
+  color: var(--mint);
+}
+.coverage-scroll {
+  overflow: auto;
+  max-height: 380px;
+}
+.coverage-branch,
+.coverage-review {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.coverage-branch:nth-child(odd) {
+  background: var(--surface-raised);
+}
+.coverage-branch summary {
+  color: var(--mint);
+  cursor: pointer;
+}
+.coverage-branch > small,
+.coverage-review small {
+  display: block;
+}
+.coverage-risk {
+  color: var(--amber);
+}
+.coverage-review {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 30%) auto;
+}
+@media (max-width: 680px) {
+  .coverage-review {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .coverage-review > span {
+    grid-column: 1 / -1;
+  }
+  .coverage button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

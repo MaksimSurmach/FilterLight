@@ -22,15 +22,36 @@ byte for byte. Other supported formats are normalized. The source filter and
 audio remain read-only. If import fails, the previous published copy remains
 in place. No alternate sound is silently substituted for a failed import.
 
-Search covers bindable `Show` rules with recognizable `BaseType` or `Class` values
-in the selected document. A result identifies a line and match mode. Conditions and
-earlier rules can still prevent a match. Imported rules stay outside the search.
+## Rule coverage and review
 
-When **Isolate value** is offered for a multi-value exact selector without `Continue`,
-the planner inserts a narrowed rule immediately before the untouched original in the
-generated copy. It preserves the other conditions and styling. A `specific-v1-` binding
-identifies the parent block, selector kind and literal. Choose either individual values
-of one kind or the whole block. Other suggestions apply to the entire rule.
+The wizard searches the entire snapshot and displays bounded pages. An exact base name
+such as `Chaos Orb` takes precedence over substring matches such as `Tainted Chaos Orb`.
+Use an author category and tier together, for example `currency/b`. The labels come
+from inline `$type->` and `$tier->` comments. Only executable predicates control coverage.
+The unique preset shows possible bases with a unique rarity restriction. Neither a
+specific unique identity nor market value can be inferred from those bases.
+
+Stack and area examples subtract earlier terminal matches, partitioned by exact class.
+Other conditions can prevent an example from reaching the selected line. The wizard
+lists up to 16 earlier lines. It preserves preceding style-only `Continue` rules and
+excludes uncertain inherited audio, unresolved imports, partial base matches, unknown
+predicates, duplicate rules, `Hide` and `Minimal`. It never inserts new thresholds.
+Select existing branches for conditional events. Raw class-only rules can have
+unenumerated membership. A selection records physical bindings for this snapshot,
+so review any new or changed tiers before selecting them in a replacement filter.
+
+For an exact multi-value selector without `Continue`, a `specific-v1-` binding identifies
+the parent block, selector kind and literal. The planner inserts a narrowed rule at
+the original position with all other conditions and styling preserved. A whole-block
+binding can provide the fallback for the remaining members. Item and class overrides
+on the same block can overlap and are rejected. The order of saved bindings cannot
+change the rendered rule order.
+
+**Select eligible on page** applies only to displayed eligible branches. The review
+shows each assigned event and audio change. Exclude unwanted rows before approving.
+Built-in alerts normally become the bundled whistle. A silent branch also gains
+audio. Different original input paths require distinct event names, which can feed
+the same automation. The original filter always stays read-only.
 
 `block-v1-` identifiers use SHA-256 over length-framed block tokens, excluding comments and unquoted formatting. The planner encodes the digest using the already locked `base64` package with its URL-safe alphabet and no padding. IDs survive comment edits, indentation changes, and block movement. Identical blocks are ambiguous. A missing identifier requires fresh selection, and a plan can be rendered only against the exact bytes inspected for it.
 

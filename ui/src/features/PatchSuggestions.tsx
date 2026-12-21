@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FilterInspection, InspectOptions } from "../api/contracts";
 import type { FilterBinding, RuleSuggestion } from "../generated/contracts";
 import { Field } from "../shared/ui";
+import { CoverageWizard, type WizardProps } from "./CoverageWizard";
 
 function scope(rule: RuleSuggestion) {
   if (rule.specificBlockId) return `Only ${rule.value}`;
@@ -9,7 +10,16 @@ function scope(rule: RuleSuggestion) {
   return rule.match === "exact" ? rule.value : `Contains ${rule.value}`;
 }
 
-export function PatchSuggestions({
+export function PatchSuggestions(props: WizardProps) {
+  if (props.page.coverage) {
+    return <CoverageWizard key={props.page.sourceSha256} {...props} />;
+  }
+  return (
+    <LegacySuggestions {...props} bind={(binding) => props.bind([binding])} />
+  );
+}
+
+function LegacySuggestions({
   page,
   disabled,
   inspect,
@@ -210,6 +220,11 @@ export function PatchSuggestions({
           </div>
         )}
       </div>
+      <p className="trust-note">
+        This inspection has no audio preview. Bind event approves replacing a
+        built-in alert or adding a missing one with the bundled sound.
+        Compatible custom WAVs are copied unless overridden.
+      </p>
       <div className="form-grid">
         <Field label="Filter rule">
           <select
@@ -232,7 +247,7 @@ export function PatchSuggestions({
               <option
                 key={`${block.blockId}/${block.line}`}
                 value={block.blockId}
-                disabled={!block.bindable}
+                disabled={!block.bindable || block.kind !== "Show"}
               >
                 Line {block.line} · {block.kind}
                 {block.bindable ? "" : " · unavailable"}
