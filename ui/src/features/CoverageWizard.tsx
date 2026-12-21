@@ -486,6 +486,7 @@ export function CoverageWizard({
             </p>
           )}
           <p className="muted">
+            Original audio must be readable under this game's My Games folder.
             Compatible WAVs keep their bytes. Other supported audio is
             converted. Directive volume is preserved. Built-in game samples
             cannot be copied.
