@@ -378,6 +378,8 @@ impl Sources {
         }
         let generation = number(p, "sourceGeneration")?;
         if let Some(issues) = self.diagnostics.get_mut(&g) {
+            // A successful probe alone cannot establish that the replacement is armed.
+            issues.remove("host.capability_missing");
             issues.remove("filter.source_changed");
             // First setup can report no published generation between saving
             // the bindings and arming the new copy. Its files now match.

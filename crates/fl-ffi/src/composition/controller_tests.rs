@@ -693,6 +693,56 @@ fn mismatched_sound_ids_have_a_distinct_native_rejection_and_allow_rearm() {
 }
 
 #[test]
+fn retry_clears_the_failed_probe_only_after_a_matching_source_is_running() {
+    Fixture::run(|f| {
+        let mut probe = json!({
+            "game": "poe1", "windowsSupported": true, "cloudLibrary": true,
+            "driverRunning": true, "driverDisabled": false, "ntfs": true,
+            "outsideSyncRoots": true, "soundAccess": true, "gameAccess": true,
+            "cloud": "failed", "oplock": "failed"
+        });
+        assert_eq!(
+            f.actor.request("env.report", &probe).unwrap()["decision"],
+            "unavailable"
+        );
+        f.actor.source(
+            1,
+            fl_domain::ids::EventId(1),
+            Fixed.now(),
+            &json!({
+                "kind": "sourceFault", "game": "poe1", "sourceGeneration": 1,
+                "source": "unavailable", "code": "host.capability_missing"
+            }),
+        );
+        let missing = |f: &mut Fixture| {
+            f.call("status.snapshot", json!({}))["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| {
+                    issue["code"] == "host.capability_missing" && issue["subject"]["game"] == "poe1"
+                })
+        };
+        assert!(missing(f));
+        probe["cloud"] = json!("detected");
+        assert_eq!(
+            f.actor.request("env.report", &probe).unwrap()["decision"],
+            "cloudfiles"
+        );
+        let mut status = json!({
+            "game":"poe1", "running":true, "detector":"cloudfiles", "sourceGeneration":2,
+            "fileIds":["old"], "executables":[r"C:\Fixture\Controlled.exe"]
+        });
+        assert!(f.actor.request("sources.status", &status).is_err());
+        assert!(missing(f));
+        status["fileIds"] = json!(["currency"]);
+        status["sourceGeneration"] = json!(3);
+        f.actor.request("sources.status", &status).unwrap();
+        assert!(!missing(f));
+    });
+}
+
+#[test]
 fn fallback_snapshot_carries_both_catalog_parameters() {
     Fixture::run(|f| {
         f.actor.request("env.report",&json!({"game":"poe1","windowsSupported":true,"cloudLibrary":true,"driverRunning":true,"driverDisabled":false,"ntfs":true,"outsideSyncRoots":true,"soundAccess":true,"gameAccess":true,"cloud":"failed","oplock":"detected"})).unwrap();
