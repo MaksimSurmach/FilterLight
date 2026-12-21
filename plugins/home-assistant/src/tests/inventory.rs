@@ -230,3 +230,28 @@ fn malformed_inventory_and_conflicting_entity_ids_fail_closed() {
         Err(BAD_EVIDENCE)
     );
 }
+
+#[test]
+fn script_inventory_requires_an_individual_available_script_and_turn_on_service() {
+    let states = br#"[
+      {"entity_id":"script.alert","state":"off","attributes":{"friendly_name":"Drop","variables":{"private":"hidden"}}},
+      {"entity_id":"script.offline","state":"unavailable"},
+      {"entity_id":"script.all","state":"off"},
+      {"entity_id":"script.unknown","state":"unknown"}
+    ]"#;
+    let services = br#"[{"domain":"script","services":{"turn_on":{}}}]"#;
+    let mut result = crate::inventory::project(services, states).unwrap();
+    let validator = fl_contracts::ContractValidator::new().unwrap();
+    validator.validate(INVENTORY_SCHEMA, &result).unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["reason"], "script");
+    assert_eq!(rows[0]["name"], "Drop");
+    assert_eq!(rows[0]["restore"], false);
+    assert!(rows[1..].iter().all(|row| row["reason"] == "unavailable"));
+    assert!(!result.to_string().contains("hidden"));
+    result["entities"][0]["kind"] = json!("scene");
+    assert!(validator.validate(INVENTORY_SCHEMA, &result).is_err());
+    let missing = crate::inventory::project(b"[]", states).unwrap();
+    assert_eq!(missing["entities"][0]["reason"], "services");
+}

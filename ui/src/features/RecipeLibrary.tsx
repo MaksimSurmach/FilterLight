@@ -17,10 +17,38 @@ import {
   effectSupport,
 } from "./light-effects";
 
+const quickEffects = [
+  {
+    name: "Golden double",
+    preset: "flash",
+    color: "#ffb52e",
+    brightness: 85,
+    flashMs: 350,
+    repeatCount: 2,
+  },
+  {
+    name: "Violet fade",
+    preset: "breathe",
+    color: "#aa67ff",
+    brightness: 60,
+    flashMs: 1000,
+    repeatCount: 2,
+  },
+  {
+    name: "Mint glow",
+    preset: "steady",
+    color: "#42efac",
+    brightness: 45,
+    flashMs: 2000,
+    repeatCount: 1,
+  },
+] as const;
+
 export function RecipeLibrary({
   draft,
   selected,
   wled,
+  chaseAvailable,
   change,
   valid,
   actions,
@@ -28,6 +56,7 @@ export function RecipeLibrary({
   draft: EffectDraft;
   selected?: DiscoveredEntity;
   wled: boolean;
+  chaseAvailable: boolean;
   change(patch: Partial<EffectDraft>): void;
   valid: boolean;
   actions: ConfigActions;
@@ -53,7 +82,7 @@ export function RecipeLibrary({
         : true;
   const timed = selected ? effectSupport(selected, "pulse") : true;
   function compatible(recipe: LightRecipe) {
-    if (recipe.preset === "chase" && !wled) return false;
+    if (recipe.preset === "chase" && (!wled || !chaseAvailable)) return false;
     if (!light && effectPresets[recipe.preset].level) return false;
     if (
       selected &&
@@ -121,6 +150,21 @@ export function RecipeLibrary({
             Triple flash
           </button>
         )}
+        {quickEffects.map(({ name, ...settings }) => {
+          const values = {
+            ...settings,
+            restore: true,
+            useColor: true,
+            speed: 128,
+          };
+          return (
+            compatible({ ...values, name }) && (
+              <button key={name} type="button" onClick={() => change(values)}>
+                {name}
+              </button>
+            )
+          );
+        })}
         {timed && selected?.restore !== false && (
           <button
             type="button"

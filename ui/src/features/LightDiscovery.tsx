@@ -118,10 +118,15 @@ const notes = new Map([
   ["restore", "Previous state cannot be restored"],
   ["services", "Required Home Assistant services unavailable"],
   ["scene", "Runs the entire scene and may use the cloud"],
+  [
+    "script",
+    "Starts the entire script without inputs. Check its actions in Home Assistant.",
+  ],
   ["ready", ""],
 ]);
 
-export type LightRoute = "led_flash" | "miboxer_flash" | "miboxer_scene";
+export type LightRoute =
+  "led_flash" | "miboxer_flash" | "miboxer_scene" | "call_service";
 
 export function routes(item: DiscoveredEntity): [LightRoute, string][] {
   if (
@@ -133,11 +138,17 @@ export function routes(item: DiscoveredEntity): [LightRoute, string][] {
     return [];
   if (item.kind === "scene")
     return item.reason === "scene" ? [["miboxer_scene", "Use scene"]] : [];
+  if (item.kind === "script")
+    return item.reason === "script" ? [["call_service", "Use script"]] : [];
   const options: [LightRoute, string][] = [];
   if (effectSupport(item, "flash") || effectSupport(item, "pulse"))
     options.push(["led_flash", "Edit LED"]);
   if (item.flash) options.push(["miboxer_flash", "Short flash"]);
   return options;
+}
+
+export function scriptParams(entityId: string) {
+  return { domain: "script", service: "turn_on", entityId };
 }
 
 export function LightDiscovery({
@@ -170,7 +181,9 @@ export function LightDiscovery({
     <section className="discovery" aria-label="Light compatibility">
       <div className="discovery-head">
         <strong>
-          {ledOnly ? "Choose a light or switch" : "Lights, switches & scenes"}
+          {ledOnly
+            ? "Choose a light or switch"
+            : "Lights, switches, scenes & scripts"}
         </strong>
         <button
           type="button"

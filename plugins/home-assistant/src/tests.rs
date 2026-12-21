@@ -460,40 +460,45 @@ async fn miboxer_flash_rejects_broadcast_and_overrides_before_network_io() {
 }
 
 #[tokio::test]
-async fn miboxer_scene_posts_one_scene_without_preflight() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
-        accept_ok(&listener).await;
-        accept_ok(&listener).await
-    });
-    let plugin = HomeAssistantPlugin::new(
-        ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
-        Arc::new(FixtureSecret),
-        ManualClock::new(),
-    );
-    let target = setup(&plugin, &url, 1).await;
-    let result = finished(
-        plugin
-            .execute(execution(
-                &target,
-                MIBOXER_SCENE,
-                json!({"entityId":"scene.desk_strip_flash"}),
-            ))
-            .await,
-    );
-    assert_eq!(result.outcome, ExecutionOutcome::Success);
-    assert_eq!(result.delivery, Delivery::Accepted);
-    let action = server.await.unwrap();
-    assert_eq!(
-        action.line,
-        "POST /proxy/ha/api/services/scene/turn_on HTTP/1.1"
-    );
-    assert!(action.authorized && action.json);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&action.body).unwrap(),
-        json!({"entity_id":"scene.desk_strip_flash"})
-    );
+async fn discovered_automations_post_one_entity_without_preflight() {
+    for (domain, action_id, params) in [
+        (
+            "scene",
+            MIBOXER_SCENE,
+            json!({"entityId":"scene.desk_strip_flash"}),
+        ),
+        (
+            "script",
+            CALL_SERVICE,
+            json!({"domain":"script","service":"turn_on","entityId":"script.desk_strip_flash"}),
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/proxy/ha/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            accept_ok(&listener).await;
+            accept_ok(&listener).await
+        });
+        let plugin = HomeAssistantPlugin::new(
+            ReqwestHaTransport::new(Duration::from_secs(1)).unwrap(),
+            Arc::new(FixtureSecret),
+            ManualClock::new(),
+        );
+        let target = setup(&plugin, &url, 1).await;
+        let result = finished(plugin.execute(execution(&target, action_id, params)).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Success);
+        assert_eq!(result.delivery, Delivery::Accepted);
+        let action = server.await.unwrap();
+        assert_eq!(
+            action.line,
+            format!("POST /proxy/ha/api/services/{domain}/turn_on HTTP/1.1")
+        );
+        assert!(action.authorized && action.json);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&action.body).unwrap(),
+            json!({"entity_id":format!("{domain}.desk_strip_flash")})
+        );
+    }
 }
 
 #[tokio::test]

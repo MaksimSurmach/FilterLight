@@ -14,10 +14,13 @@ import {
   validateConfig,
 } from "./configuration";
 import { LedEditor } from "./LedEditor";
+import { scriptParams } from "./LightDiscovery";
 import { eventsForGame, starter } from "./pipeline-editor-model";
 export function DeviceAlert({
   target,
   entity,
+  chaseAvailable,
+  native,
   actions,
   mode,
   config,
@@ -26,6 +29,8 @@ export function DeviceAlert({
 }: {
   target: TargetConfig;
   entity?: DiscoveredEntity;
+  chaseAvailable?: boolean;
+  native?: boolean;
   config: ConfigDocument;
   mode: ModeEnum | undefined;
   actions: ConfigActions;
@@ -33,7 +38,28 @@ export function DeviceAlert({
   open(): void;
 }) {
   const task = useTask();
-  const [chosen, setChosen] = useState<PipelineAction>();
+  const [chosen, setChosen] = useState<PipelineAction | undefined>(() => {
+    if (native && entity?.flash)
+      return {
+        target: target.id,
+        action: "miboxer_flash",
+        params: { entityId: entity.entityId },
+      };
+    if (entity?.kind === "script")
+      return {
+        target: target.id,
+        action: "call_service",
+        params: scriptParams(entity.entityId),
+      };
+    if (entity?.kind === "scene")
+      return {
+        target: target.id,
+        action: "miboxer_scene",
+        params: { entityId: entity.entityId },
+      };
+  });
+  const automation = entity?.kind === "scene" || entity?.kind === "script";
+  const [reviewed, setReviewed] = useState(false);
   const base = starter(config);
   const [game, setGame] = useState(base.trigger.game ?? "poe1");
   const names = eventsForGame(config, game);
@@ -45,6 +71,7 @@ export function DeviceAlert({
         targets={[target]}
         revision={config.revision}
         selectedLight={entity}
+        chaseAvailable={chaseAvailable}
         mode={mode}
         standalone
         actions={actions}
@@ -90,6 +117,30 @@ export function DeviceAlert({
           : target.name}
         .
       </p>
+      {automation && (
+        <>
+          <p className="notice warning">
+            Home Assistant runs the entire {entity.kind}. FilterLight cannot
+            restore its changes.
+            {entity.kind === "script" &&
+              " No inputs are sent. Acceptance does not confirm completion."}
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={reviewed}
+              onChange={(e) => setReviewed(e.target.checked)}
+            />
+            I reviewed the actions in Home Assistant
+          </label>
+        </>
+      )}
+      {native && (
+        <p>
+          The light controls its own short flash. FilterLight does not restore
+          its previous state.
+        </p>
+      )}
       <ErrorNotice error={task.error} />
       <div className="toolbar">
         {[false, true].map((enabled) => (
@@ -97,6 +148,7 @@ export function DeviceAlert({
             type="button"
             key={String(enabled)}
             disabled={
+              (enabled && automation && !reviewed) ||
               !name.trim() ||
               !event ||
               task.busy ||

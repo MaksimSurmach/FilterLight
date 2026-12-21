@@ -90,6 +90,7 @@ export function LedEditor({
   targets,
   revision,
   selectedLight,
+  chaseAvailable = true,
   initial,
   actions,
   mode,
@@ -101,6 +102,7 @@ export function LedEditor({
   targets: TargetConfig[];
   revision: number;
   selectedLight?: DiscoveredEntity;
+  chaseAvailable?: boolean;
   initial?: PipelineAction;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
@@ -231,7 +233,7 @@ export function LedEditor({
         )}
         <fieldset className="led-presets" aria-label="Effect preset">
           {presets.map((id) => {
-            if (id === "chase" && !wled) return null;
+            if (id === "chase" && (!wled || !chaseAvailable)) return null;
             const option = effectPresets[id];
             const disabled = selected
               ? !effectSupport(selected, id)
@@ -256,6 +258,7 @@ export function LedEditor({
           actions={actions}
           selected={selected}
           wled={wled}
+          chaseAvailable={chaseAvailable}
           change={change}
         />
         {preset === "chase" && (

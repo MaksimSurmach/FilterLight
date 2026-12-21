@@ -26,9 +26,9 @@ The core resolves the enabled Home Assistant target, leases its credential throu
 the existing plugin and runs the service and state reads off the actor. The worker
 deadline is five seconds. At most four lookups can run, one per target.
 The result goes only to the requesting session. It contains at most 100 bounded
-light, switch and scene summaries. MiBoxer, Hue, WLED and OpenRGB name matches affect ordering only. Light
+light, switch, scene and script summaries. MiBoxer, Hue, WLED and OpenRGB name matches affect ordering only. Light
 compatibility uses the execution checks for groups, availability, color, brightness, transition support, restore
-and native flash. A scene has no per-device restore guarantee. Results remain
+and native flash. Scenes and scripts run as a whole, without a per-device restore guarantee. A script uses the existing call_service action with script.turn_on and no inputs. Direct WLED checks use the same bounded worker and return only the segment count, snapshot readiness and Chase readiness. Results remain
 temporary. A changed revision invalidates the selection. Preview requests from
 the editor include the configuration revision and require explicit confirmation.
 

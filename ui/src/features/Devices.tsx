@@ -6,6 +6,7 @@ import type {
   DiscoveredEntity,
   PluginManifest,
   TargetConfig,
+  WledCapabilities,
 } from "../generated/contracts";
 import { ErrorNotice, Field, Panel, pluginNames } from "../shared/ui";
 import { useTask } from "../shared/useTask";
@@ -27,6 +28,7 @@ interface Device {
   target?: TargetConfig;
   entity?: DiscoveredEntity;
   scene?: string;
+  wled?: WledCapabilities;
 }
 interface Result {
   devices: Device[];
@@ -34,6 +36,7 @@ interface Result {
   time: string;
   truncated?: boolean;
   missing: string[];
+  wled?: WledCapabilities;
 }
 interface Props {
   config: ConfigDocument;
@@ -51,6 +54,8 @@ function entityDevice(target: TargetConfig, entity: DiscoveredEntity): Device {
   if (entity.flash && supported.some(([id]) => id === "miboxer_flash"))
     effects.push("Short flash");
   if (entity.kind === "scene" && supported.length) effects.push("Scene");
+  if (entity.kind === "script" && supported.length)
+    effects.push("Start script");
   return {
     target,
     entity,
@@ -75,7 +80,6 @@ function Inventory({
   config,
   view,
   actions,
-  manifests,
   openTargets,
   openPipelines,
 }: Props) {
@@ -87,6 +91,7 @@ function Inventory({
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
   const [active, setActive] = useState<string>();
+  const [native, setNative] = useState(false);
   const [progress, setProgress] = useState("");
   const task = useTask();
   const live = useRef(true);
@@ -99,18 +104,18 @@ function Inventory({
   const servers = config.targets.filter(
     (t) =>
       t.enabled !== false &&
-      (t.plugin === "home-assistant" || t.plugin === "obs"),
+      ["home-assistant", "obs", "wled"].includes(t.plugin),
   );
   const saved = config.targets.map((target): Device => {
     const health = view.targets.find((v) => v.targetId === target.id)?.health
       .state;
     const enabled = target.enabled !== false;
-    const direct =
-      target.plugin === "wled" &&
-      enabled &&
-      manifests.some((m) => m.id === target.plugin);
-    const effects = direct
-      ? Object.values(effectPresets).map((effect) => effect.name)
+    const direct = target.plugin === "wled" && enabled;
+    const wled = direct ? results[`saved/${target.id}`]?.wled : undefined;
+    const effects = wled?.restore
+      ? Object.entries(effectPresets)
+          .filter(([id]) => id !== "chase" || wled.chase)
+          .map(([, effect]) => effect.name)
       : [];
     return {
       key: `target/${target.id}`,
@@ -118,7 +123,8 @@ function Inventory({
       name: target.name,
       source: "Saved target",
       type: pluginNames[target.plugin],
-      status: direct && health === "Healthy" ? "Supported" : "Unknown",
+      status: wled ? (wled.restore ? "Supported" : "Unsupported") : "Unknown",
+      wled,
       availability: enabled ? (health ?? "Unchecked") : "Disabled",
       effects,
     };
@@ -137,7 +143,11 @@ function Inventory({
   async function run(
     key: string,
     source: string,
-    query: () => Promise<{ devices: Device[]; truncated?: boolean }>,
+    query: () => Promise<{
+      devices: Device[];
+      truncated?: boolean;
+      wled?: WledCapabilities;
+    }>,
   ) {
     setProgress(source);
     try {
@@ -174,10 +184,12 @@ function Inventory({
     for (const target of servers) {
       if (!live.current) break;
       await run(`saved/${target.id}`, target.name, async () => {
-        const { entities, truncated, obsScenes } = await actions.client.call(
-          "plugins.discover",
-          { targetId: target.id, revision: config.revision },
-        );
+        const { entities, truncated, obsScenes, wled } =
+          await actions.client.call("plugins.discover", {
+            targetId: target.id,
+            revision: config.revision,
+          });
+        if (target.plugin === "wled") return { devices: [], wled };
         return {
           devices:
             target.plugin === "obs"
@@ -233,8 +245,8 @@ function Inventory({
     <Panel title="Devices">
       <p>
         Saved connections are shown below. Search reads device lists from your
-        enabled Home Assistant and OBS servers. No effects are sent. Searches
-        and ignored entries reset when you leave or save changes.
+        enabled Home Assistant, OBS and WLED targets. No effects are sent.
+        Searches and ignored entries reset when you leave or save changes.
       </p>
       <div className="toolbar">
         <button
@@ -284,7 +296,12 @@ function Inventory({
           {key.startsWith("saved/")
             ? servers.find((t) => `saved/${t.id}` === key)?.name
             : key}{" "}
-          · {r.time} · {r.error ? "Search failed" : `${r.devices.length} found`}
+          · {r.time} ·{" "}
+          {r.error
+            ? "Search failed"
+            : r.wled
+              ? "Controller checked"
+              : `${r.devices.length} found`}
           {r.truncated && " · Partial list"}
           <ErrorNotice error={r.error} />
           {r.missing.length > 0 && (
@@ -359,6 +376,14 @@ function Inventory({
               <p>
                 {d.status} · {d.availability} {d.entity?.entityId}
               </p>
+              {d.wled && (
+                <p>
+                  Segments: {d.wled.segments} ·{" "}
+                  {d.wled.restore
+                    ? "Restore available"
+                    : "Effects blocked. Use one active RGB segment with ID 0. Stop streaming, presets, playlists and nightlight, then search again."}
+                </p>
+              )}
               {d.effects.length > 0 && <p>{d.effects.join(", ")}</p>}
               {use.length > 0 && <p>Used by {use.join(", ")}</p>}
               <div className="toolbar">
@@ -366,17 +391,39 @@ function Inventory({
                   d.effects.length > 0 &&
                   !d.scene &&
                   (!d.entity ||
-                    routes(d.entity).some(([id]) => id === "led_flash")) &&
+                    routes(d.entity).some(([id]) => id !== "miboxer_flash")) &&
                   !hidden && (
                     <button
                       type="button"
                       disabled={task.busy}
-                      aria-expanded={active === d.key}
-                      onClick={() =>
-                        setActive(active === d.key ? undefined : d.key)
-                      }
+                      aria-expanded={active === d.key && !native}
+                      onClick={() => {
+                        setNative(false);
+                        setActive(
+                          active === d.key && !native ? undefined : d.key,
+                        );
+                      }}
                     >
-                      Test or create alert
+                      {d.entity?.kind === "scene" || d.entity?.kind === "script"
+                        ? "Create alert"
+                        : "Test or create alert"}
+                    </button>
+                  )}
+                {d.entity &&
+                  !hidden &&
+                  routes(d.entity).some(([id]) => id === "miboxer_flash") && (
+                    <button
+                      type="button"
+                      disabled={task.busy}
+                      aria-expanded={active === d.key && native}
+                      onClick={() => {
+                        setNative(true);
+                        setActive(
+                          active === d.key && native ? undefined : d.key,
+                        );
+                      }}
+                    >
+                      Create native flash alert
                     </button>
                   )}
                 <button
@@ -395,8 +442,11 @@ function Inventory({
               </div>
               {current === d && d.target && (
                 <DeviceAlert
+                  key={native ? "native" : "editor"}
+                  native={native}
                   target={d.target}
                   entity={d.entity}
+                  chaseAvailable={d.wled?.chase}
                   config={config}
                   mode={view.summary.mode}
                   actions={actions}

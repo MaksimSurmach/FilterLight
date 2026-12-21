@@ -106,3 +106,115 @@ test("one device starts an editable disabled alert without live dispatch", async
   });
   expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
 });
+test.each(["script", "scene"])(
+  "a discovered %s requires review to enable the entire automation",
+  async (kind) => {
+    const core = new MemoryCore(true);
+    const entityId = `${kind}.desk_flash`;
+    core.inventory = {
+      truncated: false,
+      entities: [
+        {
+          kind,
+          entityId,
+          reason: kind,
+          available: true,
+          name: "Desk flash",
+          color: false,
+          restore: false,
+          flash: false,
+        },
+      ],
+    };
+    const open = show(core);
+    click("Search again");
+    await screen.findByText("Desk flash");
+    click("Create alert", "Desk flash");
+    expect(
+      screen.getByRole("button", { name: "Save and enable" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(
+      screen.getByLabelText("I reviewed the actions in Home Assistant"),
+    );
+    click("Save and enable");
+    await waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(core.config.pipelines.at(-1)?.actions).toEqual([
+      {
+        target: "ha-fixture",
+        action: kind === "script" ? "call_service" : "miboxer_scene",
+        params:
+          kind === "script"
+            ? { domain: "script", service: "turn_on", entityId }
+            : { entityId },
+      },
+    ]);
+    expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(
+      false,
+    );
+  },
+);
+test("WLED capabilities gate effects and refresh without dispatch", async () => {
+  const core = new MemoryCore(true);
+  core.config.targets = [
+    {
+      ...core.config.targets[0],
+      plugin: "wled",
+      id: "strip",
+      name: "Strip",
+      config: { address: "192.168.10.11" },
+      secrets: {},
+    },
+  ];
+  const wled = { segments: 2, restore: false, chase: false };
+  core.inventory = { truncated: false, entities: [], wled };
+  show(core);
+  click("Search again");
+  await screen.findByText(/Effects blocked/);
+  expect(screen.queryByText("Test or create alert")).toBeNull();
+  core.inventory = {
+    truncated: false,
+    entities: [],
+    wled: { ...wled, segments: 1, restore: true },
+  };
+  click("Search again");
+  await screen.findByText(/Restore available/);
+  click("Test or create alert", "Strip");
+  expect(screen.queryByText("Chase")).toBeNull();
+  expect(core.calls.every((c) => c.method === "plugins.discover")).toBe(true);
+});
+test("native flash uses one light and never adds unsupported restore parameters", async () => {
+  const core = new MemoryCore(true);
+  const open = show(core);
+  click("Search again");
+  await screen.findByText("Table lamp");
+  click("Create native flash alert", "Table lamp");
+  click("Create disabled pipeline");
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(core.config.pipelines.at(-1)?.actions).toEqual([
+    {
+      target: "ha-fixture",
+      action: "miboxer_flash",
+      params: { entityId: "light.lamp" },
+    },
+  ]);
+});
+test("a fade recipe requires color, transition and restoration support", async () => {
+  const core = new MemoryCore(true);
+  const open = show(core);
+  click("Search again");
+  await screen.findByText("Table lamp");
+  click("Test or create alert", "Table lamp");
+  expect(screen.queryByText("Violet fade")).toBeNull();
+  click("Test or create alert", "MiBoxer Desk");
+  click("Violet fade");
+  click("Apply to pipeline");
+  click("Create disabled pipeline");
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(core.config.pipelines.at(-1)?.actions[0].params).toMatchObject({
+    preset: "breathe",
+    restore: true,
+    repeatCount: 2,
+    flashMs: 1000,
+    rgb: [170, 103, 255],
+  });
+});

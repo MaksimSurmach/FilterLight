@@ -29,7 +29,7 @@ import {
 } from "./configuration";
 import { DeviceAlert } from "./DeviceAlert";
 import { LedEditor, ledAction } from "./LedEditor";
-import { LightDiscovery, ServerSearch } from "./LightDiscovery";
+import { LightDiscovery, ServerSearch, scriptParams } from "./LightDiscovery";
 import { ObsAction, readyObs } from "./ObsAction";
 import { actionLabel } from "./pipeline-editor-model";
 import { Trace } from "./Trace";
@@ -143,7 +143,11 @@ function TargetTest({
               setManual(true);
               setAction(route);
               setLight(route === ledAction ? item : undefined);
-              edit(item.entityId);
+              edit(
+                route === "call_service"
+                  ? textValue(scriptParams(item.entityId))
+                  : item.entityId,
+              );
             }}
           />
         )}

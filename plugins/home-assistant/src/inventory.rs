@@ -36,7 +36,7 @@ struct Entity<'a> {
 
 impl Entity<'_> {
     fn usable(&self) -> bool {
-        self.power || self.flash || self.reason == "scene"
+        self.power || self.flash || matches!(self.reason, "scene" | "script")
     }
 
     fn lighting_hint(&self) -> bool {
@@ -53,7 +53,6 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
     let light_off = services.contains("light", "turn_off");
     let switch_ready =
         services.contains("switch", "turn_on") && services.contains("switch", "turn_off");
-    let scene_on = services.contains("scene", "turn_on");
     let states: Vec<Value> = serde_json::from_slice(states).map_err(|_| BAD_EVIDENCE)?;
     let mut entities = Vec::new();
     let mut seen = BTreeSet::new();
@@ -68,6 +67,8 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
             "switch"
         } else if single_entity(entity_id, "scene") {
             "scene"
+        } else if single_entity(entity_id, "script") {
+            "script"
         } else {
             continue;
         };
@@ -92,13 +93,17 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
-            if kind == "scene" {
+            if matches!(kind, "scene" | "script") {
                 // A never-activated scene can report "unknown" and still be callable.
-                row.available = power != "unavailable";
-                row.reason = match (row.available, scene_on) {
+                row.available = if kind == "scene" {
+                    power != "unavailable"
+                } else {
+                    light_available(power)
+                };
+                row.reason = match (row.available, services.contains(kind, "turn_on")) {
                     (false, _) => "unavailable",
                     (true, false) => "services",
-                    (true, true) => "scene",
+                    (true, true) => kind,
                 };
             } else {
                 row.available = light_available(power);
