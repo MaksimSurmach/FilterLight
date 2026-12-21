@@ -78,6 +78,80 @@ This example sends the text `Currency drop` to an MQTT broker. Replace `desk-bro
 
 FilterLight leaves the original filter untouched. It observes file opens, so game caching and reloads can affect detection. It does not read game memory, inject code, intercept game traffic, capture the screen or listen to game audio.
 
+## Roadmap
+
+Checked items work in the current code. Items with a version number are approved and tracked in Linear. Items under **Ideas** still need the owner's approval.
+
+### Working today
+
+- [x] Drop detection for PoE 1 and 2 through owned filter sounds, with automatic fallback from Cloud Files to oplock
+- [x] Setup wizard with game discovery, rule coverage review and a separate filter copy
+- [x] Visual pipeline editor with nested conditions, grouping, throttle, Dry Run and Test Event
+- [x] Home Assistant, MQTT and webhook targets, plus a Home Assistant network scan
+- [x] LED flash editor with preview and state restoration
+- [x] Tray, health checks, recovery and a portable Windows build with a manual update check
+
+### 0.3: in progress
+
+- [ ] Light effects: breathe, steady, pulse and toggle, including on/off switches
+- [ ] A different color for each event name in one pipeline
+- [ ] WLED as a direct target, without Home Assistant
+- [ ] Import and export of pipeline profiles without addresses or secrets, plus a loot color preset
+
+### 0.4: events, filter recovery and a complete dashboard
+
+- [ ] **Game events:** run pipelines on death, game start, game exit and zone change. The editor already offers these events, but only drops trigger real pipelines.
+- [ ] **Filter self-healing:** when the source filter changes or an owned file goes missing, rebuild the copy, keep the bindings that still match and ask only about the rest. The game still has to reload the filter.
+- [ ] **Settings:** a dashboard screen for general, detector, health and log settings. Every accepted setting must have an effect.
+- [ ] **Pipelines and targets:** show them as lists where each entry can be deleted, duplicated or turned on and off.
+- [ ] **Status:** buttons to recheck or restart the detector, regenerate a filter copy and export diagnostics.
+- [ ] **Preset library:** ready-made effects such as flash, triple flash, addressable and regular LED strip effects, and a timed switch. Each one can be customized and saved.
+- [ ] **Devices:** a screen that lists the smart devices FilterLight can see, shows which are supported and lets you search again.
+- [ ] **UX:** a full pass over setup, wording and navigation, so the first alert takes fewer steps.
+- [ ] **Windows:** optional start with Windows, minimized to the tray.
+- [ ] **Release:** a notice that FilterLight is not affiliated with Grinding Gear Games.
+
+### 0.5: richer rules and more devices
+
+- [ ] **Counts:** conditions such as "three or more currency drops in five seconds"
+- [ ] **Cooldowns:** longer than 60 seconds, once per zone, once per session, or shared by several pipelines
+- [ ] **Zones and hours:** match any zone from a list, and limit a pipeline to certain hours
+- [ ] **Philips Hue** through the local bridge
+- [ ] **OpenRGB** for keyboards, cases and other PC lighting
+- [ ] **OBS:** save a replay or switch a scene on a valuable drop
+
+### 0.6: macOS and Linux
+
+- [ ] Find a reliable, unprivileged way to detect filter sounds on each system
+- [ ] Linux host
+- [ ] macOS host
+
+### Before 1.0
+
+- [ ] Complete the [manual checks](docs/testing/game-manual-checklist.md) in both games: filter reload, saved filter selection and real sound opens
+- [ ] Verify Home Assistant, MQTT and a physical light, and record the [evidence](docs/testing/release-evidence.md)
+- [ ] Pass the oplock safety gate and a 24-hour run
+- [ ] Sign the Windows build and publish the installed update channel
+
+### Ideas
+
+- Area level and character level conditions, if both games log them reliably
+- Delays between actions, an ELSE branch and a fallback target
+- Drop history that survives a restart, and a session summary
+- Zone and death detection for game clients in other languages
+- More ready-made recipes: death turns the light red, hideout restores the scene
+- Russian translation and a light theme
+- Discord, Telegram and ntfy presets on top of the webhook target
+- Direct Tuya LAN control, after the [experiment](docs/testing/tuya-spike.md) passes on real hardware
+- Govee, Nanoleaf, LIFX and Yeelight, based on demand
+- Trade whisper alerts. These require reading private chat lines, which FilterLight ignores today.
+- Syncing online filters. This adds network access and possibly a game account sign-in.
+- Running a local program as an action. This needs a security design.
+
+### Not planned
+
+A sound editor in the dashboard, reading game memory or traffic, screen capture, detection by listening to audio, a silent mode, volume checks, and dashboard access from other devices.
+
 ## Documentation
 
 - [Supported filter rules and sounds](filters/README.md) · [MiBoxer setup](docs/testing/miboxer.md)
