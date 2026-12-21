@@ -158,6 +158,9 @@ pub(super) fn plan(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<
         return Err(Fault::Invalid);
     }
     let document = inspect_filter(original).map_err(|_| Fault::Invalid)?;
+    if p["recovery"] == true && !document.recovery_safe(&bindings) {
+        return Err(Fault::Invalid);
+    }
     let plan =
         plan_generation(&document, &bindings, &sounds, &destination).map_err(|_| Fault::Invalid)?;
     let mut prepared = Vec::new();
@@ -211,6 +214,10 @@ mod tests {
         assert!(plan(&settings, &request, Some(moved)).is_ok());
         let partial = strict[..strict.len() - 1].to_vec();
         assert!(plan(&settings, &request, Some(partial)).is_err());
+        // The original Show hashes survive but the first Hide now consumes the event.
+        let mut shadowed = b"Hide\n  BaseType == \"Chaos Orb\"\n".to_vec();
+        shadowed.extend_from_slice(strict);
+        assert!(plan(&settings, &request, Some(shadowed)).is_err());
         let ambiguous = strict.repeat(2);
         assert!(plan(&settings, &request, Some(ambiguous)).is_err());
         let tighter = b"Show\n  BaseType == \"Divine Orb\"\nHide\n  BaseType == \"Chaos Orb\"\n";

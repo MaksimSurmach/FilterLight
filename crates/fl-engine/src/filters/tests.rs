@@ -659,6 +659,17 @@ fn coverage_splits_stacks_and_keeps_neighbors_and_source_styling() {
 }
 
 #[test]
+fn automatic_recovery_checks_only_the_selected_scope_of_a_group() {
+    let source =
+        b"Hide\n  BaseType == \"Chaos Orb\"\nShow\n  BaseType == \"Chaos Orb\" \"Divine Orb\"\n";
+    let doc = inspect_filter(source).unwrap();
+    let group = binding(&doc.blocks()[1], "currency");
+    let divine = specific(&doc, SelectorKind::Item, "Divine Orb", "gold");
+    assert!(!doc.recovery_safe(&[group]));
+    assert!(doc.recovery_safe(&[divine]));
+}
+
+#[test]
 fn coverage_keeps_area_and_class_intersections_distinct() {
     let doc=inspect_filter(b"Show\n Class == Currency\n BaseType == Orb\n AreaLevel <= 64\nHide\n Class == Incubators Currency\n BaseType == Orb\nShow\n Class == Currency\n BaseType == Orb").unwrap();
     let (rows, _) = doc.coverage("Orb", Some(SelectorKind::Item), 0);

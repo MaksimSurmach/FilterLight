@@ -1,7 +1,7 @@
 //! Ordered rule coverage for a single inspected snapshot. Author comments are labels only.
 use super::{
-    BlockKind, FilterBlock, FilterDocument, SelectorKind, digest,
-    suggestions::{Selector, specific_id, suggestible},
+    BlockKind, FilterBinding, FilterBlock, FilterDocument, SelectorKind, digest,
+    suggestions::{Selector, specific_id, specific_selector, suggestible, whole_parent},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use fl_contracts::generated::{CoverageBranch, CoverageMember};
@@ -507,6 +507,43 @@ impl Index {
 }
 
 impl FilterDocument<'_> {
+    /// A matching block hash is insufficient when earlier rules changed.
+    /// Apply the wizard's ordered coverage checks to the saved scope before
+    /// unattended publication. Manual generation remains separately reviewed.
+    pub fn recovery_safe(&self, bindings: &[FilterBinding]) -> bool {
+        let mut pending = BTreeSet::new();
+        let mut parents = BTreeSet::new();
+        for binding in bindings {
+            let id = binding.block_id.as_str();
+            if !pending.insert(id) {
+                return false;
+            }
+            if let Some((parent, _)) = specific_selector(id) {
+                parents.insert(parent);
+            }
+        }
+        let mut index = Index::default();
+        let mut budget = 500_000;
+        for (i, block) in self.blocks.iter().enumerate() {
+            let whole = pending.remove(block.id());
+            if whole || whole_parent(block.id()).is_some_and(|id| parents.contains(id)) {
+                let row = self.branch(&index, block, "", None, false, &mut budget);
+                if !row.reason.is_empty() || (whole && row.member_count != row.members.len() as i64)
+                {
+                    return false;
+                }
+                for member in row.members {
+                    let specific = pending.remove(member.block_id.as_str());
+                    if (specific || whole) && !member.reason.is_empty() {
+                        return false;
+                    }
+                }
+            }
+            index.insert(i, block);
+        }
+        pending.is_empty()
+    }
+
     /// Offset counts matching blocks, independent of the legacy suggestion shortlist.
     pub fn coverage(
         &self,
