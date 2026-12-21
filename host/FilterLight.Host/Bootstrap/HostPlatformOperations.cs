@@ -13,6 +13,7 @@ namespace FilterLight.Host.Bootstrap;
 
 internal sealed partial class HostApplication
 {
+    private readonly HomeAssistantDiscovery homeDiscovery = new();
     private readonly HomeAssistantDiscovery wledDiscovery = HomeAssistantDiscovery.ForLighting(hueBridge: false);
     private readonly HomeAssistantDiscovery hueDiscovery = HomeAssistantDiscovery.ForLighting(hueBridge: true);
     private static readonly string[] GameSections = ["games", "sources", "filters", "sounds"];
@@ -83,6 +84,24 @@ internal sealed partial class HostApplication
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            if (GameSettings.Text(fields, "service") == "all")
+            {
+                var scans = await Task.WhenAll(homeDiscovery.ScanAsync(timeout.Token),
+                    wledDiscovery.ScanAsync(timeout.Token), hueDiscovery.ScanAsync(timeout.Token)).ConfigureAwait(false);
+                string[] services = ["ha", "wled", "hue"];
+                var servers = scans.SelectMany((scan, index) => scan.Servers.Select(server =>
+                {
+                    var fields = new Dictionary<string, string>
+                    {
+                        ["url"] = server.Url,
+                        ["name"] = server.Name,
+                        ["service"] = services[index],
+                    };
+                    if (server.Uuid != null) fields["uuid"] = server.Uuid;
+                    return fields;
+                })).ToArray();
+                return new { urls = scans[0].Urls, status = servers.Length > 0 ? "ok" : scans[0].Status, servers };
+            }
             Func<CancellationToken, Task<string[]>> scan = GameSettings.Text(fields, "service") switch
             {
                 null => findHomeAssistant,

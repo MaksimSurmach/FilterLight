@@ -41,12 +41,14 @@ Give a Divine Orb the event name `currency`, selected unique bases `unique` and 
 
 To build your own effect, follow these steps.
 
-1. Choose **Status → Set up FilterLight → Set up lights**. Scan for Home Assistant or enter its address. Verify the server before entering a token, then save the target. Select **Find lights** to [check compatibility](docs/testing/miboxer.md#find-home-assistant-and-check-lights).
+1. Open **Devices → Scan network**. For additional connections, choose **Connect devices** first. Verify the Home Assistant address or enter your own HTTPS URL. Select **Sign in with Home Assistant** and finish in the browser. The wizard then [checks compatibility](docs/testing/miboxer.md#find-home-assistant-and-check-lights).
 2. To create a saved alert, open **Pipelines → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose Flash, Breathe or Steady for a compatible light. Pulse and Toggle also work on on/off switches. Choose a duration from 250 to 3000 ms and up to five repetitions where available. **Restore previous state** is on by default.
 3. Use **Preview** to check the timing on screen. **Preview on light** requires Live mode and an explicit confirmation. It can change the physical light.
 4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Settings → Targets → Home Assistant → LED flash**.
 
 **Restore and synchronization.** Each effect reads the device once before the first change. With restoration off, Steady and Toggle keep the change. The repeating effects end off. An initially off Home Assistant light can only be returned to off. A timeout can leave the physical state uncertain. To coordinate multiple devices, add actions to the same pipeline. Network timing can vary. Use one target per device to avoid competing restores.
+
+**Existing Home Assistant automations.** Choose a script, scene, automation or helper in Devices. For custom actions, use **Pipelines → Call service** and load the service list. If JavaScript runs in Node-RED or another HA-connected tool, trigger the existing HA script or send an event that the flow already listens for. FilterLight does not execute JavaScript. [Examples and limitations](docs/testing/home-assistant.md).
 
 **Hue and OpenRGB.** Find a Hue bridge under Home Assistant setup, then pair it in [Home Assistant](https://www.home-assistant.io/integrations/hue/). For PC lighting enable the [OpenRGB integration](https://www.home-assistant.io/integrations/openrgb/) and its SDK server. Choose an exposed individual light in **Find lights**. Discovery suggestions do not prove compatibility.
 

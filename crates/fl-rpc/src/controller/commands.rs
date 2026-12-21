@@ -284,9 +284,21 @@ fn service_params(
         UiMethod::DiscoveryScan => {
             shape(fields, &[], &["service"])?;
             if fields.contains_key("service")
-                && !matches!(nonempty(fields, "service")?, "wled" | "hue")
+                && !matches!(nonempty(fields, "service")?, "wled" | "hue" | "all")
             {
                 return Err(RpcFault::invalid("/service"));
+            }
+            Ok(())
+        }
+        UiMethod::HaLogin => {
+            shape(fields, &["url"], &[])?;
+            let url = nonempty(fields, "url")?;
+            if url.len() > 2048
+                || !(url.starts_with("https://") || url.starts_with("http://"))
+                || url.contains(['@', '?', '#', '\\'])
+                || url.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(RpcFault::invalid("/url"));
             }
             Ok(())
         }
@@ -521,6 +533,7 @@ pub(super) fn can_pend(method: &Method) -> bool {
         Method::Ui(
             UiMethod::ConfigPatch
                 | UiMethod::DiscoveryScan
+                | UiMethod::HaLogin
                 | UiMethod::GamesDiscover
                 | UiMethod::HealthCheck
                 | UiMethod::HealthCheckAll

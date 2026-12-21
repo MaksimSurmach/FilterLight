@@ -49,12 +49,17 @@ impl Operations {
         let next = self.next.checked_add(1).ok_or(RpcFault::Internal)?;
         self.next = next;
         let id = OperationId(next);
+        let wait = if matches!(method, Method::Ui(UiMethod::HaLogin)) {
+            Duration::from_secs(135)
+        } else {
+            OPERATION_WAIT
+        };
         self.pending.insert(
             id,
             PendingOperation {
                 caller,
                 method,
-                deadline: now.after(OPERATION_WAIT),
+                deadline: now.after(wait),
                 packet: None,
             },
         );
@@ -152,6 +157,9 @@ pub(super) fn safe_output(
             return Ok(json!({ "reference": reference.as_str() }));
         }
         Method::Ui(UiMethod::SecretsDelete) => return Ok(Value::Null),
+        Method::Ui(UiMethod::HaLogin) => {
+            "https://filterlight.local/schemas/rpc/ha-login.schema.json"
+        }
         Method::Ui(UiMethod::DiscoveryScan) => {
             "https://filterlight.local/schemas/rpc/ha-scan.schema.json"
         }

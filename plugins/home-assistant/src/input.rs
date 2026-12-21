@@ -248,7 +248,7 @@ impl Operation {
     }
 }
 
-fn identifier(text: &str) -> bool {
+pub(super) fn identifier(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 128
         && text

@@ -23,6 +23,7 @@ export const schema = {
   games: `${base}rpc/game-discovery.schema.json`,
   rules: `${base}rpc/filter-inspection.schema.json`,
   hello: `${base}rpc/hello.schema.json`,
+  login: `${base}rpc/ha-login.schema.json`,
   scan: `${base}rpc/ha-scan.schema.json`,
   inventory: `${base}rpc/light-inventory.schema.json`,
   lagged: `${base}rpc/lagged.schema.json`,
@@ -202,7 +203,8 @@ interface Params {
   };
   "pipeline.testEvent": EventRequest & { confirmed: true };
   "plugins.list": Empty;
-  "discovery.scan": { service?: "wled" | "hue" };
+  "ha.login": { url: string };
+  "discovery.scan": { service?: "wled" | "hue" | "all" };
   "plugins.discover": { targetId: string; revision: number };
   "plugins.testAction": {
     revision?: number;
@@ -242,6 +244,7 @@ export const decoders = {
   "pipeline.dryRun": readList<RunTrace>(read(schema.run)),
   "pipeline.testEvent": readList<RunTrace>(read(schema.run)),
   "plugins.list": readList<PluginManifest>(read(schema.manifest)),
+  "ha.login": read(schema.login),
   "discovery.scan": read(schema.scan),
   "plugins.discover": read(schema.inventory),
   "plugins.testAction": read(schema.run),

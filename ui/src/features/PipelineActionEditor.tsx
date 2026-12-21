@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isRecord, RpcError } from "../api/contracts";
 import type {
+  LightInventory,
   ModeEnum,
   PipelineAction,
   Plugin,
@@ -18,6 +19,7 @@ import {
 import { useTask } from "../shared/useTask";
 import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
 import type { ConfigActions } from "./configuration";
+import { serviceDefaults, serviceParams } from "./ha-actions";
 import { LedEditor, ledAction } from "./LedEditor";
 import { PipelineEventColors } from "./PipelineEventColors";
 import {
@@ -274,6 +276,25 @@ export function PipelineActionEditor({
           </select>
         </Field>
       </div>
+      {target?.plugin === "home-assistant" && action === "fire_event" && (
+        <p>
+          {tr(
+            "Enter the event name your Home Assistant automation or JavaScript listener handles. Send inputs as JSON.",
+          )}
+        </p>
+      )}
+      {target?.plugin === "home-assistant" && action === "call_service" && (
+        <ServicePicker
+          key={JSON.stringify([targetId, revision])}
+          actions={actions}
+          targetId={targetId}
+          revision={revision}
+          choose={(next) => {
+            setParams(next);
+            setJson(initialJsonFields(action, next));
+          }}
+        />
+      )}
       {obs && (
         <ObsAction
           key={JSON.stringify([targetId, revision])}
@@ -398,5 +419,112 @@ export function PipelineActionEditor({
         </button>
       </div>
     </div>
+  );
+}
+
+function ServicePicker({
+  actions,
+  targetId,
+  revision,
+  choose,
+}: {
+  actions: ConfigActions;
+  targetId: string;
+  revision: number;
+  choose(params: Params): void;
+}) {
+  const tr = useTranslate();
+  const task = useTask();
+  const [inventory, setInventory] = useState<LightInventory>();
+  if (!actions.can("plugins.discover")) return null;
+  const entities =
+    inventory?.entities.filter(
+      (item) => item.available && (item.power || item.kind === item.reason),
+    ) ?? [];
+  return (
+    <section className="discovery">
+      <button
+        type="button"
+        disabled={task.busy}
+        onClick={() =>
+          void task.run(async () => {
+            setInventory(undefined);
+            setInventory(
+              await actions.client.call("plugins.discover", {
+                targetId,
+                revision,
+              }),
+            );
+          })
+        }
+      >
+        {tr("Find entities and services")}
+      </button>
+      <ErrorNotice error={task.error} />
+      {inventory && (
+        <>
+          <p>
+            {tr(
+              "Choosing an action replaces the fields below. Review the target and data before saving.",
+            )}
+          </p>
+          <div className="pipeline-fields">
+            <Field label={tr("Home Assistant entity")}>
+              <select
+                value=""
+                onChange={(event) => {
+                  const item = entities.find(
+                    (e) => e.entityId === event.currentTarget.value,
+                  );
+                  if (item) choose(serviceParams(item));
+                }}
+              >
+                <option value="">{tr("Choose an entity")}</option>
+                {[
+                  "script",
+                  "automation",
+                  "scene",
+                  "input_boolean",
+                  "light",
+                  "switch",
+                ].map((kind) => {
+                  const matches = entities.filter((item) => item.kind === kind);
+                  return (
+                    matches.length > 0 && (
+                      <optgroup key={kind} label={kind}>
+                        {matches.map((item) => (
+                          <option key={item.entityId} value={item.entityId}>
+                            {item.name} · {item.entityId}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  );
+                })}
+              </select>
+            </Field>
+            <Field label={tr("Home Assistant service")}>
+              <select
+                value=""
+                onChange={(event) => {
+                  const [domain, service] =
+                    event.currentTarget.value.split(".");
+                  if (domain && service)
+                    choose(serviceDefaults(domain, service));
+                }}
+              >
+                <option value="">{tr("Choose a service")}</option>
+                {inventory.services?.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {(inventory.truncated || inventory.servicesTruncated) && (
+            <p>{tr("Partial list. Enter missing names manually.")}</p>
+          )}
+        </>
+      )}
+    </section>
   );
 }

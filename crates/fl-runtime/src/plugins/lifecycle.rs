@@ -2,6 +2,7 @@ use super::worker::{WorkOutcome, WorkProgress};
 use super::*;
 use fl_domain::action::{FaultKind, Probe, SetupContext};
 use fl_domain::diagnostics::ProblemCode;
+use fl_domain::host::HostFault;
 use fl_engine::targets::{TARGET_TIMEOUT, panic_problem};
 
 const SECRET_UNAVAILABLE: PluginFault = PluginFault {
@@ -407,7 +408,7 @@ async fn run_setup(
             .ok_or(SECRET_UNAVAILABLE)?
             .read(reference.clone(), deadline)
             .await
-            .map_err(|_| SECRET_UNAVAILABLE)?;
+            .map_err(secret_fault)?;
         leases.insert(name.clone(), lease);
     }
     if clock.now() >= deadline {
@@ -427,6 +428,17 @@ async fn run_setup(
     Ok(())
 }
 
+fn secret_fault(fault: HostFault) -> PluginFault {
+    match fault {
+        HostFault::Missing | HostFault::AccessDenied => SECRET_UNAVAILABLE,
+        HostFault::Timeout => TARGET_TIMEOUT,
+        HostFault::Unavailable | HostFault::Cancelled => PluginFault {
+            kind: FaultKind::Transport,
+            code: ProblemCode("target.unavailable"),
+        },
+    }
+}
+
 pub(super) fn lifecycle(target: TargetHandle, result: LifecycleResult) -> RuntimeEvent {
     RuntimeEvent::Lifecycle { target, result }
 }
@@ -436,5 +448,80 @@ fn lifecycle_outcome(result: Result<WorkOutcome, PluginFault>) -> Result<(), Plu
         Ok(WorkOutcome::Lifecycle(outcome)) => outcome,
         Ok(WorkOutcome::Execute { .. }) => Err(MISMATCHED_REPLY),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::health::{ProbeJitter, observe_lifecycle, observe_probe_event};
+    use fl_domain::{diagnostics::HealthState, ids::Generation};
+    use fl_engine::health::{
+        ComponentKey, HealthEffect, HealthManager, Monitoring, Readiness, Route,
+    };
+    use fl_testkit::VirtualClock;
+    use std::time::SystemTime;
+
+    #[test]
+    fn setup_retries_temporary_secret_failure_but_blocks_revoked_credentials() {
+        let mut clock = VirtualClock::new(SystemTime::UNIX_EPOCH);
+        let mut jitter = ProbeJitter::seeded(10);
+        let mut health = HealthManager::default();
+        let target = TargetHandle {
+            id: TargetId("fixture".into()),
+            generation: Generation(1),
+        };
+        let key = ComponentKey::from(&target);
+        health.register(
+            key.clone(),
+            Route::Lan,
+            Monitoring::Periodic(Duration::from_secs(60)),
+            Readiness::Starting,
+            &clock,
+            &mut jitter,
+        );
+        let failure = |fault| {
+            lifecycle(
+                target.clone(),
+                LifecycleResult::Setup(Err(secret_fault(fault))),
+            )
+        };
+        observe_lifecycle(
+            &mut health,
+            &failure(HostFault::Unavailable),
+            &clock,
+            &mut jitter,
+        );
+        let retry = health.next_deadline().unwrap();
+        clock.advance(retry.0).unwrap();
+        let due = health.advance(&clock, &mut jitter);
+        let [HealthEffect::Probe(probe)] = due.as_slice() else {
+            panic!("expected retry after outage")
+        };
+        observe_probe_event(
+            &mut health,
+            &RuntimeEvent::Probe {
+                target: target.clone(),
+                id: probe.id,
+                result: Ok(()),
+            },
+            &clock,
+            &mut jitter,
+        );
+        assert_eq!(
+            health.health(&key.subject).unwrap().state,
+            HealthState::Healthy
+        );
+        observe_lifecycle(
+            &mut health,
+            &failure(HostFault::Missing),
+            &clock,
+            &mut jitter,
+        );
+        assert_eq!(
+            health.health(&key.subject).unwrap().state,
+            HealthState::Blocked
+        );
+        assert!(health.next_deadline().is_none());
     }
 }

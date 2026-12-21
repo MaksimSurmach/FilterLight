@@ -194,8 +194,7 @@ or an explicit user request.
 | WLED | Local JSON API effects for [one RGB segment](../../plugins/wled/README.md) | Controller acknowledgement |
 
 Targets are configured explicitly and validated against each plugin's manifest. Windows
-can suggest Home Assistant endpoints, Hue bridges and WLED controllers from local announcements. The lighting wizard reads
-services and entity states only from a saved, enabled Home Assistant target on request.
+can suggest Home Assistant endpoints, Hue bridges and WLED controllers from local announcements. Home Assistant supports explicit browser sign-in with PKCE or manual token entry. The wizard reads services, entity states and optional device registry metadata from a saved, enabled Home Assistant target on request.
 Select the integration that matches the actual MiBoxer controller. Smart Life Wi-Fi can use
 a Home Assistant color light or an imported scene. Other options include native flash or a
 Zigbee2MQTT blink. The selected route performs one configured action without switching

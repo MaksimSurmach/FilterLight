@@ -36,7 +36,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     private readonly Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem;
     private readonly SemaphoreSlim transition = new(1, 1);
     private readonly CancellationTokenSource foreground = new();
-    private readonly CancellationTokenSource callbackLifetime = new();
+    private readonly CancellationTokenSource refreshLifetime = new();
     private readonly CancellationTokenSource platformLifetime = new();
     private Task? processPump;
     private Task? recoveryPump;
@@ -60,19 +60,20 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
         IGameSources sources, string assets, Func<IEnumerable<string>, IProcessFacts> makeProcessFacts,
         Func<Func<SystemObservation, CancellationToken, ValueTask>, CancellationToken, Task>? watchSystem = null,
         Func<CancellationToken, Task<string[]>>? findHomeAssistant = null,
-        Func<CancellationToken, Task<Platform.Discovery.GameDiscoveryFacts>>? findGames = null)
+        Func<CancellationToken, Task<Platform.Discovery.GameDiscoveryFacts>>? findGames = null, Action<Uri>? authorize = null)
     {
         this.config = config;
         this.sources = sources;
         this.assets = assets;
         this.makeProcessFacts = makeProcessFacts;
         this.watchSystem = watchSystem;
-        this.findHomeAssistant = findHomeAssistant ?? new Platform.Discovery.HomeAssistantDiscovery().FindAsync;
+        this.findHomeAssistant = findHomeAssistant ?? homeDiscovery.FindAsync;
         this.findGames = findGames ?? new Platform.Discovery.GameDiscovery(assets).FindAsync;
         core = createCore(OnNotification);
         rpc = new HostRpc(core);
-        callbacks = new HostCallbacks(config, secrets, rpc, () => Volatile.Read(ref processFacts), TrustedProcess);
-        platform = new PlatformCallbacks(secrets, rpc, ExecutePlatformAsync);
+        var login = new HomeAssistantLogin(secrets, authorize);
+        callbacks = new HostCallbacks(config, secrets, rpc, () => Volatile.Read(ref processFacts), TrustedProcess, login);
+        platform = new PlatformCallbacks(secrets, rpc, ExecutePlatformAsync, login);
     }
 
     internal async Task WaitForCompletionAsync(CancellationToken ct)
@@ -92,7 +93,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             started = true;
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct, foreground.Token);
             var token = startup.Token;
-            callbackPump = callbacks.RunAsync(callbackLifetime.Token);
+            callbackPump = callbacks.RunAsync(refreshLifetime.Token);
             platformPump = platform.RunAsync(platformLifetime.Token);
             List<string> capabilities = [.. Capabilities];
             if (watchSystem is not null) capabilities.Add("system.events");
@@ -290,10 +291,12 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
                 actorStopped = true;
             }
             callbacks.Complete();
+            await refreshLifetime.CancelAsync().WaitAsync(ct).ConfigureAwait(false);
             bool callbackFailed = false;
             if (callbackPump is not null)
             {
                 try { await callbackPump.WaitAsync(ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (callbackPump.IsCanceled && !ct.IsCancellationRequested) { }
                 catch (BootstrapException error) when (error.Code == "rpc.stopping")
                 {
                     // The actor already stopped and rejected a terminal worker reply.
@@ -343,7 +346,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
             {
                 await core.DisposeAsync().ConfigureAwait(false);
                 rpc.Dispose();
-                callbackLifetime.Dispose();
+                refreshLifetime.Dispose();
                 platformLifetime.Dispose();
                 foreground.Dispose();
                 transition.Dispose();

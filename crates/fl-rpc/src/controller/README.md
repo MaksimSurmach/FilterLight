@@ -21,7 +21,8 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | sounds.upload.chunk | uploadId, offset and base64 data |
 | sounds.upload.finish, sounds.upload.cancel | uploadId |
 | plugins.validate | target conforming to TargetConfig |
-| discovery.scan | Empty object for Home Assistant, or optional `service` set to `wled` or `hue`. Returns bounded, unverified numeric HTTP suggestions through an operation receipt. |
+| discovery.scan | Empty object for Home Assistant, or service wled, hue or all. The combined scan includes bounded unverified suggestions and scan status. |
+| ha.login | User-confirmed Home Assistant URL. Returns a protected credential reference or a bounded sign-in failure after browser authorization. |
 | plugins.discover | Saved Home Assistant or OBS targetId and current revision. Returns a read-only entity or scene and source inventory through an operation receipt. |
 | plugins.testAction | targetId, action, params, confirmed and optional revision |
 | pipeline.dryRun | game, type, optional name, optional localDay (Monday = 1) and localMinute (0–1439) supplied together. For an isolated draft simulation add draft (one PipelineConfig), burstCount (1–16), spacingMs (0–10000) and optional zone, town and hideout. The simulator validates against saved targets and returns chronological dry-run traces. |

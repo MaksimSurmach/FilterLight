@@ -1,0 +1,61 @@
+.connection-wizard,
+.connection-wizard form,
+.connection-address,
+.connection-row > div {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.connection-wizard {
+  max-width: 680px;
+  padding: clamp(16px, 4vw, 36px);
+  overflow-wrap: anywhere;
+}
+.connection-wizard h3 {
+  font-size: 1.45rem;
+  line-height: 1.25;
+}
+.connection-wizard p,
+.connection-wizard h3 {
+  margin: 0;
+}
+.connection-wizard p:not(.trust-note),
+.connection-wizard small {
+  color: var(--muted);
+}
+.connection-wizard button {
+  justify-self: start;
+  white-space: normal;
+  min-height: 40px;
+}
+.connection-wizard summary {
+  color: var(--mint);
+  cursor: pointer;
+  padding-block: 10px;
+}
+.connection-wizard progress {
+  accent-color: var(--mint);
+  width: 100%;
+}
+.connection-row,
+.connection-address {
+  padding: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.connection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.connection-row > div,
+.connection-address {
+  gap: 5px;
+}
+.connection-wizard code {
+  color: var(--mint);
+  white-space: normal;
+}

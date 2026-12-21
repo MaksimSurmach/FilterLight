@@ -47,6 +47,7 @@ async fn preferred_loopback_port_is_used_or_replaced_if_busy() {
     assert_ne!(b.address().port(), port);
     assert!(b.address().ip().is_loopback());
     first.stop().await.unwrap();
+    let _rebound = TcpListener::bind(a.address()).await.unwrap();
     second.stop().await.unwrap();
 }
 

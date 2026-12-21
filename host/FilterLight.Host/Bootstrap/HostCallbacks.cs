@@ -11,21 +11,25 @@ using FilterLight.Platform.Storage;
 namespace FilterLight.Host.Bootstrap;
 
 internal sealed class HostCallbacks(IConfigStore config, ISecretStore secrets, HostRpc rpc,
-    Func<IProcessFacts?> processFacts, Func<ProcessFact, bool> trustedProcess)
+    Func<IProcessFacts?> processFacts, Func<ProcessFact, bool> trustedProcess, HomeAssistantLogin? login = null)
 {
     private readonly Channel<JsonElement> inbox = Channel.CreateBounded<JsonElement>(new BoundedChannelOptions(32)
     {
         SingleReader = true,
         SingleWriter = true,
     });
+    // Refresh can involve network I/O. It must not stall process facts, storage or other credentials.
+    private readonly Channel<JsonElement> grants = Channel.CreateBounded<JsonElement>(32);
     private int closed;
 
     internal void Enqueue(JsonElement packet)
     {
         if (Volatile.Read(ref closed) != 0) return;
         var method = packet.GetProperty("method"u8).GetString();
+        var writer = method == "secrets.get" && GameSettings.Text(GameSettings.Property(packet, "params"), "reference")
+            ?.StartsWith(HomeAssistantLogin.Prefix, StringComparison.Ordinal) == true ? grants.Writer : inbox.Writer;
         if (method is "process.lookup" or "secrets.get" or "storage.write" or "storage.read" &&
-            !inbox.Writer.TryWrite(packet) && Volatile.Read(ref closed) == 0)
+            !writer.TryWrite(packet) && Volatile.Read(ref closed) == 0)
             throw new BootstrapException("core.unresponsive");
     }
 
@@ -33,12 +37,28 @@ internal sealed class HostCallbacks(IConfigStore config, ISecretStore secrets, H
     {
         Interlocked.Exchange(ref closed, 1);
         inbox.Writer.TryComplete();
+        grants.Writer.TryComplete();
     }
 
-    internal async Task RunAsync(CancellationToken ct)
+    internal async Task RunAsync(CancellationToken stopRefresh)
     {
-        await foreach (var packet in inbox.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        // Normal shutdown drains accepted writes. Only refreshes are disposable once the actor stops.
+        using var lifetime = new CancellationTokenSource();
+        using var refreshLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, stopRefresh);
+        var regular = ReadAsync(inbox.Reader, lifetime.Token);
+        var refresh = ReadAsync(grants.Reader, refreshLifetime.Token);
+        var first = await Task.WhenAny(regular, refresh).ConfigureAwait(false);
+        // Never leave the other queue parked after a reader faults. WhenAll preserves the fault.
+        bool expectedStop = first == refresh && first.IsCanceled && stopRefresh.IsCancellationRequested;
+        if (!first.IsCompletedSuccessfully && !expectedStop) await lifetime.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll(regular, refresh).ConfigureAwait(false);
+    }
+
+    private async Task ReadAsync(ChannelReader<JsonElement> reader, CancellationToken ct)
+    {
+        await foreach (var packet in reader.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            ct.ThrowIfCancellationRequested();
             var method = packet.GetProperty("method"u8).GetString();
             var fields = packet.GetProperty("params"u8);
             long operation = fields.GetProperty("operationId"u8).GetInt64();
@@ -84,13 +104,19 @@ internal sealed class HostCallbacks(IConfigStore config, ISecretStore secrets, H
     private async Task ReadSecretAsync(long operation, string reference, CancellationToken ct)
     {
         byte[]? secret = null;
+        bool unavailable = false;
         try
         {
             using var lease = await secrets.GetAsync(SecretRef.Parse(reference), ct).ConfigureAwait(false);
-            secret = lease.AsSpan().ToArray();
+            if (reference.StartsWith(HomeAssistantLogin.Prefix, StringComparison.Ordinal))
+            {
+                if (login != null)
+                    (secret, unavailable) = await login.AccessAsync(reference, lease, ct).ConfigureAwait(false);
+            }
+            else secret = lease.AsSpan().ToArray();
         }
         catch (Exception ex) when (ex is SecretStoreException or ArgumentException) { }
-        await rpc.CompleteSecretAsync(operation, secret, ct).ConfigureAwait(false);
+        await rpc.CompleteSecretAsync(operation, secret, ct, unavailable: unavailable).ConfigureAwait(false);
     }
 
     private async Task WriteAsync(long operation, JsonElement fields, CancellationToken ct)

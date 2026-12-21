@@ -2152,11 +2152,49 @@ namespace FilterLight.Contracts.Generated
         public required string? MyGamesPath { get; set; }
     }
 
+    public partial class HaLogin
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("error")]
+        public HaLoginFailure? Error { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("reference")]
+        public string? Reference { get; set; }
+    }
+
     public partial class HaScan
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("servers")]
+        public NetworkServer[]? Servers { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("status")]
+        public Status? Status { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("urls")]
         public required string[] Urls { get; set; }
+    }
+
+    public partial class NetworkServer
+    {
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("service")]
+        public required Service Service { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("url")]
+        public required string Url { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("uuid")]
+        public string? Uuid { get; set; }
     }
 
     public partial class HelloResult
@@ -2187,6 +2225,18 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("obsScenes")]
         public ObsScene[]? ObsScenes { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("registryUnavailable")]
+        public bool? RegistryUnavailable { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("services")]
+        public string[]? Services { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("servicesTruncated")]
+        public bool? ServicesTruncated { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("truncated")]
         public required bool Truncated { get; set; }
@@ -2198,6 +2248,10 @@ namespace FilterLight.Contracts.Generated
 
     public partial class DiscoveredEntity
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("area")]
+        public string? Area { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("available")]
         public required bool Available { get; set; }
@@ -2210,6 +2264,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("color")]
         public required bool Color { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("deviceName")]
+        public string? DeviceName { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("entityId")]
         public required string EntityId { get; set; }
@@ -2221,6 +2279,14 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("kind")]
         public required string Kind { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("manufacturer")]
+        public string? Manufacturer { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("model")]
+        public string? Model { get; set; }
 
         [JsonRequired]
         [JsonPropertyName("name")]
@@ -2457,13 +2523,19 @@ namespace FilterLight.Contracts.Generated
 
     public enum PluginManifestKind { Action, Source };
 
+    public enum HaLoginFailure { Cancelled, Failed, Timeout, Unavailable, Unsupported };
+
+    public enum Service { Ha, Hue, Wled };
+
+    public enum Status { Empty, NoNetwork, Ok, Unavailable };
+
     public enum Jsonrpc { The20 };
 
     /// <summary>
     /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
     /// authorization checks still apply.
     /// </summary>
-    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiagnosticsExport, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
+    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiagnosticsExport, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HaLogin, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
 
     public partial struct ContextFlag
     {
@@ -2590,6 +2662,9 @@ namespace FilterLight.Contracts.Generated
                 ExecutionConverter.Singleton,
                 ConnectionConverter.Singleton,
                 PluginManifestKindConverter.Singleton,
+                HaLoginFailureConverter.Singleton,
+                ServiceConverter.Singleton,
+                StatusConverter.Singleton,
                 JsonrpcConverter.Singleton,
                 ParamsConverter.Singleton,
                 RpcRequestIdConverter.Singleton,
@@ -4886,6 +4961,138 @@ namespace FilterLight.Contracts.Generated
         public static readonly PluginManifestKindConverter Singleton = new PluginManifestKindConverter();
     }
 
+    internal class HaLoginFailureConverter : JsonConverter<HaLoginFailure>
+    {
+        public override bool CanConvert(Type t) => t == typeof(HaLoginFailure);
+
+        public override HaLoginFailure Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "cancelled":
+                    return HaLoginFailure.Cancelled;
+                case "failed":
+                    return HaLoginFailure.Failed;
+                case "timeout":
+                    return HaLoginFailure.Timeout;
+                case "unavailable":
+                    return HaLoginFailure.Unavailable;
+                case "unsupported":
+                    return HaLoginFailure.Unsupported;
+            }
+            throw new Exception("Cannot unmarshal type HaLoginFailure");
+        }
+
+        public override void Write(Utf8JsonWriter writer, HaLoginFailure value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case HaLoginFailure.Cancelled:
+                    JsonSerializer.Serialize(writer, "cancelled", options);
+                    return;
+                case HaLoginFailure.Failed:
+                    JsonSerializer.Serialize(writer, "failed", options);
+                    return;
+                case HaLoginFailure.Timeout:
+                    JsonSerializer.Serialize(writer, "timeout", options);
+                    return;
+                case HaLoginFailure.Unavailable:
+                    JsonSerializer.Serialize(writer, "unavailable", options);
+                    return;
+                case HaLoginFailure.Unsupported:
+                    JsonSerializer.Serialize(writer, "unsupported", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type HaLoginFailure");
+        }
+
+        public static readonly HaLoginFailureConverter Singleton = new HaLoginFailureConverter();
+    }
+
+    internal class ServiceConverter : JsonConverter<Service>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Service);
+
+        public override Service Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "ha":
+                    return Service.Ha;
+                case "hue":
+                    return Service.Hue;
+                case "wled":
+                    return Service.Wled;
+            }
+            throw new Exception("Cannot unmarshal type Service");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Service value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Service.Ha:
+                    JsonSerializer.Serialize(writer, "ha", options);
+                    return;
+                case Service.Hue:
+                    JsonSerializer.Serialize(writer, "hue", options);
+                    return;
+                case Service.Wled:
+                    JsonSerializer.Serialize(writer, "wled", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Service");
+        }
+
+        public static readonly ServiceConverter Singleton = new ServiceConverter();
+    }
+
+    internal class StatusConverter : JsonConverter<Status>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Status);
+
+        public override Status Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "empty":
+                    return Status.Empty;
+                case "noNetwork":
+                    return Status.NoNetwork;
+                case "ok":
+                    return Status.Ok;
+                case "unavailable":
+                    return Status.Unavailable;
+            }
+            throw new Exception("Cannot unmarshal type Status");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Status value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Status.Empty:
+                    JsonSerializer.Serialize(writer, "empty", options);
+                    return;
+                case Status.NoNetwork:
+                    JsonSerializer.Serialize(writer, "noNetwork", options);
+                    return;
+                case Status.Ok:
+                    JsonSerializer.Serialize(writer, "ok", options);
+                    return;
+                case Status.Unavailable:
+                    JsonSerializer.Serialize(writer, "unavailable", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Status");
+        }
+
+        public static readonly StatusConverter Singleton = new StatusConverter();
+    }
+
     internal class JsonrpcConverter : JsonConverter<Jsonrpc>
     {
         public override bool CanConvert(Type t) => t == typeof(Jsonrpc);
@@ -5063,6 +5270,8 @@ namespace FilterLight.Contracts.Generated
                     return UiMethodEnum.FiltersRegenerate;
                 case "games.discover":
                     return UiMethodEnum.GamesDiscover;
+                case "ha.login":
+                    return UiMethodEnum.HaLogin;
                 case "health.check":
                     return UiMethodEnum.HealthCheck;
                 case "health.checkAll":
@@ -5161,6 +5370,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case UiMethodEnum.GamesDiscover:
                     JsonSerializer.Serialize(writer, "games.discover", options);
+                    return;
+                case UiMethodEnum.HaLogin:
+                    JsonSerializer.Serialize(writer, "ha.login", options);
                     return;
                 case UiMethodEnum.HealthCheck:
                     JsonSerializer.Serialize(writer, "health.check", options);

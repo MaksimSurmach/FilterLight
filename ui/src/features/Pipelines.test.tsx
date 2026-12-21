@@ -396,3 +396,104 @@ test("an LED action keeps its base color and adds distinct colors by event name"
     false,
   );
 });
+
+test("service discovery fills an editable action without dispatching it", async () => {
+  const core = new MemoryCore(true);
+  core.inventory = {
+    services: ["custom.run", "automation.trigger"],
+    servicesTruncated: true,
+    truncated: false,
+    entities: ["script", "automation"].map((kind) => ({
+      kind,
+      entityId: `${kind}.desk`,
+      name: "Desk",
+      reason: kind,
+      available: true,
+      color: false,
+      flash: false,
+      restore: false,
+    })),
+  };
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Desk");
+  click("Add action");
+  enter("Target", "ha-fixture");
+  enter("Action", "call_service");
+  click("Find entities and services");
+  await screen.findByText("Partial list. Enter missing names manually.");
+  enter("Home Assistant entity", "automation.desk");
+  expect(screen.getByLabelText("Service")).toHaveProperty("value", "trigger");
+  const data = "Service data (optional JSON object)";
+  expect(screen.getByLabelText(data)).toHaveProperty(
+    "value",
+    JSON.stringify({ skip_condition: false }, null, 2),
+  );
+  enter("Home Assistant service", "custom.run");
+  expect(screen.getByLabelText("Entity ID (optional)")).toHaveProperty(
+    "value",
+    "",
+  );
+  expect(screen.getByLabelText(data)).toHaveProperty("value", "");
+  enter("Home Assistant entity", "script.desk");
+  enter(data, '{"variables":{"loot":"orb"}}');
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.actions[0]?.params).toEqual({
+    domain: "script",
+    service: "turn_on",
+    entityId: "script.desk",
+    data: { variables: { loot: "orb" } },
+  });
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
+test("new JSON pipeline stays editable while the parent catches up to the saved revision", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Add pipeline");
+  click("Advanced JSON");
+  const pipeline = {
+    ...core.config.pipelines[0],
+    id: "json-pipeline",
+    name: "JSON pipeline",
+  };
+  enter("Pipeline JSON", JSON.stringify(pipeline));
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(screen.queryByText(/removed\)/)).toBeNull();
+  expect(screen.queryByText(/The saved revision changed/)).toBeNull();
+  refresh();
+  expect(screen.queryByText(/The saved revision changed/)).toBeNull();
+  enter("Pipeline name", "Next edit");
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.filter((p) => p.id === pipeline.id)).toEqual([
+    { ...pipeline, name: "Next edit" },
+  ]);
+  refresh();
+  core.config = { ...core.config, revision: core.config.revision + 1 };
+  refresh();
+  expect(screen.getByText(/The saved revision changed/)).toBeDefined();
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save pipeline" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});
+test("a rejected repeat save cannot show a previous success alongside a conflict", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  refresh();
+  core.conflictOnce = true;
+  click("Save pipeline");
+  await screen.findByText(/The saved configuration changed/);
+  expect(screen.queryByText("Pipeline saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save pipeline" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});

@@ -60,6 +60,14 @@ pub enum HaTransportFault {
 }
 
 pub trait HaTransport: Send + Sync {
+    fn registry(
+        &self,
+        _base: Url,
+        _token: SecretLease,
+    ) -> PluginFuture<Result<serde_json::Value, HaTransportFault>> {
+        Box::pin(async { Err(HaTransportFault::InvalidEvidence) })
+    }
+
     fn send(&self, request: HaRequest) -> PluginFuture<Result<HaResponse, HaTransportFault>>;
 }
 
@@ -92,6 +100,14 @@ impl ReqwestHaTransport {
 }
 
 impl HaTransport for ReqwestHaTransport {
+    fn registry(
+        &self,
+        base: Url,
+        token: SecretLease,
+    ) -> PluginFuture<Result<serde_json::Value, HaTransportFault>> {
+        Box::pin(crate::registry::load(base, token))
+    }
+
     fn send(&self, request: HaRequest) -> PluginFuture<Result<HaResponse, HaTransportFault>> {
         let client = self.client.clone();
         Box::pin(async move {

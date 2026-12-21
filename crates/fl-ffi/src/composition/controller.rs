@@ -308,6 +308,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             Command::Service { method, params } => match method {
                 DiscoveryScan => return self.scan(operation()?, params),
+                HaLogin => return self.dispatch(operation()?, name, params, false),
                 GamesDiscover => return self.discover_games(operation()?, params),
                 ProblemsList => self.status()["problems"].take(),
                 ProblemsAck => {
@@ -384,6 +385,7 @@ impl<C: Send + 'static> ApplicationPort for Bootstrap<C> {
                 | UiMethod::SoundsUploadFinish
                 | UiMethod::SoundsUploadCancel
                 | UiMethod::DiscoveryScan
+                | UiMethod::HaLogin
                 | UiMethod::GamesDiscover
                 | UiMethod::SecretsSet
                 | UiMethod::SecretsDelete,

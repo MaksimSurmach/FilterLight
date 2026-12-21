@@ -162,7 +162,10 @@ Never claim that an unexecuted test or hardware scenario passed.
 
 - Work on focused branches such as feat/*, fix/*, docs/* or refactor/*.
 - Keep commits small, coherent and independently reviewable.
-- Conventional Commits are encouraged but optional.
+- All new commit titles, including merge and squash commits, must follow
+  [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+  Use `type(scope): description` in English. The scope is optional.
+  For example, `fix(ha): preserve pending saves during shutdown`.
 - Never push or merge into master without explicit owner approval.
 - Never force-push shared branches or overwrite another contributor's work.
 - Read applicable nested AGENTS.md files before changing a component.

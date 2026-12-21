@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { DiscoveredEntity, LightInventory } from "../generated/contracts";
 import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
@@ -140,6 +140,9 @@ const notes = new Map([
     "script",
     "Starts the entire script without inputs. Check its actions in Home Assistant.",
   ],
+  ["disabled", "Disabled in Home Assistant"],
+  ["automation", "Runs the automation after checking its conditions."],
+  ["input_boolean", "Turns on a helper. Check linked automations first."],
   ["ready", ""],
 ]);
 
@@ -154,6 +157,14 @@ export function routes(item: DiscoveredEntity): [LightRoute, string][] {
     item.reason === "unavailable"
   )
     return [];
+  if (item.kind === "automation")
+    return item.reason === "automation"
+      ? [["call_service", "Trigger automation"]]
+      : [];
+  if (item.kind === "input_boolean")
+    return item.reason === "input_boolean"
+      ? [["call_service", "Turn on helper"]]
+      : [];
   if (item.kind === "scene")
     return item.reason === "scene" ? [["miboxer_scene", "Use scene"]] : [];
   if (item.kind === "script")
@@ -165,15 +176,14 @@ export function routes(item: DiscoveredEntity): [LightRoute, string][] {
   return options;
 }
 
-export function scriptParams(entityId: string) {
-  return { domain: "script", service: "turn_on", entityId };
-}
+export { serviceParams } from "./ha-actions";
 
 export function LightDiscovery({
   targetId,
   revision,
   actions,
   choose,
+  autoDiscover = false,
   ledOnly = false,
   disabled = false,
 }: {
@@ -181,6 +191,7 @@ export function LightDiscovery({
   revision: number;
   actions: ConfigActions;
   choose(item: DiscoveredEntity, route: LightRoute): void;
+  autoDiscover?: boolean;
   ledOnly?: boolean;
   disabled?: boolean;
 }) {
@@ -189,6 +200,28 @@ export function LightDiscovery({
   const [inventory, setInventory] = useState<LightInventory>();
   const [filter, setFilter] = useState("");
   const task = useTask();
+  function refresh() {
+    void task.run(async () => {
+      setInventory(undefined);
+      setFilter("");
+      setInventory(
+        await actions.client.call("plugins.discover", { targetId, revision }),
+      );
+      return undefined;
+    });
+  }
+  const started = useRef(false);
+  useEffect(() => {
+    if (
+      autoDiscover &&
+      !started.current &&
+      !disabled &&
+      actions.can("plugins.discover")
+    ) {
+      started.current = true;
+      refresh();
+    }
+  });
   if (!actions.can("plugins.discover")) return null;
   const items = inventory?.entities.filter(
     (item) =>
@@ -201,27 +234,13 @@ export function LightDiscovery({
     <section className="discovery" aria-label={tr("Light compatibility")}>
       <div className="discovery-head">
         <strong>
-          {ledOnly
-            ? tr("Choose a light or switch")
-            : tr("Lights, switches, scenes & scripts")}
+          {ledOnly ? tr("Choose a light or switch") : tr("Devices and actions")}
         </strong>
         <button
           type="button"
           className="outline"
           disabled={disabled || task.busy}
-          onClick={() =>
-            void task.run(async () => {
-              setInventory(undefined);
-              setFilter("");
-              setInventory(
-                await actions.client.call("plugins.discover", {
-                  targetId,
-                  revision,
-                }),
-              );
-              return undefined;
-            })
-          }
+          onClick={refresh}
         >
           {task.busy
             ? tr("Checking…")

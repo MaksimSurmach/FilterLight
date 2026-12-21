@@ -1,0 +1,14 @@
+{
+  "urls": [
+    "https://192.168.1.40:8123"
+  ],
+  "status": "ok",
+  "servers": [
+    {
+      "service": "ha",
+      "name": "Home",
+      "url": "https://192.168.1.40:8123",
+      "uuid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

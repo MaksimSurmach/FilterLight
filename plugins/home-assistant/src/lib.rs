@@ -5,6 +5,7 @@ mod input;
 mod inventory;
 mod led;
 mod registration;
+mod registry;
 mod transport;
 
 pub use led::effect_duration;
@@ -227,7 +228,27 @@ impl<T: HaTransport + 'static> HomeAssistantPlugin<T> {
             .worker
             .read(&target, Operation::States, deadline)
             .await?;
-        inventory::project(&services.evidence, &states.evidence)
+        let mut result = inventory::project(&services.evidence, &states.evidence)?;
+        if result["entities"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+        {
+            // Metadata is optional. Leave time to send the REST projection on timeout.
+            let budget = self.worker.remaining(deadline).unwrap_or_default();
+            let enrich = async {
+                let token = self.worker.token(&target.settings, deadline).await?;
+                self.worker
+                    .transport
+                    .registry(target.settings.base, token)
+                    .await
+                    .map_err(|_| BAD_EVIDENCE)
+            };
+            match tokio::time::timeout((budget / 2).min(Duration::from_secs(2)), enrich).await {
+                Ok(Ok(metadata)) => registry::merge(&mut result, metadata),
+                _ => result["registryUnavailable"] = true.into(),
+            }
+        }
+        Ok(result)
     }
 }
 

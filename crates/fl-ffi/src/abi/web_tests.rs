@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use tokio::{net::TcpStream, time::timeout};
 use tokio_tungstenite::{
     WebSocketStream, client_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{Error, Message, client::IntoClientRequest, error::ProtocolError},
 };
 
 const WAIT: Duration = Duration::from_secs(8);
@@ -255,7 +255,27 @@ async fn native_host_and_authenticated_socket_share_one_actor() {
     );
 
     host.stop();
-    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    // Another host can claim the preferred port immediately. Observe our own sessions.
+    for socket in [&mut browser, &mut peer] {
+        // Drain any final status deltas. Shutdown can interrupt the closing handshake.
+        timeout(WAIT, async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(Message::Text(_))) => continue,
+                    Some(
+                        Ok(Message::Close(_))
+                        | Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)),
+                    ) => break,
+                    Some(Err(Error::Io(e))) if e.kind() == std::io::ErrorKind::ConnectionReset => {
+                        break;
+                    }
+                    _ => panic!("unexpected socket state during shutdown"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 #[test]

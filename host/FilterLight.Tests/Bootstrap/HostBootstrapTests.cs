@@ -21,6 +21,68 @@ public sealed class HostBootstrapTests
     private static CancellationToken TestCancellation => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task ShutdownCancelsPendingRefreshAndDrainsAnAcceptedConfigWrite()
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, TestProfile.EmptyConfig);
+        core.AddBlob(44, [1]);
+        var refreshing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        var secrets = new TestSecrets
+        {
+            OnRead = async ct =>
+            {
+                Interlocked.Increment(ref reads);
+                refreshing.TrySetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+                finally { cancelled.TrySetResult(); }
+            },
+        };
+        var store = new TestConfig(order)
+        {
+            BeforeWrite = async ct =>
+            {
+                writing.SetResult();
+                await cancelled.Task.WaitAsync(ct);
+                ct.ThrowIfCancellationRequested();
+            },
+        };
+        await using var application = new HostApplication(core.Connect, store, secrets, new TestSources(order),
+            workspace.Root, _ => new TestProcesses(workspace.Executable, workspace.ForeignExecutable));
+        await application.StartAsync(TestCancellation);
+        const string reference = "secret://targets/ha-oauth/fixture/v1";
+        core.Notify("secrets.get", new { operationId = 1, reference });
+        core.Notify("secrets.get", new { operationId = 2, reference });
+        core.Notify("storage.write", new { operationId = 3, document = 44, expectedPrimary = (long?)null, backup = "SaveLastGood" });
+        await Task.WhenAll(refreshing.Task, writing.Task).WaitAsync(TimeSpan.FromSeconds(4), TestCancellation);
+        await application.StopAsync(TimeSpan.FromSeconds(5));
+        Assert.True(cancelled.Task.IsCompletedSuccessfully);
+        Assert.Equal(1, reads);
+        AssertOrdered(order, "core.stop", "write", "storage.complete", "core.shutdown");
+    }
+
+    [Theory]
+    [InlineData("secret://targets/ha-oauth/fixture/v1")]
+    [InlineData("secret://targets/ordinary/v1")]
+    public async Task FailureInEitherCredentialQueueReachesHostCompletion(string reference)
+    {
+        using var workspace = new TestProfile();
+        var order = new ConcurrentQueue<string>();
+        var core = new TestCore(order, workspace.GameConfig);
+        await using var application = new HostApplication(core.Connect, new TestConfig(order), new TestSecrets(),
+            new TestSources(order), workspace.Root, _ => new TestProcesses(workspace.Executable, workspace.ForeignExecutable));
+        await application.StartAsync(TestCancellation);
+        var completion = application.WaitForCompletionAsync(TestCancellation);
+        core.Notify("secrets.get", new { operationId = "bad-id", reference });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(TimeSpan.FromSeconds(4), TestCancellation));
+        var error = await Assert.ThrowsAsync<BootstrapException>(() => application.StopAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("core.faulted", error.Code);
+    }
+
+    [Fact]
     public async Task StartupLoadsConfigBeforeSourcesAndFiltersProcessFacts()
     {
         using var workspace = new TestProfile();
@@ -312,6 +374,7 @@ internal sealed class TestSource(ConcurrentQueue<string> order, ObservationRelay
 
 internal sealed class TestConfig(ConcurrentQueue<string> order) : IConfigStore
 {
+    internal Func<CancellationToken, Task>? BeforeWrite { get; init; }
     internal byte[]? Primary { get; init; }
     internal byte[]? LastGood { get; init; }
     internal bool RejectWrite { get; init; }
@@ -324,20 +387,25 @@ internal sealed class TestConfig(ConcurrentQueue<string> order) : IConfigStore
         return Task.FromResult(data is null ? new ReadResult(ReadStatus.Missing, default, null) : new ReadResult(ReadStatus.Found, data, null));
     }
 
-    public Task<WriteResult> WriteAsync(CommitRequest request, CancellationToken ct)
+    public async Task<WriteResult> WriteAsync(CommitRequest request, CancellationToken ct)
     {
+        if (BeforeWrite != null) await BeforeWrite(ct);
         LastWrite = request;
         order.Enqueue("write");
-        return Task.FromResult(RejectWrite
+        return RejectWrite
             ? new WriteResult(WriteStatus.Rejected, new StorageFault("storage.write_failed", StorageFailure.PriorDocumentChanged))
-            : new WriteResult(WriteStatus.Committed, null));
+            : new WriteResult(WriteStatus.Committed, null);
     }
 }
 
 internal sealed class TestSecrets(byte[]? value = null) : ISecretStore
 {
-    public Task<SecretLease> GetAsync(SecretRef reference, CancellationToken ct) =>
-        value is null ? Task.FromException<SecretLease>(new SecretStoreException(StorageFailure.SecretUnavailable)) : Task.FromResult(new SecretLease((byte[])value.Clone()));
+    internal Func<CancellationToken, Task>? OnRead { get; init; }
+    public async Task<SecretLease> GetAsync(SecretRef reference, CancellationToken ct)
+    {
+        if (OnRead != null) await OnRead(ct);
+        return value is null ? throw new SecretStoreException(StorageFailure.SecretUnavailable) : new SecretLease((byte[])value.Clone());
+    }
     public Task<SecretRef> SetAsync(SecretId id, ReadOnlyMemory<byte> data, CancellationToken ct) => throw new NotSupportedException();
     public Task DeleteAsync(SecretRef reference, CancellationToken ct) => throw new NotSupportedException();
 }

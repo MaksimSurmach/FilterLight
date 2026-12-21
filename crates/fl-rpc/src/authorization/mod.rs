@@ -60,6 +60,7 @@ ui_methods! {
     AppResume => "app.resume",
     AppSetMode => "app.setMode",
     DiscoveryScan => "discovery.scan",
+    HaLogin => "ha.login",
     GamesDiscover => "games.discover",
     SourcesRecheck => "sources.recheck",
     SourcesRestart => "sources.restart",

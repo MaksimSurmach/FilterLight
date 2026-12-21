@@ -33,6 +33,13 @@
         }
       }
     },
+    "registryUnavailable": { "type": "boolean" },
+    "services": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "type": "string", "pattern": "^[a-z0-9_]{1,128}\\.[a-z0-9_]{1,128}(?![\\s\\S])" }
+    },
+    "servicesTruncated": { "type": "boolean" },
     "entities": {
       "type": "array",
       "maxItems": 100,
@@ -42,16 +49,20 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "pattern": "^(light|switch|scene|script)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+            "pattern": "^(light|switch|scene|script|automation|input_boolean)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
             "maxLength": 255
           },
           "name": {
             "type": "string",
             "maxLength": 96
           },
+          "deviceName": { "type": "string", "maxLength": 96 },
+          "manufacturer": { "type": "string", "maxLength": 96 },
+          "model": { "type": "string", "maxLength": 96 },
+          "area": { "type": "string", "maxLength": 96 },
           "kind": {
             "type": "string",
-            "pattern": "^(light|switch|scene|script)$"
+            "pattern": "^(light|switch|scene|script|automation|input_boolean)$"
           },
           "available": {
             "type": "boolean"
@@ -97,7 +108,15 @@
           "else": {
             "if": { "properties": { "kind": { "const": "scene" } } },
             "then": { "properties": { "entityId": { "type": "string", "pattern": "^scene\\." } } },
-            "else": { "properties": { "entityId": { "type": "string", "pattern": "^script\\." } } }
+            "else": {
+              "if": { "properties": { "kind": { "const": "script" } } },
+              "then": { "properties": { "entityId": { "type": "string", "pattern": "^script\\." } } },
+              "else": {
+                "if": { "properties": { "kind": { "const": "automation" } } },
+                "then": { "properties": { "entityId": { "type": "string", "pattern": "^automation\\." } } },
+                "else": { "properties": { "entityId": { "type": "string", "pattern": "^input_boolean\\." } } }
+              }
+            }
           }
         },
         "additionalProperties": false
