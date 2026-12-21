@@ -10,6 +10,12 @@ using Xunit;
 
 namespace FilterLight.Tests.CloudFiles;
 
+// These tests launch the production apphost with short OS probe deadlines.
+// Keep competing fixture processes out of that window without relaxing the deadlines.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class NativeDetectorGroup;
+
+[Collection<NativeDetectorGroup>]
 public sealed class NativeCloudTests(ITestOutputHelper log)
 {
     [Fact]
