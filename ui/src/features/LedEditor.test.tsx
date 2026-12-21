@@ -14,6 +14,17 @@ import { StudioPresets } from "./StudioPresets";
 
 afterEach(cleanup);
 
+test("the preset editor has its own full row on a clean profile", () => {
+  const core = new MemoryCore();
+  const { container } = render(
+    <StudioPresets config={core.config} actions={actionsFor(core)} />,
+  );
+  const editor = container.querySelector(".studio-presets > .led-editor");
+  expect(editor).toBeTruthy();
+  expect(editor?.closest(".panel-body")).toBeNull();
+  expect(core.calls).toHaveLength(0);
+});
+
 test("the device library saves a color without a target and can reuse only its RGB", async () => {
   const core = new MemoryCore(true);
   const actions = actionsFor(core);

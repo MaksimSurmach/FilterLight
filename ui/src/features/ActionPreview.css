@@ -1,5 +1,15 @@
+.studio-presets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(10px, 2vw, 22px);
+}
 .led-editor {
   container-type: inline-size;
+}
+.studio-presets > .led-editor {
+  padding: 0;
+  border: none;
 }
 .led-workbench {
   display: grid;
@@ -51,6 +61,7 @@
   justify-content: stretch;
   grid-template-columns: minmax(0, 1fr);
   padding: 11px;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .led-wave,

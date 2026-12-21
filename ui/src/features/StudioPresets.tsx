@@ -19,7 +19,7 @@ export function StudioPresets({
   const [color, setColor] = useState(() => effectDraft().color);
   return (
     <section className="panel">
-      <div className="panel-body">
+      <div className="studio-presets">
         <div className="toolbar">
           <button
             type="button"
