@@ -31,7 +31,7 @@ async function setup(core: MemoryCore) {
   render(<App client={core} />);
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: /setup|set up filterlight/i }),
+      screen.getByRole("button", { name: /^(Edit setup|Set up FilterLight)$/i }),
     ).toHaveProperty("disabled", false),
   );
 }

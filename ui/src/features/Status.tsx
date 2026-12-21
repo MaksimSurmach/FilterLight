@@ -1,5 +1,10 @@
 import { useState } from "react";
-import type { AppView, ConfigDocument, Problem } from "../generated/contracts";
+import type {
+  AppView,
+  ConfigDocument,
+  Game,
+  Problem,
+} from "../generated/contracts";
 import { renderProblem } from "../shared/messages/catalog";
 import { ErrorNotice, gameNames, Panel, Signal, timeLabel } from "../shared/ui";
 import { useTask } from "../shared/useTask";
@@ -13,10 +18,105 @@ type Props = {
   openTargets(): void;
 };
 
+type Operation = "sources.recheck" | "sources.restart" | "filters.regenerate";
+function GameControl({
+  game,
+  method,
+  actions,
+}: {
+  game: Game;
+  method: Operation;
+  actions: ConfigActions;
+}) {
+  const task = useTask();
+  const [confirm, setConfirm] = useState(false);
+  const generate = method === "filters.regenerate";
+  const label = generate
+    ? "Regenerate filter copy"
+    : method === "sources.restart"
+      ? "Restart detector"
+      : "Recheck detector";
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={!actions.can(method) || task.busy}
+        onClick={() => {
+          if (generate && !confirm) {
+            setConfirm(true);
+            return;
+          }
+          setConfirm(false);
+          void task.run(async () => {
+            await actions.client.call(method, { game });
+            return generate
+              ? "Copy regenerated. Reload it in the game."
+              : method === "sources.restart"
+                ? "Detector restarted."
+                : "Detector rechecked.";
+          });
+        }}
+      >
+        {task.busy ? "Working…" : confirm ? "Confirm regeneration" : label}
+      </button>
+      {confirm && (
+        <>
+          <p>
+            Replace the generated copy with the saved rules? Your source stays
+            unchanged.
+          </p>
+          <button type="button" onClick={() => setConfirm(false)}>
+            Cancel
+          </button>
+        </>
+      )}
+      <ErrorNotice error={task.error} />
+      {task.message && <small role="status">{task.message}</small>}
+    </div>
+  );
+}
+
+function Diagnostics({ actions }: { actions: ConfigActions }) {
+  const task = useTask();
+  const [report, setReport] = useState("");
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={!actions.can("diagnostics.export") || task.busy}
+        onClick={() => {
+          setReport("");
+          void task.run(async () => {
+            setReport(await actions.client.call("diagnostics.export", {}));
+            return "Redacted diagnostics ready. Select the report and press Ctrl+C.";
+          });
+        }}
+      >
+        {task.busy ? "Preparing…" : "Export diagnostics"}
+      </button>
+      <ErrorNotice error={task.error} />
+      {task.message && <small role="status">{task.message}</small>}
+      {report && (
+        <textarea
+          className="small-code"
+          aria-label="Redacted diagnostics"
+          value={report}
+          readOnly
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      )}
+    </div>
+  );
+}
+
 function Problems({
   problems,
   actions,
+  openSetup,
+  openTargets,
 }: {
+  openSetup(): void;
+  openTargets(): void;
   problems: Problem[];
   actions: ConfigActions;
 }) {
@@ -28,11 +128,19 @@ function Problems({
       tools={<span className="muted">{active.length} active</span>}
     >
       <ErrorNotice error={task.error} />
+      {task.message && <small role="status">{task.message}</small>}
       {active.length === 0 ? (
         <p className="empty">No active problems.</p>
       ) : (
         <ul className="problem-list">
           {active.map((problem) => {
+            const game = problem.subject.game;
+            const targetId = problem.subject.targetId;
+            const remedies = new Set(
+              problem.actions.map((action) => action.kind),
+            );
+            if (problem.code === "filter.source_changed")
+              remedies.add("RegenerateFilter");
             const message = renderProblem(
               problem.code,
               problem.severity,
@@ -51,6 +159,105 @@ function Problems({
                     {problem.occurrences > 1 &&
                       ` · ${problem.occurrences} occurrences`}
                   </small>
+                  <div className="toolbar">
+                    {Array.from(remedies, (kind) => {
+                      switch (kind) {
+                        case "CopyDiagnostics":
+                          return <Diagnostics key={kind} actions={actions} />;
+                        case "RegenerateFilter":
+                          return game ? (
+                            <GameControl
+                              key={kind}
+                              actions={actions}
+                              game={game}
+                              method="filters.regenerate"
+                            />
+                          ) : (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={openSetup}
+                            >
+                              Review filters
+                            </button>
+                          );
+                        case "SelectFolder":
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={openSetup}
+                            >
+                              Choose folder
+                            </button>
+                          );
+                        case "ReplaceSecret":
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={openTargets}
+                            >
+                              Edit credentials
+                            </button>
+                          );
+                        case "OpenSettings":
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={game ? openSetup : openTargets}
+                            >
+                              {game ? "Review game settings" : "Open settings"}
+                            </button>
+                          );
+                        case "Retry":
+                        case "Restart":
+                          if (game)
+                            return (
+                              <GameControl
+                                key={kind}
+                                actions={actions}
+                                game={game}
+                                method={
+                                  kind === "Retry"
+                                    ? "sources.recheck"
+                                    : "sources.restart"
+                                }
+                              />
+                            );
+                          if (targetId && kind === "Retry")
+                            return (
+                              <button
+                                key={kind}
+                                type="button"
+                                disabled={
+                                  !actions.can("health.check") || task.busy
+                                }
+                                onClick={() =>
+                                  void task.run(async () => {
+                                    await actions.client.call("health.check", {
+                                      subject: { kind: "Target", targetId },
+                                    });
+                                    return "Target check requested.";
+                                  })
+                                }
+                              >
+                                {task.busy ? "Checking…" : "Check target"}
+                              </button>
+                            );
+                          return (
+                            <details key={kind}>
+                              <summary>Restart instructions</summary>Exit
+                              FilterLight from the tray, then reopen the
+                              application.
+                            </details>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
+                  </div>
                 </div>
                 {problem.acknowledgedAt ? (
                   <small>Acknowledged</small>
@@ -242,6 +449,25 @@ export function Status({
                         : "Unknown"}
                   </small>
                 </div>
+                <div className="toolbar">
+                  <GameControl
+                    actions={actions}
+                    game={game}
+                    method="sources.recheck"
+                  />
+                  <GameControl
+                    actions={actions}
+                    game={game}
+                    method="sources.restart"
+                  />
+                  {config?.filters?.[game] && (
+                    <GameControl
+                      actions={actions}
+                      game={game}
+                      method="filters.regenerate"
+                    />
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -263,7 +489,12 @@ export function Status({
           </ul>
         )}
       </Panel>
-      <Problems problems={view.problems} actions={actions} />
+      <Problems
+        problems={view.problems}
+        actions={actions}
+        openSetup={openSetup}
+        openTargets={openTargets}
+      />
       <div className="toolbar">
         {(["Paused", "LogOnly", "Live"] as const).map((mode) => (
           <button
@@ -302,6 +533,7 @@ export function Status({
         >
           Check health
         </button>
+        <Diagnostics actions={actions} />
       </div>
       {confirmLive && (
         <div className="confirm">
