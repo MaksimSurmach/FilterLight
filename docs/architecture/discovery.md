@@ -2,9 +2,11 @@
 
 ## Current desktop behavior
 
-**Set up lights** and **Targets** support an explicit Home Assistant search. On Windows,
+**Set up lights** and **Targets** support explicit searches for Home Assistant, WLED and Hue bridges. On Windows,
 `discovery.scan` asks the platform worker for a single bounded DNS-SD snapshot of
-`_home-assistant._tcp.local`. Windows supplies discovery and routing APIs. The provider
+`_home-assistant._tcp.local` by default. The optional service selector accepts only
+`wled` ([WLED DNS-SD](https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/components/wled/manifest.json), port 80) or
+`hue` ([Hue DNS-SD](https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/components/hue/manifest.json), setup through Home Assistant). Windows supplies discovery and routing APIs. The provider
 selects at most four active, private physical Ethernet or Wi-Fi interfaces and checks
 direct routes to private IPv4 addresses. The platform returns up to twelve numeric
 HTTP suggestions. Scans have a ten-second start interval. There is no background polling,
@@ -24,8 +26,8 @@ The core resolves the enabled Home Assistant target, leases its credential throu
 the existing plugin and runs the service and state reads off the actor. The worker
 deadline is five seconds. At most four lookups can run, one per target.
 The result goes only to the requesting session. It contains at most 100 bounded
-light and scene summaries. MiBoxer name matches affect ordering only. Light
-compatibility uses the execution checks for groups, availability, color, restore
+light, switch and scene summaries. MiBoxer, Hue, WLED and OpenRGB name matches affect ordering only. Light
+compatibility uses the execution checks for groups, availability, color, brightness, transition support, restore
 and native flash. A scene has no per-device restore guarantee. Results remain
 temporary. A changed revision invalidates the selection. Preview requests from
 the editor include the configuration revision and require explicit confirmation.

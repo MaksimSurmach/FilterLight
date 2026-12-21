@@ -6,6 +6,8 @@ Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light w
 
 The unsigned preview runs as a standard Windows user. The EXE includes the .NET runtime, Rust core and dashboard. The dashboard opens in WebView2 or falls back to your default browser. Live game detection and physical device behavior still need verification on your setup.
 
+**Development branch** — The lighting library, direct WLED support and shared profiles below are part of 0.3 in development. The download above remains the 0.2 preview.
+
 ## How it works
 
 FilterLight reads a local item filter and creates a separate copy. You give a rule an event name, such as `currency`. When Windows reports that the game opened the sound file for that rule, FilterLight checks the game session and runs the matching pipelines.
@@ -14,7 +16,8 @@ A **pipeline** connects an event to one or more actions. A **target** holds the 
 
 | Target | What you can do |
 | --- | --- |
-| [Home Assistant](plugins/home-assistant/README.md) | Fire an event, call a service, activate a Smart Life scene or flash a compatible light. |
+| [Home Assistant](plugins/home-assistant/README.md) | Fire an event, call a service, activate a Smart Life scene or run an effect on an individual light or switch. |
+| [WLED](plugins/wled/README.md) | Find a controller on your LAN or enter its private IPv4 address. Run effects directly on one enabled RGB segment. |
 | [MQTT](plugins/mqtt/README.md) | Publish text or JSON to a topic, or blink a compatible Zigbee2MQTT light. |
 | [Webhook](plugins/webhook/README.md) | Send an HTTP POST to a configured endpoint. |
 
@@ -22,12 +25,26 @@ For a **MiBoxer Wi-Fi strip** paired with Smart Life, use the [LED editor](docs/
 
 ## Design a light alert
 
-For example, flash amber for a Divine Orb and violet for selected unique bases. Give the two selections different event names and create one pipeline for each. To share the same effect, select both names in a single pipeline.
+Give a Divine Orb the event name `currency`, selected unique bases `unique` and your highest tier `valuable`. These names come from your filter bindings. FilterLight does not look up market prices.
+
+**Pipelines → Loot color preset** creates one disabled pipeline for your selected game. Map the Home Assistant or WLED target, review the rule and import it. Currency flashes amber, uniques violet and valuables cyan. Use **Add event color** to customize exact names. Other matching drops use the base color. Test with a named drop before enabling the pipeline.
+
+To build your own effect, follow these steps.
 
 1. Choose **Status → Set up FilterLight → Set up lights**. Scan for Home Assistant or enter its address. Verify the server before entering a token, then save the target. Select **Find lights** to [check compatibility](docs/testing/miboxer.md#find-home-assistant-and-check-lights).
-2. To create a saved alert, open **Pipelines → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose a color, brightness, duration and repeat count. Check **Restore previous state** before applying.
+2. To create a saved alert, open **Pipelines → Add LED flash**. Choose a target and use **Find lights → Edit LED**, or enter a single light entity such as `light.desk_strip`. Choose Flash, Breathe or Steady for a compatible light. Pulse and Toggle also work on on/off switches. Choose a duration from 250 to 3000 ms and up to five repetitions where available. **Restore previous state** is on by default.
 3. Use **Preview** to check the timing on screen. **Preview on light** requires Live mode and an explicit confirmation. It can change the physical light.
 4. Choose **Apply to pipeline**, review the trigger and actions, then **Save pipeline**. To try the effect without editing a pipeline, choose **Settings → Targets → Home Assistant → LED flash**.
+
+**Restore and synchronization.** Each effect reads the device once before the first change. With restoration off, Steady and Toggle keep the change. The repeating effects end off. An initially off Home Assistant light can only be returned to off. A timeout can leave the physical state uncertain. To coordinate multiple devices, add actions to the same pipeline. Network timing can vary. Use one target per device to avoid competing restores.
+
+**Hue and OpenRGB.** Find a Hue bridge under Home Assistant setup, then pair it in [Home Assistant](https://www.home-assistant.io/integrations/hue/). For PC lighting enable the [OpenRGB integration](https://www.home-assistant.io/integrations/openrgb/) and its SDK server. Choose an exposed individual light in **Find lights**. Discovery suggestions do not prove compatibility.
+
+## Share an automation profile
+
+1. Open **Pipelines → Share profile**, name the profile and select saved pipelines.
+2. Choose **View share code** and review the JSON. Names and conditions can reveal personal information. Target settings, secret references, device IDs and custom action payloads stay local. Select **Select JSON** and press **Ctrl+C**. You can paste the code into a message or save it as a JSON file.
+3. On the other PC choose **Import profile**, paste or open the JSON and choose **Preview profile**. Map each target to a local destination and supply missing action parameters. Confirm **Import disabled**, check the filter bindings and test each pipeline before enabling it. Profiles accept up to 32 pipelines and 48 KiB of UTF-8 JSON. Large local configurations can still exceed the request limit.
 
 ## Your first alert
 
@@ -85,3 +102,9 @@ FilterLight leaves the original filter untouched. It observes file opens, so gam
 - [Reliability](docs/architecture/reliability.md) · [Manual verification](docs/testing/game-manual-checklist.md)
 
 [MIT license](LICENSE) · [Sound credits](sounds/LICENSES.md)
+
+## Next steps
+
+- Verify recovery after a network interruption on physical WLED, Hue, OpenRGB and Smart Life devices. Record which models can restore color, brightness and active effects.
+- Evaluate direct Hue Bridge v2 and OpenRGB SDK connections, plus local MiBoxer control for identified Wi-Fi controller models.
+- Investigate Govee LAN, Nanoleaf, ESPHome, Matter and additional Zigbee2MQTT device profiles. Start with capability detection and a reversible test for each device type.

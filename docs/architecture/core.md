@@ -186,13 +186,14 @@ when configured. Wait for restoration to complete before handing off the resourc
 framework capabilities. A registered action supports only the cancellation and restoration it
 explicitly declares.
 
-During setup, `discovery.scan` delegates a bounded Home Assistant DNS-SD query to the Windows host. `plugins.discover` runs the Home Assistant inventory reader on a worker against a saved target at the requested configuration revision. Both operations return only to the requesting session. [Discovery boundaries](discovery.md)
+During setup, `discovery.scan` delegates a bounded Home Assistant, Hue or WLED DNS-SD query to the Windows host. `plugins.discover` runs the Home Assistant inventory reader on a worker against a saved target at the requested configuration revision. Both operations return only to the requesting session. [Discovery boundaries](discovery.md)
 
-The Home Assistant `led_flash` effect owns one entity for one sequence. Its per-action
+The `led_flash` effect owns one Home Assistant entity or one direct WLED controller for one sequence. Its per-action
 `restore` option controls the final light command inside the worker. Generic chain capture
 has no light entity ID, so this action advertises cancellation and leaves `supportsRestore`
 false. Composition supplies the same duration calculation for previews and saved actions.
-A sequence of N flashes takes `(2 × N − 1) × flashMs` before transport overhead. The worker
+Flashes and pulses take `(2 × N − 1) × flashMs`, breathing takes `2 × N × flashMs`, and steady or toggle takes one hold. These times exclude transport overhead.
+Composition substitutes one RGB value for a matching drop name on each invocation and removes the event map. Unmatched events and direct tests use the base color. The worker
 reserves time for a final command and stops scheduling pulses on cancellation. See the
 [LED editor](../testing/miboxer.md#visual-led-editor) for restoration limits.
 

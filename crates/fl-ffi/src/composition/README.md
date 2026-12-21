@@ -14,7 +14,7 @@ process still supplies context. Session identity includes the process creation
 instant. Log generation advances on rotation or truncation. Only parsed facts
 are projected to actions. INI evidence is evaluated separately per game.
 
-The production registry includes webhook, Home Assistant and MQTT. Integration
+The production registry includes webhook, Home Assistant, WLED and MQTT. Integration
 tests use loopback or controlled fakes. A confirmed game sound, a saved INI
 selection and successful action delivery are separate observations.
 

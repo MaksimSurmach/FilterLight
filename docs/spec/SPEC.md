@@ -127,16 +127,23 @@ or an explicit user request.
 | --- | --- | --- |
 | Webhook | HTTP POST with configured JSON and safe event-value substitution | Expected HTTP response |
 | MQTT | Publish to a configured broker and topic | Client acceptance for QoS 0 or broker acknowledgement for QoS 1, with possible duplicates |
-| Home Assistant | REST event and service calls, plus targeted MiBoxer actions | Home Assistant API acceptance |
+| Home Assistant | REST events, service calls, light and switch effects, MiBoxer actions | Home Assistant API acceptance |
+| WLED | Local JSON API effects for [one RGB segment](../../plugins/wled/README.md) | Controller acknowledgement |
 
 Targets are configured explicitly and validated against each plugin's manifest. Windows
-can suggest Home Assistant endpoints from local announcements. The lighting wizard reads
+can suggest Home Assistant endpoints, Hue bridges and WLED controllers from local announcements. The lighting wizard reads
 services and entity states only from a saved, enabled Home Assistant target on request.
 Select the integration that matches the actual MiBoxer controller. Smart Life Wi-Fi can use
 a Home Assistant color light or an imported scene. Other options include native flash or a
 Zigbee2MQTT blink. The selected route performs one configured action without switching
 protocols. Direct Tuya is outside the desktop registry. [MiBoxer setup](../testing/miboxer.md) ·
 [Discovery boundaries](../architecture/discovery.md)
+
+Lighting actions default to restoring the reported pre-effect state. Color, brightness and
+fade controls depend on the target capabilities. Pulse and toggle support on/off switches.
+One drop pipeline can assign a color to each named filter binding within its game scope.
+Automation profiles share selected pipelines as inspectable JSON. Recipients map local targets,
+review action parameters and import disabled pipelines before enabling them individually.
 
 A timeout after dispatch can leave delivery `Unknown`. Retry unconfirmed work only under an
 explicitly supported policy with safe semantics. A successful response or acknowledgement does
