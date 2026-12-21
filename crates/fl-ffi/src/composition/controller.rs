@@ -233,6 +233,12 @@ impl<C: Send + 'static> Bootstrap<C> {
                 self.app.change_mode(Some(mode))?;
                 Value::Null
             }
+            Command::Simulate { draft, simulation } => {
+                let mut document = self.document.clone();
+                document["pipelines"] = json!([draft]);
+                let plan = self.config.compile_preview(document, &self.bindings())?;
+                Value::Array(self.app.simulate(simulation, plan))
+            }
             Command::DryRun(event) => Value::Array(self.app.preview(event)?),
             Command::TestEvent(event) => Value::Array(self.app.test_event(event)?),
             Command::TestAction {

@@ -89,6 +89,63 @@ impl Fixture {
 }
 
 #[test]
+fn draft_simulator_validates_locally_and_never_promotes_a_draft_to_a_test_event() {
+    let mut document = config();
+    document["targets"] = json!([{"id":"local","name":"Fixture","plugin":"webhook","config":{"url":"http://127.0.0.1:1/capture"}}]);
+    Fixture::run_with(document, |f| {
+        let before = f.call("config.get", json!({}));
+        let params = json!({
+            "game":"poe1","type":"drop","name":"currency","burstCount":2,"spacingMs":100,
+            "localDay":7,"localMinute":1380,"town":false,"zone":"Highgate",
+            "draft":{
+                "id":"draft","name":"Unsaved","trigger":{"type":"drop"},
+                "stages":[{"stageId":"group","use":"coalesce","windowMs":200,"edge":"trailing"}],
+                "branchIf":{"all":[{"time.local":{"startMinute":1320,"endMinute":120,"weekdays":[7]}},{"event.count":{"op":"gte","value":2}}]},
+                "actions":[{"target":"local","action":"post","params":{}},{"target":"local","action":"post","params":{},"onElse":true}]
+            }
+        });
+        let result = f.call("pipeline.dryRun", params.clone());
+        assert_eq!(result[0]["summary"]["count"], 2);
+        assert!(
+            result[0]["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["branch"] == "Then")
+        );
+        assert_eq!(result[0]["intents"][0]["reason"], "runtime.dry_run");
+        assert_eq!(f.call("config.get", json!({})), before);
+        for (key, value) in [
+            ("burstCount", json!(0)),
+            ("burstCount", json!(17)),
+            ("spacingMs", json!(10001)),
+            ("town", json!("false")),
+            ("zone", json!("x\ny")),
+            ("localMinute", json!(1440)),
+        ] {
+            let mut bad = params.clone();
+            bad[key] = value;
+            assert_eq!(
+                f.request(OWNER, "pipeline.dryRun", bad)["error"]["data"]["code"],
+                "rpc.invalid_params"
+            );
+        }
+        let mut bad = params.clone();
+        bad["draft"]["actions"][1]["onElse"] = json!(false);
+        assert_eq!(
+            f.request(OWNER, "pipeline.dryRun", bad)["error"]["data"]["code"],
+            "rpc.invalid_params"
+        );
+        let mut send = params;
+        send["confirmed"] = json!(true);
+        assert_eq!(
+            f.request(OWNER, "pipeline.testEvent", send)["error"]["data"]["code"],
+            "rpc.invalid_params"
+        );
+    });
+}
+
+#[test]
 fn game_discovery_requires_empty_input_and_returns_core_suggestions_only() {
     Fixture::run(|f| {
         let invalid = f.request(OWNER, "games.discover", json!({"path":r"C:\Windows"}));

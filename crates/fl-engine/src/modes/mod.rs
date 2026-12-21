@@ -49,6 +49,44 @@ impl SyntheticEvent {
     }
 }
 
+/// Bounded replay against a private draft. This path has no access to the
+/// dispatcher, live windows, target state, or persistent event identifiers.
+pub struct Simulation {
+    pub event: SyntheticEvent,
+    pub context: fl_domain::pipeline::GameContext,
+    pub burst_count: u8,
+    pub spacing_ms: u16,
+}
+
+impl Simulation {
+    pub fn replay(
+        self,
+        plan: crate::pipeline::PipelineSet,
+        start: MonoTime,
+    ) -> Vec<crate::pipeline::RunOutput> {
+        let mut runtime = PipelineRuntime::new(plan);
+        let mut ids = PreviewIds(u64::MAX);
+        let session = SessionSnapshot::Simulation(self.context);
+        let mut outputs = Vec::new();
+        for index in 0..u64::from(self.burst_count) {
+            let delta = std::time::Duration::from_millis(index * u64::from(self.spacing_ms));
+            let now = start.after(delta);
+            let mut input = self.event.clone();
+            input.local_time = input.local_time.map(|time| time.after(delta));
+            let event = input.build(EventId(index + 1), index + 1, now);
+            outputs.extend(runtime.process_event(event, session.clone(), now, &mut ids));
+        }
+        // Every resumed continuation advances past the stage that held it.
+        // Interval-only deadlines never keep a simulation running.
+        while runtime.held_runs() > 0
+            && let Some(at) = runtime.next_deadline()
+        {
+            outputs.extend(runtime.advance(at, &mut ids));
+        }
+        outputs
+    }
+}
+
 /// A real-action command must carry a separate explicit confirmation.
 pub struct ConfirmedTest(SyntheticEvent);
 

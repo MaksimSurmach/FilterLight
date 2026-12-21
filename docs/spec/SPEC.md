@@ -88,6 +88,25 @@ skipped time never matches and a repeated time matches on both visits once the o
 is refreshed. Dry Run can substitute a local weekday and minute without changing the
 host clock, cooldowns or live actions.
 
+### Conditional actions and draft simulation
+
+After all stages pass, an optional `branchIf` chooses between two sets of actions.
+The condition supports the same nested AND, OR and NOT expressions as stage conditions
+and sees the count after grouping. True selects ordinary actions. False selects actions
+marked `onElse: true`. Unknown skips both paths and appears in the trace. Each path
+must have at least one action, with up to 32 actions total. Each path keeps declaration
+order. Pipelines without a branch retain their existing behavior.
+
+**Simulator** validates the current draft against saved targets, then starts with
+empty windows and cooldowns. Choose a game, an event and optionally a name, zone,
+town and hideout flags, local weekday and time. Replay 1–16 identical test events
+spaced 0–10,000 ms apart. Virtual time closes trailing groups immediately for the
+viewer. Expand an event to inspect its decisions, selected path and planned actions.
+No changes are saved or sent to devices. The simulator tests one draft, so a shared
+cooldown cannot be claimed by another pipeline. **Dry Run** uses the saved pipelines
+and a private copy of current windows. **Test Event** requires separate confirmation
+and can reach real targets.
+
 ## Windows detection and setup
 
 Opening setup requests local game discovery. Show detected installations, the My Games

@@ -54,30 +54,50 @@ impl<C: Send + 'static> Application<C> {
         };
         let simulated = matches!(session, SessionSnapshot::NoSession);
         let now = self.clock.now();
-        let mut preview = Traces::default();
-        for (_, outputs) in self
+        let outputs = self
             .modes
             .dry_run(event, session, now, live)
             .deferred
             .into_iter()
             .flatten()
-        {
-            for output in outputs {
-                if let RunOutput::Run(record) = output {
-                    preview.record(&record, &stamp(self.clock.utc_now()), Mode::DryRun);
-                    if let RunState::Scheduled(intents) = record.state {
-                        preview.schedule(record.context.run_id, &intents, now);
-                        for work in intents {
-                            preview.terminal(
-                                IntentTerminal {
-                                    intent: work.intent.id,
-                                    run: work.intent.run,
-                                    state: TerminalState::Skipped(SkipReason::TargetUnavailable),
-                                },
-                                Some("runtime.dry_run"),
-                                now,
-                            );
-                        }
+            .flat_map(|(_, runs)| runs);
+        Ok(self.preview_traces(outputs, simulated))
+    }
+
+    pub fn simulate(
+        &self,
+        mut scenario: fl_engine::modes::Simulation,
+        plan: PipelineSet,
+    ) -> Vec<Value> {
+        scenario.event.local_time = scenario.event.local_time.or_else(|| self.local_time());
+        let mut runs = self.preview_traces(scenario.replay(plan, self.clock.now()), true);
+        runs.reverse();
+        runs
+    }
+
+    fn preview_traces(
+        &self,
+        outputs: impl IntoIterator<Item = RunOutput>,
+        simulated: bool,
+    ) -> Vec<Value> {
+        let mut preview = Traces::default();
+        let started_at = stamp(self.clock.utc_now());
+        for output in outputs {
+            if let RunOutput::Run(record) = output {
+                let now = record.context.now;
+                preview.record(&record, &started_at, Mode::DryRun);
+                if let RunState::Scheduled(intents) = record.state {
+                    preview.schedule(record.context.run_id, &intents, now);
+                    for work in intents {
+                        preview.terminal(
+                            IntentTerminal {
+                                intent: work.intent.id,
+                                run: work.intent.run,
+                                state: TerminalState::Skipped(SkipReason::TargetUnavailable),
+                            },
+                            Some("runtime.dry_run"),
+                            now,
+                        );
                     }
                 }
             }
@@ -86,7 +106,7 @@ impl<C: Send + 'static> Application<C> {
         for view in &mut results {
             view["simulatedSession"] = json!(simulated);
         }
-        Ok(results)
+        results
     }
 
     pub fn test_event(&mut self, event: ConfirmedTest) -> Result<Vec<Value>, ModeFault> {

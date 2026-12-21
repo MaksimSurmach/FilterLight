@@ -175,6 +175,14 @@ impl LocalTime {
         )
     }
 
+    pub(crate) fn after(self, delay: Duration) -> Self {
+        let total = self.minute + ((delay.as_secs() / 60) % (7 * 1440)) as i64;
+        Self {
+            weekday: (self.weekday - 1 + total / 1440) % 7 + 1,
+            minute: total % 1440,
+        }
+    }
+
     fn active(self, start: i64, end: i64, weekdays: &[i64]) -> bool {
         let after_midnight = start >= end && self.minute < end;
         let inside =
@@ -205,7 +213,10 @@ pub(super) enum Condition {
 }
 
 impl Condition {
-    fn compile(condition: &wire::PipelineCondition, depth: usize) -> Result<Self, CompileError> {
+    pub(super) fn compile(
+        condition: &wire::PipelineCondition,
+        depth: usize,
+    ) -> Result<Self, CompileError> {
         let bad = CompileError::InvalidCondition;
         if depth > 8 {
             return Err(bad);
@@ -302,7 +313,12 @@ impl Condition {
         condition.event_test.map(Self::Test).ok_or(bad)
     }
 
-    fn evaluate(&self, event: &Event, run: &RunCtx, checks: &mut Vec<CountCheck>) -> Fact<bool> {
+    pub(super) fn evaluate(
+        &self,
+        event: &Event,
+        run: &RunCtx,
+        checks: &mut Vec<CountCheck>,
+    ) -> Fact<bool> {
         match self {
             Self::Count(op, value) => {
                 let actual = run.count;
@@ -412,7 +428,10 @@ impl StageInvocation<'_> {
         match &self.stage.kind {
             StageKind::RequireSession => Ok(
                 if run.session.is_some()
-                    || matches!(self.session, SessionSnapshot::TestEvent) && self.event.test
+                    || matches!(
+                        self.session,
+                        SessionSnapshot::TestEvent | SessionSnapshot::Simulation(_)
+                    ) && self.event.test
                 {
                     StageDecision::Continue
                 } else if matches!(self.session, SessionSnapshot::Ambiguous) {

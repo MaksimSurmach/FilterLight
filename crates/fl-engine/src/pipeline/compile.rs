@@ -84,6 +84,7 @@ pub enum CompileFailure {
 
 #[derive(Clone)]
 pub(super) struct CompiledAction {
+    pub on_else: bool,
     pub target: TargetHandle,
     pub resource: ResourceKey,
     pub id: ActionId,
@@ -116,6 +117,7 @@ pub(super) struct CompiledPipeline {
     pub priority: u8,
     pub stages: Vec<CompiledStage>,
     pub actions: Vec<CompiledAction>,
+    pub branch: Option<super::stage::Condition>,
 }
 
 impl CompiledPipeline {
@@ -336,6 +338,21 @@ fn compile_pipeline(
     if pipeline.actions.is_empty() || pipeline.actions.len() > 32 {
         return Err(issue(pipeline, "/actions", CompileError::InvalidActions));
     }
+    let branch = pipeline
+        .branch_if
+        .as_ref()
+        .as_ref()
+        .map(|condition| super::stage::Condition::compile(condition, 1))
+        .transpose()
+        .map_err(|error| issue(pipeline, "/branchIf", error))?;
+    let else_count = pipeline
+        .actions
+        .iter()
+        .filter(|action| action.on_else == Some(true))
+        .count();
+    if branch.is_some() != (else_count > 0) || else_count == pipeline.actions.len() {
+        return Err(issue(pipeline, "/actions", CompileError::InvalidActions));
+    }
     let actions = pipeline
         .actions
         .iter()
@@ -347,6 +364,7 @@ fn compile_pipeline(
         })
         .collect::<Result<_, _>>()?;
     Ok(CompiledPipeline {
+        branch,
         id: PipelineId(pipeline.id.clone()),
         trigger,
         priority,
@@ -418,6 +436,7 @@ fn compile_action(
     .ok_or((CompileError::InvalidTargetTiming, "target"))?;
 
     Ok(CompiledAction {
+        on_else: action.on_else.unwrap_or(false),
         target: binding.target,
         resource: binding.resource,
         id,

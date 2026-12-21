@@ -34,6 +34,10 @@ pub enum Command {
     Resume,
     SetMode(ExecutionMode),
     DryRun(SyntheticEvent),
+    Simulate {
+        draft: Value,
+        simulation: fl_engine::modes::Simulation,
+    },
     TestEvent(ConfirmedTest),
     TestAction {
         target_id: String,
@@ -143,6 +147,44 @@ pub(super) fn prepare(
                 ModeEnum::Paused => Ok(Command::SetMode(ExecutionMode::Paused)),
                 ModeEnum::DryRun | ModeEnum::TestEvent => Err(RpcFault::invalid("/mode")),
             }
+        }
+        UiMethod::PipelineDryRun if params.contains_key("draft") => {
+            use fl_domain::pipeline::{Fact, GameContext};
+            shape(
+                &params,
+                &["game", "type", "draft", "burstCount", "spacingMs"],
+                &["name", "localDay", "localMinute", "zone", "town", "hideout"],
+            )?;
+            let zone = if params.contains_key("zone") {
+                let name = nonempty(&params, "zone")?;
+                if name.len() > 256 || name.chars().any(char::is_control) {
+                    return Err(RpcFault::invalid("/zone"));
+                }
+                Fact::Known(name.to_owned())
+            } else {
+                Fact::Unknown
+            };
+            let flag = |name: &str| {
+                if params.contains_key(name) {
+                    field::<bool>(&params, name).map(Fact::Known)
+                } else {
+                    Ok(Fact::Unknown)
+                }
+            };
+            let simulation = fl_engine::modes::Simulation {
+                event: event(&params)?,
+                context: GameContext {
+                    zone,
+                    is_town: flag("town")?,
+                    is_hideout: flag("hideout")?,
+                },
+                burst_count: integer(&params, "burstCount", 1..=16)? as u8,
+                spacing_ms: integer(&params, "spacingMs", 0..=10_000)? as u16,
+            };
+            Ok(Command::Simulate {
+                draft: take(&mut params, "draft")?,
+                simulation,
+            })
         }
         UiMethod::PipelineDryRun => {
             shape(

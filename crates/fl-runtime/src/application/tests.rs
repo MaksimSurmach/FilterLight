@@ -1211,6 +1211,65 @@ fn saving_edits_cannot_silently_resume_live_execution() {
 }
 
 #[test]
+fn isolated_draft_simulation_closes_groups_and_routes_each_path_without_real_work() {
+    use fl_domain::pipeline::{Fact, GameContext};
+    use fl_engine::modes::{Simulation, SyntheticEvent};
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(2, false, false), 1);
+        harness.drain().await;
+        let mut draft = document(2, false, true);
+        draft["pipelines"][0]["branchIf"] =
+            json!({"all":[{"context.zone":"Highgate"},{"event.count":{"op":"gte","value":2}}]});
+        draft["pipelines"][0]["actions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"target":"fixture","action":"post","params":{},"onElse":true}));
+        let plan = harness.compile(&draft, Generation(1));
+        let scenario = Simulation {
+            event: SyntheticEvent {
+                local_time: None,
+                game: Game::Poe1,
+                kind: EventKind::Drop,
+                name: Some(EventName("divine".into())),
+            },
+            context: GameContext {
+                zone: Fact::Known("Highgate".into()),
+                is_town: Fact::Known(true),
+                is_hideout: Fact::Known(false),
+            },
+            burst_count: 3,
+            spacing_ms: 250,
+        };
+        let traces = harness.app.simulate(scenario, plan);
+        assert_eq!(traces.len(), 3);
+        for (index, branch, count) in [(0, "Then", 2), (2, "Else", 1)] {
+            let trace = &traces[index];
+            assert_eq!(trace["summary"]["count"], count);
+            assert_eq!(trace["context"]["zone"], "Highgate");
+            assert!(
+                trace["steps"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|step| step["branch"] == branch && step["offsetMs"] == 500)
+            );
+            assert_eq!(trace["intents"][0]["reason"], "runtime.dry_run");
+            assert_eq!(trace["intents"][0]["action"], "post");
+            assert_eq!(trace["intents"].as_array().unwrap().len(), 1);
+        }
+        assert_eq!(traces[1]["summary"]["state"], "Dropped");
+        assert!(
+            harness.app.snapshot()["recentRuns"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(harness.calls.lock().unwrap().payloads.is_empty());
+    });
+}
+
+#[test]
 fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
     use fl_engine::modes::{ConfirmedTest, ModeFault, SyntheticEvent};
 

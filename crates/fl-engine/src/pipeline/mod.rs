@@ -51,6 +51,8 @@ pub enum SessionSnapshot {
     Ambiguous,
     /// Selected by the actor after an explicit TestEvent command.
     TestEvent,
+    /// Synthetic facts exist only in the isolated simulator.
+    Simulation(GameContext),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,6 +81,7 @@ pub struct TraceStep {
     pub decision: Result<StageDecision, StageFault>,
     pub count_checks: Vec<CountCheck>,
     pub cooldown: Option<String>,
+    pub branch: Option<&'static str>,
 }
 
 pub enum RunState {
@@ -183,6 +186,7 @@ impl PendingRun {
         if self.trace.len() < MAX_TRACE_STEPS {
             self.trace.push(TraceStep {
                 stage: stage.id.clone(),
+                branch: None,
                 cooldown: match (&stage.kind, decision) {
                     (
                         StageKind::Throttle { shared, .. },
@@ -275,6 +279,7 @@ impl PipelineRuntime {
                 (Some(*id), context.clone())
             }
             _ if !event.test => return Vec::new(),
+            SessionSnapshot::Simulation(context) => (None, context.clone()),
             _ => (
                 None,
                 GameContext {
@@ -688,13 +693,42 @@ fn exceeds_limits(stage: &CompiledStage, slots: usize, held: usize) -> bool {
     }
 }
 
-fn schedule(run: PendingRun, ids: &mut impl IdSource, outputs: &mut Vec<RunOutput>) {
+fn schedule(mut run: PendingRun, ids: &mut impl IdSource, outputs: &mut Vec<RunOutput>) {
     let pipeline = &run.snapshot.entries[run.index];
+    // The branch sees the same frozen facts and post-group count as the last stage.
+    let mut use_else = false;
+    if let Some(condition) = &pipeline.branch {
+        let mut count_checks = Vec::new();
+        let result = condition.evaluate(&run.event, &run.context, &mut count_checks);
+        let (branch, decision) = match result {
+            Fact::Known(true) => ("Then", StageDecision::Continue),
+            Fact::Known(false) => ("Else", StageDecision::Continue),
+            Fact::Unknown => ("Unknown", StageDecision::Drop(DropReason::UnknownContext)),
+        };
+        if run.trace.len() < MAX_TRACE_STEPS {
+            run.trace.push(TraceStep {
+                stage: StageId("branch".into()),
+                at: run.context.now,
+                decision: Ok(decision),
+                count_checks,
+                cooldown: None,
+                branch: Some(branch),
+            });
+        }
+        let Fact::Known(matches) = result else {
+            outputs.push(run.record(RunState::Dropped(DropReason::UnknownContext)));
+            return;
+        };
+        use_else = !matches;
+    }
     // Admission of the source event took place before any stage was held.
     // Discount scheduled hold time when the arbiter checks a prepared intent.
     let received_at = run.event.received_at.after(run.held_time);
     let mut intents = Vec::with_capacity(pipeline.actions.len());
     for (index, action) in pipeline.actions.iter().enumerate() {
+        if action.on_else != use_else {
+            continue;
+        }
         let Some(id) = ids.next_id().map(IntentId) else {
             run.report(PipelineProblem::IdExhausted, outputs);
             return;

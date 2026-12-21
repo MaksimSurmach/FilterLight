@@ -195,6 +195,57 @@ fn weight(record: &RunRecord) -> i64 {
 }
 
 #[test]
+fn conditional_paths_preserve_order_and_unknown_never_chooses_else() {
+    let mut item = entry("fork", vec![]);
+    item["branchIf"] = json!({"all":[{"context.isTown":false},{"any":[{"event.name":"divine"},{"event.name":"chaos"}]}]});
+    item["actions"] = json!([
+        {"target":"hook-fixture","action":"post","params":{"weight":1}},
+        {"target":"hook-fixture","action":"post","params":{"weight":2},"onElse":true},
+        {"target":"hook-fixture","action":"post","params":{"weight":3}}
+    ]);
+    let compile_one = |pipeline| {
+        compile(
+            &source_config(1, vec![pipeline]),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+    };
+    let mut runtime = PipelineRuntime::new(compile_one(item.clone()).unwrap());
+    let mut ids = Ids::default();
+    for (name, path, weights) in [("chaos", "Then", vec![1, 3]), ("other", "Else", vec![2])] {
+        let runs = feed(&mut runtime, &mut ids, 0, name);
+        let run = scheduled(&runs)[0];
+        let RunState::Scheduled(intents) = &run.state else {
+            panic!("expected scheduling")
+        };
+        let actual: Vec<_> = intents
+            .iter()
+            .map(|plan| {
+                serde_json::from_str::<Value>(&plan.intent.params).unwrap()["weight"]
+                    .as_i64()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(actual, weights);
+        assert_eq!(run.steps.last().unwrap().branch, Some(path));
+    }
+    let unknown = runtime.process_event(
+        event(88, 1, Game::Poe1, "divine"),
+        session_with_unknown_town(),
+        ms(1),
+        &mut ids,
+    );
+    assert!(
+        matches!(unknown.as_slice(),[RunOutput::Run(record)] if matches!(record.state,RunState::Dropped(DropReason::UnknownContext)) && record.steps.last().unwrap().branch==Some("Unknown"))
+    );
+    let mut missing_else = item.clone();
+    missing_else["actions"].as_array_mut().unwrap().remove(1);
+    assert!(compile_one(missing_else).is_err());
+    item.as_object_mut().unwrap().remove("branchIf");
+    assert!(compile_one(item).is_err());
+}
+
+#[test]
 fn leading_eight_events_emit_once() {
     let mut pipeline = running(500, "leading", false);
     let outputs = replay(

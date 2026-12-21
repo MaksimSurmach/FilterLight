@@ -170,8 +170,16 @@ impl ConfigService {
         document: Value,
         manifests: &impl ManifestRegistry,
     ) -> Result<(), ConfigFault> {
+        self.compile_preview(document, manifests).map(|_| ())
+    }
+    /// Return the same validated plan as a live edit without creating a pending commit.
+    pub fn compile_preview(
+        &self,
+        document: Value,
+        manifests: &impl ManifestRegistry,
+    ) -> Result<PipelineSet, ConfigFault> {
         validation::validate(document, &self.validator, manifests, CompileMode::LivePatch)
-            .map(|_| ())
+            .map(|(_, pipelines)| pipelines)
     }
     pub fn new() -> Result<Self, SchemaSetupError> {
         Ok(Self {

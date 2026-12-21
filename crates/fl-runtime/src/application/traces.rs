@@ -105,6 +105,9 @@ impl Traces {
                 "stageId": step.stage.0,
                 "decision": decision
             });
+            if let Some(branch) = step.branch {
+                view["branch"] = json!(branch);
+            }
             if let Some(cooldown) = &step.cooldown {
                 view["cooldown"] = json!(cooldown);
             }
@@ -116,7 +119,7 @@ impl Traces {
             if let Some(reason) = reason {
                 view["reason"] = json!(reason);
             }
-            trace.push(view, false);
+            trace.push(view, step.branch.is_some());
         }
         trace.pipeline_steps = run.steps.len();
         if let Some(reason) = reason {
@@ -139,7 +142,7 @@ impl Traces {
             let intent = &item.intent;
             trace.intents.insert(intent.id, IntentTrace {
                 target: intent.target.id.clone(),
-                view: json!({"intentId":intent.id.0.to_string(), "targetId":intent.target.id.0, "state":"Queued"}),
+                view: json!({"intentId":intent.id.0.to_string(), "targetId":intent.target.id.0,"action":intent.action.0, "state":"Queued"}),
                 execution: None,
             });
             trace.push(json!({
@@ -194,12 +197,18 @@ impl Traces {
             self.executions.remove(&key);
         }
         let observed = intent.view.get("observed").cloned();
+        let action = intent.view.get("action").cloned();
         intent.view = view;
+        if let Some(action) = action {
+            intent.view["action"] = action;
+        }
         if let Some(observed) = observed {
             intent.view["observed"] = observed;
         }
         trace.push(json!({"phase":"Complete", "offsetMs":offset(trace.started, now), "intentId":id.0.to_string()}), true);
-        if let Some(outcome) = trace.aggregate.as_ref().and_then(RunIntents::outcome) {
+        if trace.summary["mode"] != "DryRun"
+            && let Some(outcome) = trace.aggregate.as_ref().and_then(RunIntents::outcome)
+        {
             trace.summary["outcome"] = json!(match outcome {
                 RunOutcome::Ok => "ok",
                 RunOutcome::Partial => "partial",
@@ -271,8 +280,13 @@ impl Trace {
             if !terminal {
                 return;
             }
-            // Keep the initial verification and the later outcomes visible.
-            self.steps.remove(2);
+            // Preserve verification, enrichment and the selected branch even with 32 actions.
+            let remove = if self.steps[2].get("branch").is_some() {
+                3
+            } else {
+                2
+            };
+            self.steps.remove(remove);
         }
         self.steps.push(step);
     }
@@ -282,6 +296,12 @@ impl Trace {
             "summary":self.summary, "context":self.context, "confidence":"High",
             "steps":self.steps, "intents":self.intents.values().map(|trace| &trace.view).collect::<Vec<_>>(),
         });
+        // Private dry-run identifiers count down. Present actions in declaration order.
+        if self.summary["mode"] == "DryRun"
+            && let Some(items) = view["intents"].as_array_mut()
+        {
+            items.reverse();
+        }
         if let Some(session) = &self.session {
             view["sessionId"] = session.clone();
         }
