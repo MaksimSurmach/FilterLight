@@ -125,8 +125,12 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
                 await InstallActivityAsync(key, game, source, sourceGeneration, activate: false, token).ConfigureAwait(false);
             }
 
-            await rpc.CallAsync("targets.start", [], token).ConfigureAwait(false);
-            var watcher = new ProcessWatcher(new CurrentProcessFacts(() => Volatile.Read(ref processFacts)!));
+            await rpc.CallAsync("targets.start", new Dictionary<string, object>
+            {
+                ["utcOffsetMinutes"] = (int)DateTimeOffset.Now.Offset.TotalMinutes,
+            }, token).ConfigureAwait(false);
+            var watcher = new ProcessWatcher(new CurrentProcessFacts(() => Volatile.Read(ref processFacts)!),
+                () => TimeSpan.FromMilliseconds(Volatile.Read(ref pollMilliseconds)));
             await PublishProcessesAsync(await watcher.PollAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
             foreach (var activity in activities.Values) activity.Start(foreground.Token);
             if (watchSystem is not null) systemPump = watchSystem(PublishSystemAsync, foreground.Token);
@@ -223,11 +227,13 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     {
         Dictionary<string, object> fields = observation switch
         {
+            SystemObservation.OffsetChanged(var minutes) => new() { ["kind"] = "offsetChanged", ["utcOffsetMinutes"] = minutes },
             SystemObservation.Suspended => new() { ["kind"] = "suspended" },
             SystemObservation.Resumed => new() { ["kind"] = "resumed" },
             SystemObservation.NetworkChanged(var network) => new()
             {
                 ["kind"] = "networkChanged",
+                ["utcOffsetMinutes"] = (int)DateTimeOffset.Now.Offset.TotalMinutes,
                 ["lan"] = ReachabilityName(network.Lan),
                 ["internet"] = ReachabilityName(network.Internet),
             },

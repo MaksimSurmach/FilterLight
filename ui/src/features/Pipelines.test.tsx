@@ -59,6 +59,50 @@ test("changing a named drop to a game event clears the incompatible name filter"
   expect(trigger?.name).toBeUndefined();
 });
 
+test("zone lists and overnight hours save together and can be previewed at a chosen local time", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Night drops");
+  click("Add IF");
+  enter("Condition", "context.zones");
+  enter("Zone 1", "Highgate");
+  click("Add zone");
+  enter("Zone 2", "Kingsmarch");
+  click("Add IF");
+  fireEvent.change(screen.getAllByLabelText("Condition")[1], {
+    target: { value: "time.local" },
+  });
+  enter("Starts at", "22:00");
+  enter("Ends at", "02:00");
+  fireEvent.click(screen.getByLabelText("Friday"));
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    { if: { "context.zones": ["Highgate", "Kingsmarch"] } },
+    {
+      if: {
+        "time.local": { startMinute: 1320, endMinute: 120, weekdays: [5] },
+      },
+    },
+  ]);
+  refresh();
+  click("Dry Run");
+  const dry = within(await screen.findByRole("region", { name: "Dry run" }));
+  enter("Simulated local day", "6");
+  enter("Simulated local time", "01:30");
+  fireEvent.click(dry.getByRole("button", { name: "Dry Run" }));
+  await waitFor(() =>
+    expect(core.calls).toContainEqual({
+      method: "pipeline.dryRun",
+      params: expect.objectContaining({ localDay: 6, localMinute: 90 }),
+    }),
+  );
+});
+
 test("a shared zone cooldown keeps its grouping and unknown-zone policy", async () => {
   const core = new MemoryCore(true);
   await setup(core);

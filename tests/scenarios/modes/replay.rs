@@ -98,6 +98,7 @@ fn requires_game() -> Value {
 
 fn synthetic() -> SyntheticEvent {
     SyntheticEvent {
+        local_time: None,
         game: Game::Poe1,
         kind: EventKind::Drop,
         name: Some(EventName("chaos".into())),
@@ -106,6 +107,7 @@ fn synthetic() -> SyntheticEvent {
 
 fn event(id: u64, now: MonoTime) -> Arc<Event> {
     Arc::new(Event {
+        local_time: None,
         id: EventId(id),
         seq: id,
         received_at: now,

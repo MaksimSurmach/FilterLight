@@ -6,7 +6,7 @@ pub use compile::{
     ActionBinding, BindingError, CompileError, CompileFailure, CompileMode, ManifestRegistry,
     PipelineIssue, PipelineSet, compile,
 };
-pub use stage::{CountCheck, EventKind};
+pub use stage::{CountCheck, EventKind, LocalTime};
 
 pub use crate::intents::ScheduledIntent as PreparedIntent;
 use fl_domain::action::Intent;
@@ -30,6 +30,7 @@ const MAX_TRACE_STEPS: usize = 32;
 /// A normalized event already verified by the source/core boundary.
 #[derive(Clone, Debug)]
 pub struct Event {
+    pub local_time: Option<LocalTime>,
     pub id: EventId,
     pub seq: u64,
     pub received_at: MonoTime,

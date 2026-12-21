@@ -17,6 +17,7 @@ public readonly record struct NetworkReachability(Reachability Lan, Reachability
 public abstract record SystemObservation
 {
     public sealed record NetworkChanged(NetworkReachability Reachability) : SystemObservation;
+    public sealed record OffsetChanged(int Minutes) : SystemObservation;
     public sealed record Suspended : SystemObservation;
     public sealed record Resumed : SystemObservation;
 }
@@ -70,6 +71,7 @@ public sealed class SystemEventWatch
         pending.NetworkChanged(announce: true);
 
         NetworkReachability? lastNetwork = null;
+        TimeSpan? lastOffset = null;
         var suspended = false;
         while (await pending.Wake.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -90,12 +92,20 @@ public sealed class SystemEventWatch
             if (update.ReadNetwork && !suspended)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                // Windows caches the local zone even when users switch it while the app runs.
+                if (time == TimeProvider.System) TimeZoneInfo.ClearCachedData();
+                var offset = time.GetLocalNow().Offset;
                 var network = await Task.Run(signals.ReadNetwork, cancellationToken).ConfigureAwait(false);
                 if (update.AnnounceNetwork || network != lastNetwork)
                 {
                     lastNetwork = network;
                     await publish(new SystemObservation.NetworkChanged(network), cancellationToken).ConfigureAwait(false);
                 }
+                else if (lastOffset != offset)
+                {
+                    await publish(new SystemObservation.OffsetChanged((int)offset.TotalMinutes), cancellationToken).ConfigureAwait(false);
+                }
+                lastOffset = offset;
             }
         }
     }

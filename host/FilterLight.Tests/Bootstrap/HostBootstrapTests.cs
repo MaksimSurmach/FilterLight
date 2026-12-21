@@ -70,6 +70,8 @@ public sealed class HostBootstrapTests
         await reported.Task.WaitAsync(TestCancellation);
         Assert.Equal(["suspended", "resumed", "networkChanged"], core.Requests
             .Where(item => item.Method == "system.report").Select(item => item.Fields.GetProperty("kind"u8).GetString()));
+        Assert.InRange(core.Last("targets.start").GetProperty("utcOffsetMinutes"u8).GetInt32(), -840, 840);
+        Assert.InRange(core.Last("system.report").GetProperty("utcOffsetMinutes"u8).GetInt32(), -840, 840);
         Assert.Equal("reachable", core.Last("system.report").GetProperty("lan"u8).GetString());
         Assert.Equal("offline", core.Last("system.report").GetProperty("internet"u8).GetString());
         await application.StopAsync(TimeSpan.FromSeconds(3));

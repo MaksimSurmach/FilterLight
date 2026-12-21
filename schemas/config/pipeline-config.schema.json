@@ -119,6 +119,18 @@
         "context.isTown": { "type": "boolean" },
         "context.isHideout": { "type": "boolean" },
         "context.zone": { "type": "string", "minLength": 1 },
+        "context.zones": { "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "time.local": {
+          "title": "LocalHours",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["startMinute", "endMinute"],
+          "properties": {
+            "startMinute": { "type": "integer", "minimum": 0, "maximum": 1439 },
+            "endMinute": { "type": "integer", "minimum": 0, "maximum": 1439 },
+            "weekdays": { "type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 7 } }
+          }
+        },
         "event.game": { "$ref": "#/definitions/game" },
         "event.type": { "$ref": "#/definitions/eventType" },
         "event.name": { "$ref": "#/definitions/identifier" },

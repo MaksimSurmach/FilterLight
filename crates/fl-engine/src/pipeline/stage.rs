@@ -148,6 +148,46 @@ pub struct CountCheck {
     pub matched: bool,
 }
 
+/// Wall time frozen when the event enters the core. ISO weekdays start at Monday.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalTime {
+    weekday: i64,
+    minute: i64,
+}
+
+impl LocalTime {
+    pub fn new(weekday: i64, minute: i64) -> Option<Self> {
+        ((1..=7).contains(&weekday) && (0..1440).contains(&minute))
+            .then_some(Self { weekday, minute })
+    }
+
+    pub fn from_utc(utc: std::time::SystemTime, offset_minutes: i64) -> Option<Self> {
+        if !(-840..=840).contains(&offset_minutes) {
+            return None;
+        }
+        let minutes = i64::try_from(utc.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() / 60)
+            .ok()?
+            + offset_minutes;
+        // Unix epoch was Thursday. Euclidean division handles negative local offsets.
+        Self::new(
+            (minutes.div_euclid(1440) + 3).rem_euclid(7) + 1,
+            minutes.rem_euclid(1440),
+        )
+    }
+
+    fn active(self, start: i64, end: i64, weekdays: &[i64]) -> bool {
+        let after_midnight = start >= end && self.minute < end;
+        let inside =
+            after_midnight || (self.minute >= start && (start >= end || self.minute < end));
+        let day = if after_midnight {
+            (self.weekday + 5) % 7 + 1
+        } else {
+            self.weekday
+        };
+        inside && (weekdays.is_empty() || weekdays.contains(&day))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Condition {
     Count(CountOp, u32),
@@ -156,7 +196,8 @@ pub(super) enum Condition {
     Not(Box<Condition>),
     Town(bool),
     Hideout(bool),
-    Zone(String),
+    Zones(Vec<String>),
+    Hours(i64, i64, Vec<i64>),
     Game(Game),
     Name(EventName),
     Type(EventKind),
@@ -176,6 +217,8 @@ impl Condition {
             condition.context_is_town.is_some(),
             condition.context_is_hideout.is_some(),
             condition.context_zone.is_some(),
+            condition.context_zones.is_some(),
+            condition.time_local.is_some(),
             condition.event_game.is_some(),
             condition.event_name.is_some(),
             condition.event_type.is_some(),
@@ -210,7 +253,28 @@ impl Condition {
             return Ok(Self::Hideout(value));
         }
         if let Some(value) = &condition.context_zone {
-            return Ok(Self::Zone(value.clone()));
+            return Ok(Self::Zones(vec![value.clone()]));
+        }
+        if let Some(zones) = &condition.context_zones {
+            if !(1..=32).contains(&zones.len()) || zones.iter().any(String::is_empty) {
+                return Err(bad);
+            }
+            return Ok(Self::Zones(zones.clone()));
+        }
+        if let Some(hours) = &condition.time_local {
+            if !(0..1440).contains(&hours.start_minute)
+                || !(0..1440).contains(&hours.end_minute)
+                || hours.weekdays.as_ref().is_some_and(|days| {
+                    days.is_empty() || days.len() > 7 || days.iter().any(|d| !(1..=7).contains(d))
+                })
+            {
+                return Err(bad);
+            }
+            return Ok(Self::Hours(
+                hours.start_minute,
+                hours.end_minute,
+                hours.weekdays.clone().unwrap_or_default(),
+            ));
         }
         if let Some(value) = &condition.event_game {
             return Ok(Self::Game(game(value)));
@@ -265,7 +329,13 @@ impl Condition {
             Self::Not(child) => equal(fact_ref(&child.evaluate(event, run, checks)), &false),
             Self::Town(value) => equal(fact_ref(&run.context.is_town), value),
             Self::Hideout(value) => equal(fact_ref(&run.context.is_hideout), value),
-            Self::Zone(value) => equal(fact_ref(&run.context.zone), value),
+            Self::Zones(values) => match &run.context.zone {
+                Fact::Known(zone) => Fact::Known(values.contains(zone)),
+                Fact::Unknown => Fact::Unknown,
+            },
+            Self::Hours(start, end, days) => event.local_time.map_or(Fact::Unknown, |time| {
+                Fact::Known(time.active(*start, *end, days))
+            }),
             Self::Game(value) => Fact::Known(run.game == *value),
             Self::Name(value) => Fact::Known(run.name.as_ref() == Some(value)),
             Self::Type(value) => Fact::Known(event.kind == *value),

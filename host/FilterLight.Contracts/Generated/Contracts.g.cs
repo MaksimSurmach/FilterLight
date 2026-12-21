@@ -371,6 +371,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("context.zone")]
         public string? ContextZone { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("context.zones")]
+        public string[]? ContextZones { get; set; }
+
         /// <summary>
         /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
         /// </summary>
@@ -397,6 +401,10 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("not")]
         public PipelineCondition? Not { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("time.local")]
+        public LocalHours? TimeLocal { get; set; }
     }
 
     /// <summary>
@@ -411,6 +419,21 @@ namespace FilterLight.Contracts.Generated
         [JsonRequired]
         [JsonPropertyName("value")]
         public required long Value { get; set; }
+    }
+
+    public partial class LocalHours
+    {
+        [JsonRequired]
+        [JsonPropertyName("endMinute")]
+        public required long EndMinute { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("startMinute")]
+        public required long StartMinute { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("weekdays")]
+        public long[]? Weekdays { get; set; }
     }
 
     public partial class PipelineTrigger

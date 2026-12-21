@@ -106,6 +106,7 @@ fn running(window_ms: u64, edge: &str, by_name: bool) -> PipelineRuntime {
 
 fn event(id: u64, at: u64, game: Game, name: &str) -> Arc<Event> {
     Arc::new(Event {
+        local_time: None,
         id: EventId(id),
         seq: id,
         received_at: ms(at),
@@ -578,6 +579,65 @@ fn shared_cooldown_uses_priority_then_id_even_after_a_hold_and_survives_an_unrel
         scheduled(&runtime.advance(ms(86_400_100), &mut ids)).len(),
         1
     );
+}
+
+#[test]
+fn active_hours_follow_the_host_offset_and_the_start_weekday_across_midnight() {
+    use fl_engine::pipeline::LocalTime;
+    let mut ids = Ids::default();
+    let mut check = |hours: Value, day: u64, minute: u64, offset: i64| {
+        let mut runtime =
+            PipelineRuntime::new(fixture_set(1, vec![condition(json!({"time.local":hours}))]));
+        let mut input = event(1, 0, Game::Poe1, "chaos");
+        Arc::make_mut(&mut input).local_time = LocalTime::from_utc(
+            SystemTime::UNIX_EPOCH + Duration::from_secs((day * 1440 + minute) * 60),
+            offset,
+        );
+        !scheduled(&runtime.process_event(input, session(Game::Poe1, 7), ms(0), &mut ids))
+            .is_empty()
+    };
+    let overnight = json!({"startMinute":1320,"endMinute":120,"weekdays":[7]});
+    // 4 January 1970 was a Sunday.
+    assert!(!check(overnight.clone(), 3, 1319, 0));
+    assert!(check(overnight.clone(), 3, 1320, 0));
+    assert!(check(overnight.clone(), 4, 119, 0));
+    assert!(!check(overnight.clone(), 4, 120, 0));
+    assert!(!check(overnight.clone(), 4, 1320, 0));
+    assert!(check(overnight, 4, 60, -120));
+    let hour = json!({"startMinute":120,"endMinute":180});
+    // Spring forward skips the local hour. Fall back visits it twice.
+    assert!(!check(hour.clone(), 3, 59, 60));
+    assert!(!check(hour.clone(), 3, 60, 120));
+    assert!(check(hour.clone(), 3, 30, 120));
+    assert!(check(hour.clone(), 3, 90, 60));
+    assert!(!check(hour, 3, 90, 841));
+    let all_day = json!({"startMinute":60,"endMinute":60,"weekdays":[7]});
+    assert!(check(all_day.clone(), 4, 59, 0));
+    assert!(!check(all_day, 4, 60, 0));
+}
+
+#[test]
+fn zone_lists_match_exactly_and_unknown_does_not_pass_negation() {
+    let mut ids = Ids::default();
+    for expression in [
+        json!({"context.zone":"First"}),
+        json!({"context.zones":["First","Second"]}),
+    ] {
+        let mut runtime = PipelineRuntime::new(fixture_set(1, vec![condition(expression.clone())]));
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 0, "divine")).len(),
+            1
+        );
+        let mut runtime =
+            PipelineRuntime::new(fixture_set(1, vec![condition(json!({"not":expression}))]));
+        let mut unknown = session(Game::Poe1, 7);
+        if let SessionSnapshot::Verified { context, .. } = &mut unknown {
+            context.zone = Fact::Unknown;
+        }
+        let result =
+            runtime.process_event(event(2, 1, Game::Poe1, "divine"), unknown, ms(1), &mut ids);
+        assert!(result.iter().any(|r|matches!(r,RunOutput::Run(record) if matches!(record.state,RunState::Dropped(DropReason::UnknownContext)))));
+    }
 }
 
 #[test]

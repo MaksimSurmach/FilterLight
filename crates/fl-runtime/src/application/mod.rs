@@ -57,6 +57,7 @@ const TARGET_UNAVAILABLE: (ProblemCode, Severity) =
     (ProblemCode("target.unavailable"), Severity::Error);
 
 pub struct Application<C> {
+    utc_offset_minutes: Option<i64>,
     plugins: PluginRuntime<Value, C>,
     clock: Arc<dyn Clock>,
     encode: Encoder,
@@ -155,6 +156,7 @@ impl<C: Send + 'static> Application<C> {
         Self {
             plugins,
             clock,
+            utc_offset_minutes: None,
             encode: encoder,
             pipeline: None,
             arbiter: ArbiterState::default(),
@@ -358,6 +360,7 @@ impl<C: Send + 'static> Application<C> {
         self.route_event(
             verified,
             Event {
+                local_time: self.local_time(),
                 id,
                 seq,
                 received_at: received,
@@ -378,6 +381,7 @@ impl<C: Send + 'static> Application<C> {
         self.route_event(
             verified,
             Event {
+                local_time: self.local_time(),
                 id: EventId((1 << 63) | seq),
                 seq,
                 received_at,
@@ -387,6 +391,13 @@ impl<C: Send + 'static> Application<C> {
                 test: false,
             },
         );
+    }
+
+    pub fn set_utc_offset(&mut self, minutes: i64) {
+        self.utc_offset_minutes = Some(minutes);
+    }
+    fn local_time(&self) -> Option<fl_engine::pipeline::LocalTime> {
+        fl_engine::pipeline::LocalTime::from_utc(self.clock.utc_now(), self.utc_offset_minutes?)
     }
 
     fn route_event(&mut self, verified: VerifiedSession, mut event: Event) {

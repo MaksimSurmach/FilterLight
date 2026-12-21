@@ -341,6 +341,10 @@ pub struct PipelineCondition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_zone: Option<String>,
 
+    #[serde(rename = "context.zones")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_zones: Option<Vec<String>>,
+
     /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
     #[serde(rename = "event.count")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -364,6 +368,10 @@ pub struct PipelineCondition {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Box<Option<PipelineCondition>>,
+
+    #[serde(rename = "time.local")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_local: Option<LocalHours>,
 }
 
 /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
@@ -411,6 +419,17 @@ pub enum EventType {
 
     #[serde(rename = "zone_changed")]
     ZoneChanged,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalHours {
+    pub end_minute: i64,
+
+    pub start_minute: i64,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekdays: Option<Vec<i64>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

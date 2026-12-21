@@ -35,7 +35,8 @@ impl<C: Send + 'static> Application<C> {
         }
     }
 
-    pub fn preview(&self, event: SyntheticEvent) -> Result<Vec<Value>, ModeFault> {
+    pub fn preview(&self, mut event: SyntheticEvent) -> Result<Vec<Value>, ModeFault> {
+        event.local_time = event.local_time.or_else(|| self.local_time());
         let live = self
             .pipeline
             .as_ref()
@@ -89,6 +90,7 @@ impl<C: Send + 'static> Application<C> {
     }
 
     pub fn test_event(&mut self, event: ConfirmedTest) -> Result<Vec<Value>, ModeFault> {
+        let event = event.with_host_time(self.local_time());
         if self.stopping || self.health.suspended || self.log_only {
             return Err(ModeFault::ExecutionSuppressed);
         }

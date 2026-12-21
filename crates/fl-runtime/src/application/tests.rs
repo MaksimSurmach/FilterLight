@@ -1220,6 +1220,7 @@ fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
         harness.drain().await;
         let bindings = harness.bindings(Generation(1));
         let event = SyntheticEvent {
+            local_time: None,
             game: Game::Poe1,
             kind: EventKind::Drop,
             name: Some(EventName("divine".into())),

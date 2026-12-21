@@ -28,6 +28,7 @@ pub enum ExecutionMode {
 
 #[derive(Clone, Debug)]
 pub struct SyntheticEvent {
+    pub local_time: Option<crate::pipeline::LocalTime>,
     pub game: Game,
     pub kind: EventKind,
     pub name: Option<EventName>,
@@ -36,6 +37,7 @@ pub struct SyntheticEvent {
 impl SyntheticEvent {
     fn build(self, id: EventId, seq: u64, now: MonoTime) -> Arc<Event> {
         Arc::new(Event {
+            local_time: self.local_time,
             id,
             seq,
             received_at: now,
@@ -57,6 +59,11 @@ impl ConfirmedTest {
         } else {
             Err(ModeFault::ConfirmationRequired)
         }
+    }
+
+    pub fn with_host_time(mut self, time: Option<crate::pipeline::LocalTime>) -> Self {
+        self.0.local_time = time;
+        self
     }
 
     pub fn event(&self) -> &SyntheticEvent {

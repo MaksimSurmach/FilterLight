@@ -22,9 +22,9 @@ ApplicationPort::supports declares the methods linked at this boundary. Only sup
 | sounds.upload.finish, sounds.upload.cancel | uploadId |
 | plugins.validate | target conforming to TargetConfig |
 | discovery.scan | Empty object for Home Assistant, or optional `service` set to `wled` or `hue`. Returns bounded, unverified numeric HTTP suggestions through an operation receipt. |
-| plugins.discover | Saved Home Assistant targetId and current revision. Returns a read-only light and scene inventory through an operation receipt. |
+| plugins.discover | Saved Home Assistant or OBS targetId and current revision. Returns a read-only entity or scene and source inventory through an operation receipt. |
 | plugins.testAction | targetId, action, params, confirmed and optional revision |
-| pipeline.dryRun | game, type and optional name |
+| pipeline.dryRun | game, type, optional name, optional localDay (Monday = 1) and localMinute (0–1439) supplied together |
 | pipeline.testEvent | game, type, optional name and confirmed |
 | runs.get | runId |
 | tests.feedback | runId, intentId and observed |

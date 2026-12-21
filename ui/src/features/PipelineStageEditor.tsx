@@ -1,12 +1,37 @@
+import { useId } from "react";
 import pipelineSchema from "../../../schemas/config/pipeline-config.schema.json";
 import type { PipelineCondition, PipelineStage } from "../generated/contracts";
 import { Field } from "../shared/ui";
+import { LocalClock, weekdays } from "./LocalClock";
 import { eventOptions, gameOptions } from "./pipeline-editor-model";
 
+const knownZones = [
+  "Lioneye's Watch",
+  "The Forest Encampment",
+  "The Sarn Encampment",
+  "Highgate",
+  "Oriath",
+  "Karui Shores",
+  "Clearfell Encampment",
+  "Kingsmarch",
+  "Hideout",
+  "Celestial Hideout",
+  "Shoreline Hideout",
+  "Canal Hideout",
+  "Felled Hideout",
+  "Limestone Hideout",
+  "Shrine Hideout",
+];
 const operators = [
   ["context.isTown", "In town", { "context.isTown": false }],
   ["context.isHideout", "In hideout", { "context.isHideout": false }],
   ["context.zone", "Zone name", { "context.zone": "" }],
+  ["context.zones", "Any of these zones", { "context.zones": [""] }],
+  [
+    "time.local",
+    "Active hours (local)",
+    { "time.local": { startMinute: 1080, endMinute: 1380 } },
+  ],
   ["event.game", "Event game", { "event.game": "poe1" }],
   ["event.type", "Event type", { "event.type": "drop" }],
   ["event.name", "Event name", { "event.name": "" }],
@@ -61,6 +86,9 @@ function ConditionEditor({
   change(value: PipelineCondition): void;
   depth?: number;
 }) {
+  const suggestions = useId();
+  const zones = value["context.zones"];
+  const hours = value["time.local"];
   const operator =
     operators.find(([key]) => value[key] !== undefined)?.[0] ??
     "context.isTown";
@@ -95,6 +123,102 @@ function ConditionEditor({
             ))}
           </select>
         </Field>
+        {(zones || operator === "context.zone") && (
+          <datalist id={suggestions}>
+            {knownZones.map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+        )}
+        {zones && (
+          <div>
+            {zones.map((zone, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Controlled inputs retain focus as zone text changes.
+              <div className="toolbar" key={index}>
+                <Field label={`Zone ${index + 1}`}>
+                  <input
+                    list={suggestions}
+                    value={zone}
+                    required
+                    onChange={(event) =>
+                      change({
+                        "context.zones": zones.map((current, i) =>
+                          i === index ? event.currentTarget.value : current,
+                        ),
+                      })
+                    }
+                  />
+                </Field>
+                {zones.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      change({
+                        "context.zones": zones.filter((_, i) => i !== index),
+                      })
+                    }
+                  >
+                    Remove zone
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={zones.length >= 32}
+              onClick={() => change({ "context.zones": [...zones, ""] })}
+            >
+              Add zone
+            </button>
+          </div>
+        )}
+        {hours && (
+          <div>
+            <div className="toolbar">
+              <LocalClock
+                label="Starts at"
+                minute={hours.startMinute}
+                change={(startMinute) =>
+                  change({ "time.local": { ...hours, startMinute } })
+                }
+              />
+              <LocalClock
+                label="Ends at"
+                minute={hours.endMinute}
+                change={(endMinute) =>
+                  change({ "time.local": { ...hours, endMinute } })
+                }
+              />
+            </div>
+            <p className="muted">
+              Select start days or leave blank for every day. Earlier end times
+              cross midnight. Equal times span 24 hours.
+            </p>
+            <div className="toolbar">
+              {weekdays.map((day, i) => (
+                <label className="check" key={day}>
+                  <input
+                    type="checkbox"
+                    checked={hours.weekdays?.includes(i + 1) ?? false}
+                    onChange={(event) => {
+                      const days = hours.weekdays ?? [];
+                      const picked = event.currentTarget.checked
+                        ? [...days, i + 1]
+                        : days.filter((d) => d !== i + 1);
+                      change({
+                        "time.local": {
+                          ...hours,
+                          weekdays: picked.length ? picked : undefined,
+                        },
+                      });
+                    }}
+                  />
+                  {day}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         {count && (
           <>
             <Field label="Comparison">
@@ -160,6 +284,7 @@ function ConditionEditor({
         {(operator === "context.zone" || operator === "event.name") && (
           <Field label="Equals">
             <input
+              list={operator === "context.zone" ? suggestions : undefined}
               value={value[operator] ?? ""}
               onChange={(event) =>
                 change({ [operator]: event.currentTarget.value })

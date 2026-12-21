@@ -164,6 +164,7 @@ export interface PipelineCondition {
   "context.isHideout"?: boolean;
   "context.isTown"?: boolean;
   "context.zone"?: string;
+  "context.zones"?: string[];
   /**
    * Count entering this stage. Starts at one and includes earlier closed trailing windows.
    */
@@ -173,6 +174,7 @@ export interface PipelineCondition {
   "event.test"?: boolean;
   "event.type"?: EventType;
   not?: PipelineCondition;
+  "time.local"?: LocalHours;
 }
 
 /**
@@ -189,6 +191,12 @@ export type Game = "poe1" | "poe2";
 
 export type EventType =
   "drop" | "death" | "zone_changed" | "game_started" | "game_exited";
+
+export interface LocalHours {
+  endMinute: number;
+  startMinute: number;
+  weekdays?: number[];
+}
 
 export type UnknownContext = "skip" | "pass";
 
