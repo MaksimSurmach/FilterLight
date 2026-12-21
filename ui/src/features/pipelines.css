@@ -66,7 +66,7 @@
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: #151816;
+  background: var(--surface-raised);
 }
 
 .pipeline-event-list label {
@@ -182,4 +182,415 @@
 
 .profile-pipeline-list span {
   display: block;
+}
+
+.pipeline-actions[hidden] {
+  display: none;
+}
+.scenario-create.picker {
+  justify-content: flex-end;
+  align-items: center;
+}
+.scenario-profile {
+  order: -1;
+}
+.scenario-profile summary,
+.scenario-advanced summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  color: var(--muted);
+}
+.scenario-profile .toolbar {
+  padding: 8px;
+}
+.scenario-advanced {
+  border-bottom: 1px solid var(--border);
+}
+.scenario-next {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px;
+}
+.scenario-flow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 38px;
+  padding: 20px;
+  background:
+    radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 19px 19px;
+  border-bottom: 1px solid var(--border);
+}
+.scenario-flow > button {
+  display: grid;
+  gap: 6px;
+  position: relative;
+  text-align: left;
+  justify-items: start;
+  justify-content: stretch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 16px 18px;
+}
+.scenario-flow > button + button:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  height: 1px;
+  width: 40px;
+  background: var(--mint);
+}
+.scenario-flow > button + button:after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  left: -5px;
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.scenario-flow > button[aria-pressed="true"] {
+  border-color: var(--mint);
+  background: var(--mint-bg);
+  box-shadow: inset 0 3px var(--mint);
+}
+.scenario-flow svg {
+  background: var(--surface-raised);
+  color: var(--mint);
+  padding: 8px;
+  border-radius: 9px;
+  margin-bottom: 6px;
+}
+.scenario-flow > button[aria-pressed="true"] svg {
+  background: var(--mint);
+  color: var(--surface);
+}
+.scenario-flow small {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font: 600 11px var(--mono);
+  color: var(--muted);
+}
+.scenario-flow strong {
+  font-size: 17px;
+}
+.scenario-flow > button > span,
+.automation-list.scenarios li small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.scenario-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.scenario-split .pipeline-events {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.scenario-split .toolbar {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.scenario-split .toolbar button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.scenario-split .selected-events button {
+  border-radius: 20px;
+  font-size: 13px;
+  background: var(--mint-bg);
+  color: var(--mint);
+}
+@media (max-width: 1050px) {
+  .scenario-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.automation-list.scenarios {
+  padding: 0;
+  gap: 0;
+  --scenario-tools: 136px;
+}
+.scenarios .scenario-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.scenarios .scenario-filters .field {
+  width: min(100%, 350px);
+}
+.scenario-filters .toolbar button {
+  font-size: 14px;
+  padding: 10px 12px;
+  border-color: transparent;
+  background: transparent;
+}
+.scenarios .scenario-filters button[aria-pressed="true"] {
+  background: var(--mint-bg);
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.scenarios ul {
+  max-height: none;
+  gap: 0;
+  overflow: visible;
+}
+.automation-list.scenarios li,
+.scenario-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--scenario-tools);
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  border-top: 0;
+  padding: 0 20px;
+  background: var(--surface);
+}
+.automation-list.scenarios li:last-child {
+  border-radius: 0 0 14px 14px;
+}
+.automation-list.scenarios li > button,
+.scenario-head {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+}
+.scenario-head {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) var(--scenario-tools);
+  padding: 14px 20px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  border-radius: 14px 14px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.automation-list.scenarios li > button {
+  padding: 21px 0;
+  background: transparent;
+  border: none;
+  font-size: 15px;
+}
+.automation-list.scenarios li small {
+  margin-top: 5px;
+}
+.scenario-identity {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.scenario-identity i {
+  color: var(--mint);
+  background:
+    radial-gradient(circle at 30% 23%, #fff, currentColor 40%, #0007 100%),
+    currentColor;
+  box-shadow: inset 0 0 0 1px #ffffff42;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.automation-list.scenarios li:has(> button:hover) {
+  background: color-mix(in srgb, var(--mint) 6%, var(--surface));
+}
+.automation-list.scenarios li .toolbar {
+  justify-content: flex-end;
+}
+.automation-list.scenarios li .toolbar button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 7px;
+}
+.automation-list.scenarios li .toolbar button:hover {
+  background: var(--surface-raised);
+  color: var(--mint);
+}
+.scenario-switch {
+  display: block;
+  width: 42px;
+  border-radius: 20px;
+  padding: 3px;
+  background: var(--muted);
+}
+.scenario-switch::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+[aria-pressed="true"] > .scenario-switch {
+  background: var(--mint);
+}
+[aria-pressed="true"] > .scenario-switch::before {
+  transform: translateX(18px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scenario-switch::before {
+    transition: transform 0.18s ease-out;
+  }
+  .scenario-flow > button,
+  .scenario-switch {
+    transition:
+      background 0.18s,
+      border-color 0.18s;
+  }
+}
+@media (max-width: 850px) {
+  .scenario-head {
+    display: none;
+  }
+  .automation-list.scenarios li:first-child {
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+  }
+  .automation-list.scenarios li > button {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .automation-list.scenarios li > button > span:not(.scenario-identity) {
+    margin-left: 40px;
+    font-size: 14px;
+  }
+  .automation-list.scenarios li > button > span:not(.scenario-identity) small {
+    display: inline;
+    margin-left: 6px;
+  }
+}
+@media (max-width: 560px) {
+  .automation-list.scenarios li {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 0 12px 8px;
+  }
+  .scenario-flow {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+    gap: 16px;
+  }
+  .pipeline-form .scenario-flow > button {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 4px 12px;
+    padding: 10px;
+  }
+  .scenario-flow svg {
+    grid-row: 1 / 4;
+    margin: 0;
+  }
+  .scenario-flow > button + button:before {
+    top: -18px;
+    left: 28px;
+    height: 18px;
+    width: 1px;
+  }
+  .scenario-flow > button + button:after {
+    top: -4px;
+    left: 25px;
+  }
+  .automation-list.scenarios li > button {
+    padding: 14px 0 6px;
+  }
+}
+.scenario-flow strong,
+.scenario-flow button > span,
+.automation-list.scenarios li > button > span:not(.scenario-identity) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  max-width: 100%;
+}
+
+.scenario-rules,
+.scenario-choices,
+.scenario-preview {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.scenario-rules {
+  padding: 16px;
+  background: var(--surface-raised);
+  border-radius: 12px;
+}
+.scenario-choices {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.scenario-rules .scenario-choices button[aria-pressed="true"] {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: var(--mint-bg);
+}
+.scenario-preview {
+  max-height: 250px;
+  overflow: auto;
+  gap: 0;
+}
+.scenario-rules .scenario-preview label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 4px;
+  cursor: pointer;
+}
+.scenario-preview strong {
+  margin-left: auto;
+}
+.scenario-rules .scenario-preview label small {
+  color: var(--muted);
+}
+.scenario-swatch {
+  padding: 2px 6px;
+  border: 2px solid;
+  font-family: Georgia, serif;
+  font-size: 16px;
+}
+
+.workspace:has(.pipeline-form) > .page-heading p {
+  display: none;
+}
+.panel:has(.pipeline-form) > .panel-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  justify-content: flex-end;
+  z-index: 2;
+}
+.panel:has(.pipeline-form) > .panel-footer .primary {
+  order: 1;
+}
+@media (min-width: 1051px) {
+  .workspace:has(> .page-heading + .scenario-create) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-auto-rows: max-content;
+    align-items: center;
+  }
+  .workspace:has(> .page-heading + .scenario-create)
+    > :not(.page-heading, .scenario-create) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-height: 520px) {
+  .panel:has(.pipeline-form) > .panel-footer {
+    position: static;
+  }
 }

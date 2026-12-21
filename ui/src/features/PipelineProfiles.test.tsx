@@ -33,6 +33,7 @@ async function setup(core: MemoryCore) {
       }}
     />,
   );
+  fireEvent.click(screen.getByText("Profiles"));
 }
 
 function button(name: string) {
