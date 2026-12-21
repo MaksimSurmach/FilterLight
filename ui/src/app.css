@@ -1128,3 +1128,26 @@ textarea.small-code {
     }
   }
 }
+.device-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.device-list li {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-list li > p {
+  color: var(--muted);
+  margin: 4px 0;
+}
+.device-list fieldset {
+  min-width: 0;
+}
+.device-list .toolbar {
+  margin-top: 8px;
+}

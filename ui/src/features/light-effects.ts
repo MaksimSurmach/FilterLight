@@ -39,7 +39,7 @@ export const effectColors = {
   White: "#ffffff",
 };
 
-function isPreset(value: unknown): value is EffectPreset {
+export function isPreset(value: unknown): value is EffectPreset {
   return typeof value === "string" && Object.hasOwn(effectPresets, value);
 }
 
