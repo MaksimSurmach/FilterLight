@@ -20,7 +20,9 @@ exit code, effective detector, counts, timings and stable Problem codes.
 ## Fixture and pass criteria
 
 The fixture uses the production host, native core, file detector and webhook
-adapter with a disposable profile. A separate reader opens owned WAVs, and
+adapter with a disposable profile. The first cycle explicitly publishes the
+fixture filter through the Windows adapter. Subsequent cycles use ordinary
+startup to reopen the same generation. A separate reader opens owned WAVs, and
 the process adapter supplies Windows PID, start time and image path for the
 approved reader. An IPv4 loopback recorder returns two `204` responses, returns
 `503` once and closes one connection before sending a response.

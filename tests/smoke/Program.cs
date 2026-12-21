@@ -16,6 +16,15 @@ internal static class Program
     private const int MeasuredCycles = 16;
     private const int HandleAllowance = 3;
     private const int SampleWorkers = 6;
+    private const int FixtureRevision = 1;
+
+    // Normal startup only reopens an existing generation. Explicitly publish
+    // the disposable fixture's first copy through the production adapter.
+    private sealed class FirstPublication(WindowsGameSources sources) : IGameSources
+    {
+        public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
+            sources.ReplaceAsync(game, generation, FixtureRevision, publish: true, rpc, ct);
+    }
 
     private static Task<int> Main(string[] args) =>
         args is ["--reader", var root, var token, var game] ? Task.FromResult(ReadOwnedSound(root, token, game)) : RunFixtureAsync(args);
@@ -118,7 +127,7 @@ internal static class Program
             var config = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 schemaVersion = 1,
-                revision = 1,
+                revision = FixtureRevision,
                 commitId = "fixture",
                 games = new Dictionary<string, object> { [game] = new { enabled = true, installPath = install, myGamesPath = games } },
                 sources = new Dictionary<string, object> { [game] = new { filterSound = new { mode }, soundsDir = sounds, clientLog = new { enabled = false }, checkGameSettings = false } },
@@ -149,7 +158,8 @@ internal static class Program
             {
                 var phase = warmupCycles == 0 ? "warm-up" : "measured";
                 Console.WriteLine($"Starting {mode} {phase} cycle {cycle + 1}");
-                var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
+                var adapter = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
+                IGameSources sources = cycle == 0 ? new FirstPublication(adapter) : adapter;
                 CoreClient? core = null;
                 await using (var host = new HostApplication(callback => core = new CoreClient(callback), store, secrets, sources, root, _ => facts))
                 {
