@@ -7,6 +7,7 @@ import type {
   PluginManifest,
   TargetConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import {
   ErrorNotice,
   Field,
@@ -86,6 +87,8 @@ export function PipelineActionEditor({
   onApply(value: PipelineAction): void;
   onCancel(): void;
 }) {
+  const tr = useTranslate();
+
   const available = targets.filter(({ enabled }) => enabled !== false);
   const first = available[0];
   const initialTarget =
@@ -214,7 +217,7 @@ export function PipelineActionEditor({
   return (
     <div className="pipeline-action-form">
       <div className="pipeline-fields">
-        <Field label="Target">
+        <Field label={tr("Target")}>
           <select
             value={targetId}
             onChange={(event) => {
@@ -250,7 +253,7 @@ export function PipelineActionEditor({
             ))}
           </select>
         </Field>
-        <Field label="Action">
+        <Field label={tr("Action")}>
           <select
             value={action}
             disabled={!target}
@@ -301,7 +304,7 @@ export function PipelineActionEditor({
       {strip && <p className="muted">{strip.hint}</p>}
       {action === "post" && (
         <p className="muted">
-          Leave the template empty to send the event data.
+          {tr("Leave the template empty to send the event data.")}
         </p>
       )}
       {(jsonFields[action] ?? []).map(([key, label]) => (
@@ -319,18 +322,18 @@ export function PipelineActionEditor({
       {action === "publish" && (
         <>
           <div className="pipeline-fields">
-            <Field label="Payload format">
+            <Field label={tr("Payload format")}>
               <select
                 value={payloadAsJson ? "json" : "text"}
                 onChange={(event) =>
                   setPayloadAsJson(event.currentTarget.value === "json")
                 }
               >
-                <option value="text">Text</option>
+                <option value="text">{tr("Text")}</option>
                 <option value="json">JSON</option>
               </select>
             </Field>
-            <Field label="Delivery">
+            <Field label={tr("Delivery")}>
               <select
                 value={params.qos === 1 ? "1" : "0"}
                 onChange={(event) =>
@@ -340,12 +343,12 @@ export function PipelineActionEditor({
                   })
                 }
               >
-                <option value="0">At most once (QoS 0)</option>
-                <option value="1">At least once (QoS 1)</option>
+                <option value="0">{tr("At most once (QoS 0)")}</option>
+                <option value="1">{tr("At least once (QoS 1)")}</option>
               </select>
             </Field>
           </div>
-          <Field label="Payload">
+          <Field label={tr("Payload")}>
             <textarea
               className="small-code"
               value={payload}
@@ -361,12 +364,12 @@ export function PipelineActionEditor({
                 setParams({ ...params, retain: event.currentTarget.checked })
               }
             />
-            Retain message on broker
+            {tr("Retain message on broker")}
           </label>
         </>
       )}
       {!known && action && (
-        <Field label="Action parameters (JSON)">
+        <Field label={tr("Action parameters (JSON)")}>
           <textarea
             className="small-code"
             value={raw}
@@ -388,10 +391,10 @@ export function PipelineActionEditor({
           }
           onClick={apply}
         >
-          Apply to pipeline
+          {tr("Apply to pipeline")}
         </button>
         <button type="button" onClick={onCancel}>
-          Discard changes
+          {tr("Discard changes")}
         </button>
       </div>
     </div>

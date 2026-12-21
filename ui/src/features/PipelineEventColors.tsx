@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useTranslate } from "../shared/language";
 import { Field } from "../shared/ui";
 import { identifier, type Rgb } from "./pipeline-editor-model";
 
@@ -11,6 +12,8 @@ export function PipelineEventColors({
   names: string[];
   onChange(value: Record<string, Rgb>): void;
 }) {
+  const tr = useTranslate();
+
   const [name, setName] = useState("");
   const listId = useId();
   const entries = Object.entries(value);
@@ -26,10 +29,11 @@ export function PipelineEventColors({
 
   return (
     <div className="pipeline-event-colors">
-      <h3>Colors by event name</h3>
+      <h3>{tr("Colors by event name")}</h3>
       <p className="muted">
-        A matching name uses its assigned color. Other events use the base
-        color.
+        {tr(
+          "A matching name uses its assigned color. Other events use the base color.",
+        )}
       </p>
       {entries.map(([eventName, rgb]) => (
         <div className="toolbar pipeline-color-row" key={eventName}>
@@ -45,7 +49,7 @@ export function PipelineEventColors({
                 onChange({ ...value, [eventName]: [red, green, blue] });
               }}
             />
-            Color for {eventName}
+            {tr("Color for")} {eventName}
           </label>
           <button
             type="button"
@@ -56,16 +60,16 @@ export function PipelineEventColors({
               onChange(colors);
             }}
           >
-            Remove
+            {tr("Remove")}
           </button>
         </div>
       ))}
       <div className="toolbar pipeline-name-entry">
-        <Field label="Event name for color">
+        <Field label={tr("Event name for color")}>
           <input
             list={listId}
             value={name}
-            placeholder="currency"
+            placeholder={tr("currency")}
             spellCheck={false}
             onChange={(event) => setName(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -82,7 +86,7 @@ export function PipelineEventColors({
           ))}
         </datalist>
         <button type="button" disabled={!canAdd} onClick={add}>
-          Add event color
+          {tr("Add event color")}
         </button>
       </div>
     </div>

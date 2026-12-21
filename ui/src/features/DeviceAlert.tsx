@@ -6,6 +6,7 @@ import type {
   PipelineAction,
   TargetConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import {
@@ -37,6 +38,8 @@ export function DeviceAlert({
   close(): void;
   open(): void;
 }) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [chosen, setChosen] = useState<PipelineAction | undefined>(() => {
     if (native && entity?.flash)
@@ -81,15 +84,15 @@ export function DeviceAlert({
     );
   return (
     <fieldset>
-      <legend>New drop alert</legend>
-      <Field label="Alert name">
+      <legend>{tr("New drop alert")}</legend>
+      <Field label={tr("Alert name")}>
         <input
           maxLength={100}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </Field>
-      <Field label="Alert game">
+      <Field label={tr("Alert game")}>
         <select
           value={game}
           onChange={(e) => {
@@ -102,16 +105,20 @@ export function DeviceAlert({
           <option value="poe2">PoE 2</option>
         </select>
       </Field>
-      <Field label="Filter event">
+      <Field label={tr("Filter event")}>
         <select value={event} onChange={(e) => setEvent(e.target.value)}>
           {names.map((n) => (
             <option key={n}>{n}</option>
           ))}
         </select>
       </Field>
-      {!names.length && <p>Set up a filter binding first in Status.</p>}
+      {!names.length && (
+        <p>{tr("Set up a filter binding first in Filters.")}</p>
+      )}
       <p>
-        Enable only when ready. In Live mode a matching drop will control{" "}
+        {tr(
+          "Enable only when ready. In Live mode a matching drop will control",
+        )}{" "}
         {typeof chosen.params.entityId === "string"
           ? chosen.params.entityId
           : target.name}
@@ -120,10 +127,12 @@ export function DeviceAlert({
       {automation && (
         <>
           <p className="notice warning">
-            Home Assistant runs the entire {entity.kind}. FilterLight cannot
-            restore its changes.
+            {tr("Home Assistant runs the entire")} {entity.kind}
+            {tr(". FilterLight cannot restore its changes.")}
             {entity.kind === "script" &&
-              " No inputs are sent. Acceptance does not confirm completion."}
+              tr(
+                " No inputs are sent. Acceptance does not confirm completion.",
+              )}
           </p>
           <label className="check">
             <input
@@ -131,14 +140,15 @@ export function DeviceAlert({
               checked={reviewed}
               onChange={(e) => setReviewed(e.target.checked)}
             />
-            I reviewed the actions in Home Assistant
+            {tr("I reviewed the actions in Home Assistant")}
           </label>
         </>
       )}
       {native && (
         <p>
-          The light controls its own short flash. FilterLight does not restore
-          its previous state.
+          {tr(
+            "The light controls its own short flash. FilterLight does not restore its previous state.",
+          )}
         </p>
       )}
       <ErrorNotice error={task.error} />
@@ -174,11 +184,11 @@ export function DeviceAlert({
               })
             }
           >
-            {enabled ? "Save and enable" : "Create disabled pipeline"}
+            {enabled ? tr("Save and enable") : tr("Create disabled pipeline")}
           </button>
         ))}
         <button type="button" onClick={close}>
-          Cancel
+          {tr("Cancel")}
         </button>
       </div>
     </fieldset>

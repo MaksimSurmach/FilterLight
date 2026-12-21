@@ -6,6 +6,7 @@ import type {
   PipelineConfig,
   TargetConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, pluginNames } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import {
@@ -55,6 +56,8 @@ export function AutomationList({
   duplicateTarget?: (draft: TargetConfig) => void;
   view?: AppView;
 }) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{
@@ -166,19 +169,23 @@ export function AutomationList({
       : [];
   return (
     <div className="automation-list">
-      <Field label={`Search ${label}`}>
+      <Field label={tr(`Search ${label}`)}>
         <input
           type="search"
           value={query}
           placeholder={
             kind === "targets"
-              ? "Name or integration"
-              : "Name, game, event or action"
+              ? tr("Name or integration")
+              : tr("Name, game, event or action")
           }
           onChange={(e) => setQuery(e.currentTarget.value)}
         />
       </Field>
-      {rows.length === 0 && <p>No matching {label}.</p>}
+      {rows.length === 0 && (
+        <p>
+          {tr("No matching")} {label}.
+        </p>
+      )}
       <ul>
         {rows.map(({ entry, summary, result }) => (
           <li key={entry.id} aria-label={entry.name}>
@@ -194,7 +201,7 @@ export function AutomationList({
               <strong>{entry.name}</strong>
               <small>{summary}</small>
               <small>
-                {entry.enabled === false ? "Disabled" : "Enabled"}
+                {entry.enabled === false ? tr("Disabled") : tr("Enabled")}
                 {result && ` · ${result}`}
               </small>
             </button>
@@ -218,7 +225,9 @@ export function AutomationList({
                       references(entry).length > 0 &&
                       !actions.can("secrets.delete"))
                   }
-                  aria-label={`${operation} ${kind === "targets" ? "target" : "pipeline"}`}
+                  aria-label={tr(
+                    `${operation} ${kind === "targets" ? "target" : "pipeline"}`,
+                  )}
                   aria-description={entry.name}
                   onClick={() => {
                     const change = {
@@ -230,7 +239,7 @@ export function AutomationList({
                     else apply(change);
                   }}
                 >
-                  {operation}
+                  {tr(operation)}
                 </button>
               ))}
             </div>
@@ -238,15 +247,17 @@ export function AutomationList({
         ))}
       </ul>
       {pending && (
-        <fieldset aria-label="Confirm change" className="notice warning">
+        <fieldset aria-label={tr("Confirm change")} className="notice warning">
           <strong>
-            {pending.operation} {pending.entry.name}?
+            {tr(pending.operation)} {pending.entry.name}?
           </strong>
-          {dirty && <p>Unsaved edits will be discarded.</p>}
+          {dirty && <p>{tr("Unsaved edits will be discarded.")}</p>}
           {inUse.length ? (
             <p>
-              Used by {inUse.join(", ")}. Reassign or remove those actions
-              before deleting this target.
+              {tr("Used by")} {inUse.join(", ")}
+              {tr(
+                ". Reassign or remove those actions before deleting this target.",
+              )}
             </p>
           ) : (
             <button
@@ -254,11 +265,11 @@ export function AutomationList({
               disabled={busy}
               onClick={() => apply(pending)}
             >
-              Confirm {pending.operation.toLowerCase()}
+              {tr("Confirm")} {tr(pending.operation).toLocaleLowerCase()}
             </button>
           )}
           <button type="button" onClick={() => setPending(undefined)}>
-            Cancel
+            {tr("Cancel")}
           </button>
         </fieldset>
       )}
@@ -274,7 +285,7 @@ export function AutomationList({
             })
           }
         >
-          Refresh list
+          {tr("Refresh list")}
         </button>
       )}
       {remaining.length > 0 && !task.busy && (
@@ -287,7 +298,7 @@ export function AutomationList({
             })
           }
         >
-          Retry credential cleanup
+          {tr("Retry credential cleanup")}
         </button>
       )}
       {task.message && <p role="status">{task.message}</p>}

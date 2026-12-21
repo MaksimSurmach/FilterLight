@@ -34,9 +34,9 @@ internal sealed class SignIn(string executable, Func<string?> read, Action<strin
         return Inspect() == (enable ? Registration.Current : Registration.Missing);
     }
 
-    internal static ToolStripMenuItem Menu(bool portable)
+    internal static ToolStripMenuItem Menu(bool portable, Func<string, string> translate)
     {
-        var menu = new ToolStripMenuItem("Start with Windows");
+        var menu = new ToolStripMenuItem("Start with Windows") { Tag = "Start with Windows" };
         var registration = new SignIn(Platform.HostExecutable.PathName, () =>
         {
             using var key = Registry.CurrentUser.OpenSubKey(Key);
@@ -67,13 +67,13 @@ internal sealed class SignIn(string executable, Func<string?> read, Action<strin
                 Attempt(() =>
                 {
                     state = registration.Inspect();
-                    toggle.Text = state switch
+                    toggle.Text = translate(state switch
                     {
                         Registration.Current => "Remove this EXE from startup",
                         Registration.Moved => "Replace the old startup path with this EXE",
                         Registration.Missing => "Register this EXE to start in the tray",
                         _ => "Another app owns this startup entry",
-                    };
+                    });
                     toggle.Enabled = state != Registration.Conflict;
                 });
             };
@@ -83,10 +83,12 @@ internal sealed class SignIn(string executable, Func<string?> read, Action<strin
             });
         }
         else toggle.Dispose();
-        menu.DropDownItems.Add("Check or change Startup apps in Windows", null, (_, _) => Attempt(() =>
+        const string startupLabel = "Check or change Startup apps in Windows";
+        var settingsItem = menu.DropDownItems.Add(startupLabel, null, (_, _) => Attempt(() =>
         {
             using var settings = Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
         }));
+        menu.DropDownOpening += (_, _) => settingsItem.Text = translate(startupLabel);
         return menu;
     }
 }

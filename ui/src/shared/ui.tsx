@@ -1,5 +1,6 @@
 import { cloneElement, type ReactElement, type ReactNode, useId } from "react";
 import { RpcError } from "../api/contracts";
+import { useMessages, useTranslate } from "./language";
 import { renderCode, renderProblem } from "./messages/catalog";
 
 export function Notice({
@@ -11,12 +12,14 @@ export function Notice({
   severity?: "Warning" | "Error" | "Critical";
   children?: ReactNode;
 }) {
+  const translations = useMessages();
+  const tr = useTranslate();
   const message = severity
-    ? renderProblem(code, severity, {})
-    : renderCode(code);
+    ? renderProblem(code, severity, {}, translations)
+    : renderCode(code, {}, translations);
   return (
     <div className={`notice ${message.severity.toLowerCase()}`} role="alert">
-      <strong>{message.severity}</strong>
+      <strong>{tr(message.severity)}</strong>
       <span>{message.text}</span>
       {children}
     </div>

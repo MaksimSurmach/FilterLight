@@ -97,6 +97,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             allow_modal,
         );
         let app = &self.document["app"];
+        view["language"] = app["language"].clone();
         view["history"] = serde_json::json!({"level":app["logLevel"],"days":app["logRetentionDays"],"limitMiB":app["logMaxTotalMiB"]});
         Ok(view)
     }

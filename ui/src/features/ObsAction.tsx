@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { ObsScene, PipelineAction } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
@@ -44,6 +45,8 @@ export function ObsAction({
   params: Params;
   change: (p: Params) => void;
 }) {
+  const tr = useTranslate();
+
   const [scenes, setScenes] = useState<ObsScene[]>();
   const id = useId();
   const task = useTask();
@@ -52,8 +55,9 @@ export function ObsAction({
   if (action === "save_replay")
     return (
       <p>
-        Enable Replay Buffer in OBS output settings, then start the buffer. This
-        action saves the current replay to disk.
+        {tr(
+          "Enable Replay Buffer in OBS output settings, then start the buffer. This action saves the current replay to disk.",
+        )}
       </p>
     );
   return (
@@ -77,11 +81,11 @@ export function ObsAction({
           })
         }
       >
-        {task.busy ? "Reading scenes…" : "Find OBS scenes"}
+        {task.busy ? tr("Reading scenes…") : tr("Find OBS scenes")}
       </button>
       <ErrorNotice error={task.error} />
       {task.message && <p role="status">{task.message}</p>}
-      <Field label="OBS scene">
+      <Field label={tr("OBS scene")}>
         <input
           list={id}
           value={scene}
@@ -102,7 +106,7 @@ export function ObsAction({
       </datalist>
       {action === "source_visibility" ? (
         <>
-          <Field label="OBS source">
+          <Field label={tr("OBS source")}>
             <input
               list={`${id}-sources`}
               value={typeof params.source === "string" ? params.source : ""}
@@ -117,7 +121,7 @@ export function ObsAction({
               <option key={name} value={name} />
             ))}
           </datalist>
-          <Field label="Visibility change">
+          <Field label={tr("Visibility change")}>
             <select
               value={params.visible === false ? "hide" : "show"}
               onChange={(event) =>
@@ -127,11 +131,11 @@ export function ObsAction({
                 })
               }
             >
-              <option value="show">Show</option>
-              <option value="hide">Hide</option>
+              <option value="show">{tr("Show")}</option>
+              <option value="hide">{tr("Hide")}</option>
             </select>
           </Field>
-          <Field label="Hold duration (ms)">
+          <Field label={tr("Hold duration (ms)")}>
             <input
               type="number"
               min={250}
@@ -149,12 +153,13 @@ export function ObsAction({
             />
           </Field>
           <small>
-            Restore the previous visibility after 250–10,000 ms unless the
-            source was changed manually.
+            {tr(
+              "Restore the previous visibility after 250–10,000 ms unless the source was changed manually.",
+            )}
           </small>
         </>
       ) : (
-        <p>The selected scene stays live until you change it in OBS.</p>
+        <p>{tr("The selected scene stays live until you change it in OBS.")}</p>
       )}
     </div>
   );

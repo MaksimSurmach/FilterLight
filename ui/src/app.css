@@ -161,6 +161,7 @@ textarea.small-code {
   position: sticky;
   top: 0;
   height: 100dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: 21px 12px 19px;
@@ -179,6 +180,20 @@ textarea.small-code {
   color: var(--mint);
   margin-left: 2px;
 }
+.language-picker {
+  color: var(--muted);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-inline: 5px;
+  font-size: 13px;
+}
+.language-picker select {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 7px;
+}
 .rail nav {
   display: grid;
   gap: 4px;
@@ -193,7 +208,8 @@ textarea.small-code {
   font-weight: 550;
   padding: 8px 11px;
   min-height: 40px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .rail nav button svg {
   flex: 0 0 auto;
@@ -945,7 +961,17 @@ textarea.small-code {
   .rail nav {
     grid-row: 2;
     grid-column: span 2;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .language-picker {
+    grid-row: 3;
+    grid-column: span 2;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .rail-status {
+    grid-row: 1;
+    grid-column: 2;
   }
   .rail :where(nav) button {
     justify-content: center;

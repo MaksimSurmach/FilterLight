@@ -7,7 +7,7 @@ import {
 } from "react";
 import type { CoreClient } from "./api/client";
 import { RpcError, type RpcMethod } from "./api/contracts";
-import type { ConfigActions } from "./features/configuration";
+import { type ConfigActions, patchConfig } from "./features/configuration";
 import { Devices } from "./features/Devices";
 import { Pipelines } from "./features/Pipelines";
 import { Preferences } from "./features/Preferences";
@@ -20,25 +20,37 @@ import type {
   Game,
   PluginManifest,
 } from "./generated/contracts";
+import {
+  choices,
+  isLanguage,
+  LanguageContext,
+  names,
+  useLanguage,
+} from "./shared/language";
 import { ErrorNotice, Notice, Signal } from "./shared/ui";
+import { useTask } from "./shared/useTask";
 
-const pages = [
-  "Targets",
+const pages = ["Targets", "Preferences", "Activity", "Updates"] as const;
+const sections = [
+  "Status",
+  "Filters",
+  "Pipelines",
   "Devices",
-  "Preferences",
-  "Activity",
-  "Updates",
+  "Settings",
 ] as const;
-const sections = ["Status", "Pipelines", "Settings"] as const;
 type Section = (typeof sections)[number];
 
 const icons: Record<Section, string> = {
+  Filters: "M3 5h18l-7 8v6l-4 2v-8z",
+  Devices: "M8 16h8m-7 4h6M8 13a6 6 0 1 1 8 0l-1 3H9z",
   Status: "M3 11l9-8 9 8M6 9v12h4v-6h4v6h4V9",
   Pipelines: "M3 8l9-5 9 5-9 5-9-5zm0 4 9 5 9-5M3 16l9 5 9-5",
   Settings: "M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z",
 };
 
 const descriptions: Record<Section, string> = {
+  Filters: "Review filter rules and generate a separate copy for each game.",
+  Devices: "Find devices and check which effects they support.",
   Status: "Game sessions, detector readiness, and integration health.",
   Pipelines: "Edit the rules that connect game events to target actions.",
   Settings:
@@ -65,6 +77,8 @@ function NavigationIcon({ section }: { section: Section }) {
 }
 
 export function App({ client }: { client: CoreClient }) {
+  const languageTask = useTask();
+
   const connection = useSyncExternalStore(
     client.listen,
     client.getConnection,
@@ -73,12 +87,15 @@ export function App({ client }: { client: CoreClient }) {
   const { status, view } = connection;
   const [section, setSection] = useState<Section>("Status");
   const [settings, setSettings] = useState<(typeof pages)[number]>("Targets");
-  const [setup, setSetup] = useState(false);
+
   const [lighting, setLighting] = useState(false);
   const [generatedCopies, setGeneratedCopies] = useState<
     Partial<Record<Game, string>>
   >({});
   const [config, setConfig] = useState<ConfigDocument>();
+  const choice = config?.app?.language ?? "auto";
+  const locale = useLanguage(choice);
+  const { tr } = locale;
   const [configError, setConfigError] = useState<RpcError>();
   const [manifests, setManifests] = useState<PluginManifest[]>([]);
   const [manifestError, setManifestError] = useState<RpcError>();
@@ -147,98 +164,129 @@ export function App({ client }: { client: CoreClient }) {
     setLighting(false);
     if (next === "Settings") setSettings("Targets");
     setSection(next);
-    if (next === "Status") setSetup(false);
   }
 
   return (
-    <div className="shell">
-      <a className="skip" href="#content">
-        Skip to content
-      </a>
-      <aside className="rail" aria-label="FilterLight application">
-        <div className="brand">
-          FilterLight <span aria-hidden="true">/</span>
-        </div>
-        <nav aria-label="Main navigation">
-          {sections.map((entry) => (
+    <LanguageContext.Provider value={locale}>
+      <div className="shell">
+        <a className="skip" href="#content">
+          {tr("Skip to content")}
+        </a>
+        <aside className="rail" aria-label={tr("FilterLight application")}>
+          <div className="brand">
+            FilterLight <span aria-hidden="true">/</span>
+          </div>
+          <nav aria-label={tr("Main navigation")}>
+            {sections.map((entry) => (
+              <button
+                type="button"
+                key={entry}
+                aria-current={section === entry ? "page" : undefined}
+                onClick={() => navigate(entry)}
+              >
+                <NavigationIcon section={entry} />
+                {tr(entry)}
+              </button>
+            ))}
+          </nav>
+          <label className="language-picker">
+            <span>{tr("Language")}</span>
+            <select
+              aria-label={tr("Language")}
+              value={choice}
+              disabled={
+                !config || !actions.can("config.patch") || languageTask.busy
+              }
+              onChange={(event) => {
+                const language = event.currentTarget.value;
+                if (!config || !isLanguage(language) || language === choice)
+                  return;
+                void languageTask.run(async () => {
+                  await patchConfig(actions, config.revision, [
+                    {
+                      op: "add",
+                      path: "/app",
+                      value: { ...config.app, language },
+                    },
+                  ]);
+                  return undefined;
+                });
+              }}
+            >
+              {choices.map((code) => (
+                <option
+                  key={code}
+                  value={code}
+                  lang={code === "auto" ? undefined : code}
+                >
+                  {code === "auto" ? tr("Automatic") : names[code]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="rail-status" aria-live="polite">
+            <Signal
+              text={
+                ready
+                  ? tr("Connected")
+                  : status === "connecting"
+                    ? tr("Connecting")
+                    : tr("Disconnected")
+              }
+              tone={
+                ready ? "good" : status === "connecting" ? "muted" : "warning"
+              }
+            />
+          </div>
+        </aside>
+
+        <main id="content" className="workspace">
+          <header className="page-heading">
+            <h1>{tr(section)}</h1>
+            <p>{tr(descriptions[section])}</p>
+          </header>
+          {status === "disconnected" && (
+            <>
+              <Notice code="ui.connection_lost">
+                {!connection.needsLaunch && (
+                  <button type="button" onClick={() => client.reconnect()}>
+                    {tr("Reconnect")}
+                  </button>
+                )}
+              </Notice>
+              {connection.error?.code !== "ui.connection_lost" && (
+                <ErrorNotice error={connection.error} />
+              )}
+            </>
+          )}
+          <ErrorNotice error={languageTask.error} />
+          <ErrorNotice error={configError} />
+          {configError && ready && canRead && (
             <button
               type="button"
-              key={entry}
-              aria-current={section === entry ? "page" : undefined}
-              onClick={() => navigate(entry)}
+              className="outline"
+              onClick={() =>
+                void refresh().catch(() => {
+                  /* Refresh displays its own error. */
+                })
+              }
             >
-              <NavigationIcon section={entry} />
-              {entry}
+              {tr("Reload configuration")}
             </button>
-          ))}
-        </nav>
-        <div className="rail-status" aria-live="polite">
-          <Signal
-            text={
-              ready
-                ? "Connected"
-                : status === "connecting"
-                  ? "Connecting"
-                  : "Disconnected"
-            }
-            tone={
-              ready ? "good" : status === "connecting" ? "muted" : "warning"
-            }
-          />
-        </div>
-      </aside>
-
-      <main id="content" className="workspace">
-        <header className="page-heading">
-          <h1>
-            {section === "Status" && setup ? "FilterLight setup" : section}
-          </h1>
-          <p>
-            {section === "Status" && setup
-              ? "Choose an approved game folder and generate a separate filter copy."
-              : descriptions[section]}
-          </p>
-        </header>
-        {status === "disconnected" && (
-          <>
-            <Notice code="ui.connection_lost">
-              {!connection.needsLaunch && (
-                <button type="button" onClick={() => client.reconnect()}>
-                  Reconnect
-                </button>
-              )}
-            </Notice>
-            {connection.error?.code !== "ui.connection_lost" && (
-              <ErrorNotice error={connection.error} />
-            )}
-          </>
-        )}
-        <ErrorNotice error={configError} />
-        {configError && ready && canRead && (
-          <button
-            type="button"
-            className="outline"
-            onClick={() =>
-              void refresh().catch(() => {
-                /* Refresh displays its own error. */
-              })
-            }
-          >
-            Reload configuration
-          </button>
-        )}
-        {!view ? (
-          <section className="panel">
-            <p className="empty">
-              {connection.needsLaunch
-                ? "Open FilterLight from the Windows tray to start a new session."
-                : "Waiting for FilterLight status…"}
-            </p>
-          </section>
-        ) : (
-          <>
-            {section === "Status" &&
-              (setup && config ? (
+          )}
+          {!view ? (
+            <section className="panel">
+              <p className="empty">
+                {connection.needsLaunch
+                  ? tr(
+                      "Open FilterLight from the Windows tray to start a new session.",
+                    )
+                  : tr("Waiting for FilterLight status…")}
+              </p>
+            </section>
+          ) : (
+            <>
+              {section === "Filters" && config && (
                 <Setup
                   openLighting={() => {
                     setLighting(true);
@@ -256,114 +304,125 @@ export function App({ client }: { client: CoreClient }) {
                   actions={actions}
                   openTargets={() => navigate("Settings")}
                   openPipelines={() => navigate("Pipelines")}
-                  close={() => setSetup(false)}
+                  close={() => navigate("Status")}
                 />
-              ) : (
+              )}
+              {section === "Status" && (
                 <Status
                   config={config}
                   actions={actions}
                   view={view}
-                  openSetup={() => setSetup(true)}
+                  openSetup={() => navigate("Filters")}
                   openTargets={() => navigate("Settings")}
                 />
-              ))}
-            {section === "Pipelines" && config && (
-              <Pipelines
-                view={view}
-                manifests={manifests}
-                config={config}
-                actions={actions}
-                mode={view.summary.mode}
-              />
-            )}
-            {section === "Settings" && (
-              <nav className="event-controls" aria-label="Settings pages">
-                {pages.map((page) => (
-                  <button
-                    type="button"
-                    className={settings === page ? "primary" : "outline"}
-                    key={page}
-                    aria-pressed={settings === page}
-                    onClick={() => {
-                      setLighting(false);
-                      setSettings(page);
-                    }}
-                  >
-                    {page}
-                  </button>
-                ))}
-              </nav>
-            )}
-            {section === "Settings" && settings === "Devices" && config && (
-              <>
-                <ErrorNotice error={manifestError} />
-                <Devices
-                  config={config}
+              )}
+              {section === "Pipelines" && config && (
+                <Pipelines
                   view={view}
-                  actions={actions}
                   manifests={manifests}
-                  openTargets={() => navigate("Settings")}
-                  openPipelines={() => navigate("Pipelines")}
-                />
-              </>
-            )}
-            {section === "Settings" && settings === "Preferences" && config && (
-              <Preferences config={config} actions={actions} />
-            )}
-            {section === "Settings" && settings === "Updates" && (
-              <section className="panel">
-                <div className="panel-body">
-                  <h2>Software updates</h2>
-                  <p>
-                    Portable edition · Use Check for updates in the Windows tray
-                    menu to compare this build with GitHub Releases.
-                  </p>
-                  <p>
-                    When installed through an App Installer feed, Windows
-                    manages updates instead.
-                  </p>
-                  <p>
-                    For a portable build, download the new EXE, exit FilterLight
-                    from the tray, then open the new file. Your profile stays on
-                    this PC.
-                  </p>
-                </div>
-              </section>
-            )}
-            {section === "Settings" && settings === "Targets" && config && (
-              <>
-                <ErrorNotice error={manifestError} />
-                <Targets
-                  lighting={lighting}
                   config={config}
                   actions={actions}
                   mode={view.summary.mode}
-                  targets={view.targets}
-                  manifests={manifests}
                 />
-              </>
-            )}
-            {section === "Settings" && settings === "Activity" && (
-              <Runs view={view} config={config} actions={actions} />
-            )}
-            {(section === "Pipelines" ||
-              (section === "Settings" &&
-                settings !== "Updates" &&
-                settings !== "Activity")) &&
-              !config && (
-                <p className="empty">
-                  {canRead
-                    ? "Waiting for configuration…"
-                    : "This connection does not provide configuration editing."}
-                </p>
               )}
-          </>
-        )}
-        <footer className="muted">
-          This product isn't affiliated with or endorsed by Grinding Gear Games
-          in any way.
-        </footer>
-      </main>
-    </div>
+              {section === "Settings" && (
+                <nav
+                  className="event-controls"
+                  aria-label={tr("Settings pages")}
+                >
+                  {pages.map((page) => (
+                    <button
+                      type="button"
+                      className={settings === page ? "primary" : "outline"}
+                      key={page}
+                      aria-pressed={settings === page}
+                      onClick={() => {
+                        setLighting(false);
+                        setSettings(page);
+                      }}
+                    >
+                      {tr(page)}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {section === "Devices" && config && (
+                <>
+                  <ErrorNotice error={manifestError} />
+                  <Devices
+                    config={config}
+                    view={view}
+                    actions={actions}
+                    manifests={manifests}
+                    openTargets={() => navigate("Settings")}
+                    openPipelines={() => navigate("Pipelines")}
+                  />
+                </>
+              )}
+              {section === "Settings" &&
+                settings === "Preferences" &&
+                config && <Preferences config={config} actions={actions} />}
+              {section === "Settings" && settings === "Updates" && (
+                <section className="panel">
+                  <div className="panel-body">
+                    <h2>{tr("Software updates")}</h2>
+                    <p>
+                      {tr(
+                        "Portable edition · Use Check for updates in the Windows tray menu to compare this build with GitHub Releases.",
+                      )}
+                    </p>
+                    <p>
+                      {tr(
+                        "When installed through an App Installer feed, Windows manages updates instead.",
+                      )}
+                    </p>
+                    <p>
+                      {tr(
+                        "For a portable build, download the new EXE, exit FilterLight from the tray, then open the new file. Your profile stays on this PC.",
+                      )}
+                    </p>
+                  </div>
+                </section>
+              )}
+              {section === "Settings" && settings === "Targets" && config && (
+                <>
+                  <ErrorNotice error={manifestError} />
+                  <Targets
+                    lighting={lighting}
+                    config={config}
+                    actions={actions}
+                    mode={view.summary.mode}
+                    targets={view.targets}
+                    manifests={manifests}
+                  />
+                </>
+              )}
+              {section === "Settings" && settings === "Activity" && (
+                <Runs view={view} config={config} actions={actions} />
+              )}
+              {(section === "Filters" ||
+                section === "Devices" ||
+                section === "Pipelines" ||
+                (section === "Settings" &&
+                  settings !== "Updates" &&
+                  settings !== "Activity")) &&
+                !config && (
+                  <p className="empty">
+                    {canRead
+                      ? tr("Waiting for configuration…")
+                      : tr(
+                          "This connection does not provide configuration editing.",
+                        )}
+                  </p>
+                )}
+            </>
+          )}
+          <footer className="muted">
+            This product isn't affiliated with or endorsed by Grinding Gear
+            Games in any way.
+          </footer>
+        </main>
+      </div>
+    </LanguageContext.Provider>
   );
 }

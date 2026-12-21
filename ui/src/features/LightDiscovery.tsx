@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DiscoveredEntity, LightInventory } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
@@ -14,6 +15,8 @@ export function ServerSearch({
   service?: "home-assistant" | "wled" | "hue";
   choose?(url: string): void;
 }) {
+  const tr = useTranslate();
+
   const [results, setResults] = useState<string[]>();
   const [cooling, setCooling] = useState(false);
   useEffect(() => {
@@ -34,7 +37,9 @@ export function ServerSearch({
     <section className="discovery" aria-label={`${label} discovery`}>
       <div className="discovery-head">
         <strong>
-          {homeAssistant ? "Find Home Assistant" : `${label} on this network`}
+          {homeAssistant
+            ? tr("Find Home Assistant")
+            : `${label} on this network`}
         </strong>
         <button
           type="button"
@@ -54,19 +59,20 @@ export function ServerSearch({
           }
         >
           {task.busy
-            ? "Searching…"
+            ? tr("Searching…")
             : results
-              ? "Scan again"
+              ? tr("Scan again")
               : homeAssistant
-                ? "Scan network"
+                ? tr("Scan network")
                 : wled
-                  ? "Find WLED"
-                  : "Find Hue bridges"}
+                  ? tr("Find WLED")
+                  : tr("Find Hue bridges")}
         </button>
       </div>
       <p className="muted">
-        Search private Wi-Fi and Ethernet for local announcements. Windows may
-        ask for firewall access. Allow ten seconds between scans.
+        {tr(
+          "Search private Wi-Fi and Ethernet for local announcements. Windows may ask for firewall access. Allow ten seconds between scans.",
+        )}
       </p>
       <ErrorNotice error={task.error} />
       {results &&
@@ -74,10 +80,16 @@ export function ServerSearch({
           <>
             <p className="trust-note">
               {homeAssistant
-                ? "Unverified addresses. Check the address against your server before entering a token. HTTP is unencrypted. Enter your trusted HTTPS address manually if available."
+                ? tr(
+                    "Unverified addresses. Check the address against your server before entering a token. HTTP is unencrypted. Enter your trusted HTTPS address manually if available.",
+                  )
                 : wled
-                  ? "Check the address against your WLED controller before selecting it."
-                  : "Check the address against your Hue bridge. Add the bridge in Home Assistant and look for the exposed light under Find lights."}
+                  ? tr(
+                      "Check the address against your WLED controller before selecting it.",
+                    )
+                  : tr(
+                      "Check the address against your Hue bridge. Add the bridge in Home Assistant and look for the exposed light under Find lights.",
+                    )}
             </p>
             {results.map((url) => (
               <div key={url} className="discovery-head">
@@ -91,7 +103,7 @@ export function ServerSearch({
                       setResults(undefined);
                     }}
                   >
-                    Use address
+                    {tr("Use address")}
                   </button>
                 )}
               </div>
@@ -100,10 +112,16 @@ export function ServerSearch({
         ) : (
           <p role="status">
             {homeAssistant
-              ? "No servers found. Enter your Home Assistant address manually or try again on its private network."
+              ? tr(
+                  "No servers found. Enter your Home Assistant address manually or try again on its private network.",
+                )
               : wled
-                ? "No WLED controllers found. Enter the controller’s IPv4 address manually."
-                : "No Hue bridges found. Check discovery in Home Assistant for options to add your bridge."}
+                ? tr(
+                    "No WLED controllers found. Enter the controller’s IPv4 address manually.",
+                  )
+                : tr(
+                    "No Hue bridges found. Check discovery in Home Assistant for options to add your bridge.",
+                  )}
           </p>
         ))}
     </section>
@@ -166,6 +184,8 @@ export function LightDiscovery({
   ledOnly?: boolean;
   disabled?: boolean;
 }) {
+  const tr = useTranslate();
+
   const [inventory, setInventory] = useState<LightInventory>();
   const [filter, setFilter] = useState("");
   const task = useTask();
@@ -178,12 +198,12 @@ export function LightDiscovery({
         .includes(filter.trim().toLowerCase()),
   );
   return (
-    <section className="discovery" aria-label="Light compatibility">
+    <section className="discovery" aria-label={tr("Light compatibility")}>
       <div className="discovery-head">
         <strong>
           {ledOnly
-            ? "Choose a light or switch"
-            : "Lights, switches, scenes & scripts"}
+            ? tr("Choose a light or switch")
+            : tr("Lights, switches, scenes & scripts")}
         </strong>
         <button
           type="button"
@@ -204,30 +224,33 @@ export function LightDiscovery({
           }
         >
           {task.busy
-            ? "Checking…"
+            ? tr("Checking…")
             : inventory
-              ? "Refresh lights"
-              : "Find lights"}
+              ? tr("Refresh lights")
+              : tr("Find lights")}
         </button>
       </div>
       <p className="muted">
-        Read-only check through the saved Home Assistant connection.
+        {tr("Read-only check through the saved Home Assistant connection.")}
       </p>
       {!ledOnly && (
         <details className="light-setup">
-          <summary>Find a missing device</summary>
+          <summary>{tr("Find a missing device")}</summary>
           <ul>
             <li>
-              For MiBoxer paired with Smart Life, set up Tuya in Home Assistant.
-              Look for an individual light or a Smart Life Tap-to-Run scene.
+              {tr(
+                "For MiBoxer paired with Smart Life, set up Tuya in Home Assistant. Look for an individual light or a Smart Life Tap-to-Run scene.",
+              )}
             </li>
             <li>
-              For WLED or Philips Hue, add the controller or bridge in Home
-              Assistant to use its exposed lights here.
+              {tr(
+                "For WLED or Philips Hue, add the controller or bridge in Home Assistant to use its exposed lights here.",
+              )}
             </li>
             <li>
-              For OpenRGB, use a bridge that exposes an individual light in Home
-              Assistant.
+              {tr(
+                "For OpenRGB, use a bridge that exposes an individual light in Home Assistant.",
+              )}
             </li>
           </ul>
           <ServerSearch actions={actions} service="hue" />
@@ -237,26 +260,30 @@ export function LightDiscovery({
       {inventory && items && (
         <>
           {inventory.entities.length > 0 && (
-            <Field label="Search by name or entity ID">
+            <Field label={tr("Search by name or entity ID")}>
               <input
                 type="search"
                 value={filter}
-                placeholder="MiBoxer or light.desk_strip"
+                placeholder={tr("MiBoxer or light.desk_strip")}
                 onChange={(event) => setFilter(event.currentTarget.value)}
               />
             </Field>
           )}
           {inventory.truncated && (
             <p className="trust-note">
-              Showing a limited list. You can still enter an entity ID manually.
+              {tr(
+                "Showing a limited list. You can still enter an entity ID manually.",
+              )}
             </p>
           )}
           <small role="status">
             {items.length
               ? `${items.length} ${items.length === 1 ? "result" : "results"} · No commands sent`
               : filter
-                ? "No matches. Try another name."
-                : "No matching entities. Check the integration and account access."}
+                ? tr("No matches. Try another name.")
+                : tr(
+                    "No matching entities. Check the integration and account access.",
+                  )}
           </small>
           {items.length > 0 && (
             <ul className="light-list">
@@ -272,18 +299,20 @@ export function LightDiscovery({
                       <code>{item.entityId}</code>
                       <div className="light-tags">
                         {item.color ? (
-                          <span>Color & brightness</span>
+                          <span>{tr("Color & brightness")}</span>
                         ) : item.brightness ? (
-                          <span>Dimmable</span>
+                          <span>{tr("Dimmable")}</span>
                         ) : item.power ? (
                           <span>
-                            {item.kind === "switch" ? "Switch" : "On / off"}
+                            {item.kind === "switch"
+                              ? tr("Switch")
+                              : tr("On / off")}
                           </span>
                         ) : null}
-                        {item.transition && <span>Fade</span>}
-                        {item.restore && <span>Restore</span>}
-                        {item.flash && <span>Native flash</span>}
-                        {note && <small>{note}</small>}
+                        {item.transition && <span>{tr("Fade")}</span>}
+                        {item.restore && <span>{tr("Restore")}</span>}
+                        {item.flash && <span>{tr("Native flash")}</span>}
+                        {note && <small>{tr(note)}</small>}
                       </div>
                     </div>
                     <div className="toolbar">
@@ -298,7 +327,7 @@ export function LightDiscovery({
                             setInventory(undefined);
                           }}
                         >
-                          {label}
+                          {tr(label)}
                         </button>
                       ))}
                     </div>

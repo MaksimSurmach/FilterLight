@@ -34,6 +34,16 @@ public sealed partial class MessageCatalog : IMessageCatalog
 
     internal static MessageCatalog FromResource(Func<Stream?> openResource) => new(LoadEnglish(openResource), null);
 
+    internal static MessageCatalog Localized(IReadOnlyDictionary<string, string> strings)
+    {
+        var translations = new Dictionary<string, string>(strings, StringComparer.Ordinal);
+        if (EmbeddedEnglish is not null)
+            foreach (var (code, entry) in EmbeddedEnglish.Messages)
+                if (entry is not null && strings.TryGetValue(entry.Template, out var text))
+                    translations[code] = text;
+        return new MessageCatalog(translations);
+    }
+
     public RenderedMessage Render(string code, Severity severity, IReadOnlyDictionary<string, JsonElement> parameters)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -91,7 +101,7 @@ public sealed partial class MessageCatalog : IMessageCatalog
         return new(safeCode, severity, text);
     }
 
-    private static Dictionary<string, string>? ResolveParameters(
+    private Dictionary<string, string>? ResolveParameters(
         IReadOnlyDictionary<string, Parameter> specifications,
         IReadOnlyDictionary<string, JsonElement> provided)
     {
@@ -116,7 +126,7 @@ public sealed partial class MessageCatalog : IMessageCatalog
                     return null;
                 }
 
-                values.Add(name, label);
+                values.Add(name, translations is not null && translations.TryGetValue(label, out string? translated) ? translated : label);
             }
             else
             {

@@ -4,7 +4,8 @@ import type {
   Game,
   GameDiscoveryResult,
 } from "../generated/contracts";
-import { ErrorNotice, Field, Panel, gameNames } from "../shared/ui";
+import { useTranslate } from "../shared/language";
+import { ErrorNotice, Field, gameNames, Panel } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
 
@@ -37,6 +38,8 @@ function Candidate({
   disabled: boolean;
   applyPaths(choice: GameChoice): void;
 }) {
+  const tr = useTranslate();
+
   const [install, setInstall] = useState(row.installPath ?? "");
   const [source, setSource] = useState(row.filterPath ?? "");
   const game = row.game;
@@ -63,7 +66,7 @@ function Candidate({
             })
           }
         >
-          Use paths
+          {tr("Use paths")}
         </button>
       </div>
       {row.installStatus === "ambiguous" ? (
@@ -73,7 +76,7 @@ function Candidate({
             disabled={disabled}
             onChange={(event) => setInstall(event.currentTarget.value)}
           >
-            <option value="">Choose an installation</option>
+            <option value="">{tr("Choose an installation")}</option>
             {row.installPaths.map((path) => (
               <option key={path}>{path}</option>
             ))}
@@ -87,7 +90,8 @@ function Candidate({
       {row.myGamesPath && <small>{row.myGamesPath}</small>}
       {row.filterSelection === "local" && row.filterPath ? (
         <p>
-          Saved item filter <strong>{row.filterPath.split("\\").pop()}</strong>
+          {tr("Saved item filter")}{" "}
+          <strong>{row.filterPath.split("\\").pop()}</strong>
         </p>
       ) : (
         <p className="trust-note">
@@ -102,7 +106,7 @@ function Candidate({
             disabled={disabled}
             onChange={(event) => setSource(event.currentTarget.value)}
           >
-            <option value="">Choose a local filter</option>
+            <option value="">{tr("Choose a local filter")}</option>
             {options.map((path) => (
               <option key={path} value={path}>
                 {path.split("\\").pop()}
@@ -124,6 +128,8 @@ export function GameFinder({
   disabled: boolean;
   applyPaths(choice: GameChoice): void;
 }) {
+  const tr = useTranslate();
+
   const [result, setResult] = useState<GameDiscoveryResult>();
   const task = useTask();
   const started = useRef(false);
@@ -143,23 +149,25 @@ export function GameFinder({
   if (!supported) return null;
   return (
     <Panel
-      title="Games on this PC"
+      title={tr("Games on this PC")}
       tools={
         <button type="button" disabled={disabled || task.busy} onClick={scan}>
-          {task.busy ? "Looking…" : "Find games"}
+          {task.busy ? tr("Looking…") : tr("Find games")}
         </button>
       }
     >
       <div className="event-controls">
         <p className="muted">
-          Windows installations and saved settings for PoE 1 and PoE 2. A saved
-          selection does not confirm a successful load. Review the paths before
-          saving.
+          {tr(
+            "Windows installations and saved settings for PoE 1 and PoE 2. A saved selection does not confirm a successful load. Review the paths before saving.",
+          )}
         </p>
         <ErrorNotice error={task.error} />
         {result?.games.length === 0 && (
           <p role="status">
-            No installations or game folders found. Enter your paths below.
+            {tr(
+              "No installations or game folders found. Enter your paths below.",
+            )}
           </p>
         )}
         {result?.games.map((row) => (

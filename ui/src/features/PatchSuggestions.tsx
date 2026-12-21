@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FilterInspection, InspectOptions } from "../api/contracts";
 import type { FilterBinding, RuleSuggestion } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { Field } from "../shared/ui";
 import { CoverageWizard, type WizardProps } from "./CoverageWizard";
 
@@ -30,6 +31,8 @@ function LegacySuggestions({
   inspect(options: InspectOptions, done: () => void): void;
   bind(binding: FilterBinding): void;
 }) {
+  const tr = useTranslate();
+
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<InspectOptions["kind"]>();
   const [offsets, setOffsets] = useState<number[]>([]);
@@ -61,11 +64,14 @@ function LegacySuggestions({
     <>
       <div className="patch-browser">
         <p>
-          Find an item or class in this filter. The generated copy keeps the
-          original conditions. Your source file stays unchanged.
+          {tr(
+            "Find an item or class in this filter. The generated copy keeps the original conditions. Your source file stays unchanged.",
+          )}
         </p>
         {page.importLines.length > 0 && (
-          <p className="muted">Rules from imported files stay unchanged.</p>
+          <p className="muted">
+            {tr("Rules from imported files stay unchanged.")}
+          </p>
         )}
         <form
           className="rule-search"
@@ -81,7 +87,7 @@ function LegacySuggestions({
               );
           }}
         >
-          <Field label="Match by">
+          <Field label={tr("Match by")}>
             <select
               disabled={disabled}
               value={kind ?? ""}
@@ -91,17 +97,17 @@ function LegacySuggestions({
                 setKind(type === "item" || type === "class" ? type : undefined);
               }}
             >
-              <option value="">Items and classes</option>
-              <option value="item">Item (BaseType)</option>
-              <option value="class">Item class (Class)</option>
+              <option value="">{tr("Items and classes")}</option>
+              <option value="item">{tr("Item (BaseType)")}</option>
+              <option value="class">{tr("Item class (Class)")}</option>
             </select>
           </Field>
-          <Field label="Item or class name">
+          <Field label={tr("Item or class name")}>
             <input
               type="search"
               disabled={disabled}
               maxLength={128}
-              placeholder="Divine Orb or Currency"
+              placeholder={tr("Divine Orb or Currency")}
               value={query}
               onChange={(event) => {
                 clearChoice();
@@ -110,15 +116,16 @@ function LegacySuggestions({
             />
           </Field>
           <button type="submit" disabled={disabled}>
-            Search rules
+            {tr("Search rules")}
           </button>
         </form>
         {!dirty && page.suggestions && (
           <>
             {page.suggestions.length === 0 ? (
               <p className="muted">
-                No matching suggestions. Try another name or choose a rule by
-                line.
+                {tr(
+                  "No matching suggestions. Try another name or choose a rule by line.",
+                )}
               </p>
             ) : (
               <div className="rule-results">
@@ -145,20 +152,20 @@ function LegacySuggestions({
                     <span>
                       <strong>{rule.value}</strong>
                       <small>
-                        {rule.kind === "item" ? "Item" : "Class"} · Line{" "}
-                        {rule.line} ·{" "}
-                        {rule.match === "exact" ? "Exact" : "Contains"}
-                        {rule.otherConditions ? " · Conditional" : ""}
-                        {rule.ambiguous ? " · Multiple rules" : ""}
-                        {rule.continues ? " · Continue" : ""}
+                        {rule.kind === "item" ? tr("Item") : tr("Class")}{" "}
+                        {tr("· Line")} {rule.line} ·{" "}
+                        {rule.match === "exact" ? tr("Exact") : tr("Contains")}
+                        {rule.otherConditions ? tr(" · Conditional") : ""}
+                        {rule.ambiguous ? tr(" · Multiple rules") : ""}
+                        {rule.continues ? tr(" · Continue") : ""}
                       </small>
                     </span>
                     <span>
                       {rule.specificBlockId
-                        ? "Isolate value"
+                        ? tr("Isolate value")
                         : rule.valueCount > 1
                           ? `All ${rule.valueCount} values`
-                          : "Use rule"}
+                          : tr("Use rule")}
                     </span>
                   </button>
                 ))}
@@ -166,31 +173,34 @@ function LegacySuggestions({
             )}
             {page.suggestionsTruncated && (
               <small>
-                Showing the first matches. Narrow your search for more.
+                {tr("Showing the first matches. Narrow your search for more.")}
               </small>
             )}
           </>
         )}
         {dirty && (
           <small className="muted">
-            Search to update the matches before binding a rule.
+            {tr("Search to update the matches before binding a rule.")}
           </small>
         )}
         {chosen && (
           <p className="trust-note">
-            Line {chosen.line} · {scope(chosen)}.{" "}
+            {tr("Line")} {chosen.line} · {scope(chosen)}.{" "}
             {chosen.specificBlockId
-              ? "A narrower rule will run first. Other values keep their existing behavior."
-              : "This changes the sound for the entire rule."}{" "}
+              ? tr(
+                  "A narrower rule will run first. Other values keep their existing behavior.",
+                )
+              : tr("This changes the sound for the entire rule.")}{" "}
             {chosen.ambiguous &&
-              "This name occurs on multiple lines. Check rule order."}{" "}
-            {chosen.continues && "Later rules can override this sound."}
+              tr("This name occurs on multiple lines. Check rule order.")}{" "}
+            {chosen.continues && tr("Later rules can override this sound.")}
           </p>
         )}
         {chosen?.specificBlockId && (
           <small className="muted">
-            Use one scope per line. Remove any whole-rule binding before
-            isolating values.
+            {tr(
+              "Use one scope per line. Remove any whole-rule binding before isolating values.",
+            )}
           </small>
         )}
         {(offsets.length > 0 || next != null) && (
@@ -205,7 +215,7 @@ function LegacySuggestions({
                 )
               }
             >
-              Previous rules
+              {tr("Previous rules")}
             </button>
             <button
               type="button"
@@ -215,18 +225,18 @@ function LegacySuggestions({
                   show({ ...search, blockOffset: next }, [...offsets, next]);
               }}
             >
-              Next rules
+              {tr("Next rules")}
             </button>
           </div>
         )}
       </div>
       <p className="trust-note">
-        This inspection has no audio preview. Bind event approves replacing a
-        built-in alert or adding a missing one with the bundled sound.
-        Compatible custom WAVs are copied unless overridden.
+        {tr(
+          "This inspection has no audio preview. Bind event approves replacing a built-in alert or adding a missing one with the bundled sound. Compatible custom WAVs are copied unless overridden.",
+        )}
       </p>
       <div className="form-grid">
-        <Field label="Filter rule">
+        <Field label={tr("Filter rule")}>
           <select
             value={blockId}
             disabled={disabled}
@@ -236,11 +246,11 @@ function LegacySuggestions({
               setEventName("drop-alert");
             }}
           >
-            <option value="">Select a rule</option>
+            <option value="">{tr("Select a rule")}</option>
             {chosen &&
               !page.blocks.some((block) => block.blockId === blockId) && (
                 <option value={blockId}>
-                  Line {chosen.line} · {scope(chosen)}
+                  {tr("Line")} {chosen.line} · {scope(chosen)}
                 </option>
               )}
             {page.blocks.map((block) => (
@@ -249,13 +259,13 @@ function LegacySuggestions({
                 value={block.blockId}
                 disabled={!block.bindable || block.kind !== "Show"}
               >
-                Line {block.line} · {block.kind}
-                {block.bindable ? "" : " · unavailable"}
+                {tr("Line")} {block.line} · {block.kind}
+                {block.bindable ? "" : tr(" · unavailable")}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Event name">
+        <Field label={tr("Event name")}>
           <input
             value={eventName}
             disabled={disabled}
@@ -273,7 +283,7 @@ function LegacySuggestions({
           }
           onClick={() => bind({ blockId, eventName })}
         >
-          Bind event
+          {tr("Bind event")}
         </button>
       </div>
     </>

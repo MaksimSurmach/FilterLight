@@ -4,6 +4,7 @@ import type {
   DiscoveredEntity,
   LightRecipe,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import {
@@ -61,6 +62,8 @@ export function RecipeLibrary({
   valid: boolean;
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const [base, setBase] = useState<ConfigDocument>();
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState("");
@@ -147,7 +150,7 @@ export function RecipeLibrary({
               change({ preset: "flash", repeatCount: 3, flashMs: 300 })
             }
           >
-            Triple flash
+            {tr("Triple flash")}
           </button>
         )}
         {quickEffects.map(({ name, ...settings }) => {
@@ -160,7 +163,7 @@ export function RecipeLibrary({
           return (
             compatible({ ...values, name }) && (
               <button key={name} type="button" onClick={() => change(values)}>
-                {name}
+                {tr(name)}
               </button>
             )
           );
@@ -177,7 +180,7 @@ export function RecipeLibrary({
               })
             }
           >
-            Timed switch
+            {tr("Timed switch")}
           </button>
         )}
         <button
@@ -186,24 +189,27 @@ export function RecipeLibrary({
           disabled={task.busy || !actions.can("config.get")}
           onClick={() => (base ? setBase(undefined) : load())}
         >
-          My presets
+          {tr("My presets")}
         </button>
       </div>
       <small>
         {wled
-          ? "Chase requires at least three LEDs and WLED effect 28."
-          : "Chase requires direct WLED. Fades need transition support. Switches use power only."}
+          ? tr("Chase requires at least three LEDs and WLED effect 28.")
+          : tr(
+              "Chase requires direct WLED. Fades need transition support. Switches use power only.",
+            )}
       </small>
       <ErrorNotice error={task.error} />
       {task.message && <p role="status">{task.message}</p>}
       {base && (
         <fieldset>
-          <legend>Saved effects</legend>
+          <legend>{tr("Saved effects")}</legend>
           <p>
-            Presets save effect settings only. Applying a preset copies its
-            values into the pipeline.
+            {tr(
+              "Presets save effect settings only. Applying a preset copies its values into the pipeline.",
+            )}
           </p>
-          <Field label="Saved preset">
+          <Field label={tr("Saved preset")}>
             <select
               value={chosen}
               onChange={(event) => {
@@ -211,7 +217,7 @@ export function RecipeLibrary({
                 setName(event.target.value);
               }}
             >
-              <option value="">New preset</option>
+              <option value="">{tr("New preset")}</option>
               {items.map((r) => (
                 <option key={r.name} value={r.name}>
                   {r.name}
@@ -221,11 +227,12 @@ export function RecipeLibrary({
           </Field>
           {saved && !compatible(saved) && (
             <p>
-              This effect needs a different device, color mode or restoration
-              support.
+              {tr(
+                "This effect needs a different device, color mode or restoration support.",
+              )}
             </p>
           )}
-          <Field label="Preset name">
+          <Field label={tr("Preset name")}>
             <input
               maxLength={48}
               value={name}
@@ -239,7 +246,7 @@ export function RecipeLibrary({
                 disabled={!valid || !canEdit || !unique || items.length >= 32}
                 onClick={() => save("create")}
               >
-                Save preset
+                {tr("Save preset")}
               </button>
             ) : (
               <>
@@ -251,44 +258,44 @@ export function RecipeLibrary({
                     change(settings);
                   }}
                 >
-                  Apply preset
+                  {tr("Apply preset")}
                 </button>
                 <button
                   type="button"
                   disabled={!canEdit || !valid || name !== saved.name}
                   onClick={() => save("replace")}
                 >
-                  Update preset
+                  {tr("Update preset")}
                 </button>
                 <button
                   type="button"
                   disabled={!canEdit || !unique}
                   onClick={() => save("rename")}
                 >
-                  Rename preset
+                  {tr("Rename preset")}
                 </button>
                 <button
                   type="button"
                   disabled={!canEdit || !unique || items.length >= 32}
                   onClick={() => save("duplicate")}
                 >
-                  Duplicate preset
+                  {tr("Duplicate preset")}
                 </button>
                 <button
                   type="button"
                   disabled={!canEdit}
                   onClick={() => {
-                    if (window.confirm("Delete this saved preset?"))
+                    if (window.confirm(tr("Delete this saved preset?")))
                       save("delete");
                   }}
                 >
-                  Delete preset
+                  {tr("Delete preset")}
                 </button>
               </>
             )}
             {task.error && (
               <button type="button" onClick={load}>
-                Reload presets
+                {tr("Reload presets")}
               </button>
             )}
           </div>

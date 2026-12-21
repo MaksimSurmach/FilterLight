@@ -118,15 +118,22 @@ public sealed class PublishTests : IDisposable
         var install = Path.Combine(root, "unrelated");
         var settings = JsonSerializer.SerializeToElement(new
         {
-            schemaVersion = 1, revision = 1, commitId = "fixture-native-bootstrap",
+            schemaVersion = 1,
+            revision = 1,
+            commitId = "fixture-native-bootstrap",
             games = new { poe1 = new { enabled = true, installPath = install, myGamesPath = root } },
-            filters = new { poe1 = new
+            filters = new
             {
-                source = new { kind = "local", path = Original },
-                generatedName = Path.GetFileName(Destination), regeneration = "automatic",
-                bindings = new[] { new { blockId = "first", eventName = "currency" } }
-            } },
-            targets = Array.Empty<object>(), pipelines = Array.Empty<object>(),
+                poe1 = new
+                {
+                    source = new { kind = "local", path = Original },
+                    generatedName = Path.GetFileName(Destination),
+                    regeneration = "automatic",
+                    bindings = new[] { new { blockId = "first", eventName = "currency" } }
+                }
+            },
+            targets = Array.Empty<object>(),
+            pipelines = Array.Empty<object>(),
         });
         var order = new ConcurrentQueue<string>();
         var store = new TestConfig(order) { Primary = JsonSerializer.SerializeToUtf8Bytes(settings) };

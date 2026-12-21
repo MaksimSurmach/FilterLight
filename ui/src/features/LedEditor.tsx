@@ -6,6 +6,7 @@ import type {
   RunTrace,
   TargetConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
@@ -47,6 +48,8 @@ function EffectSample({
   colored: boolean;
   preview: number;
 }) {
+  const tr = useTranslate();
+
   const { preset, brightness, flashMs, restore } = draft;
   const { repeatCount, totalMs } = effectCounts(draft);
   const { level, repeat } = effectPresets[preset];
@@ -56,8 +59,10 @@ function EffectSample({
   return (
     <div className="led-sample">
       <div className="led-sample-info">
-        <span>On-screen preview</span>
-        <span>{totalMs} ms total</span>
+        <span>{tr("On-screen preview")}</span>
+        <span>
+          {totalMs} {tr("ms total")}
+        </span>
       </div>
       <div
         className="led-sample-strip"
@@ -110,6 +115,8 @@ export function LedEditor({
   onApply?(value: PipelineAction): void;
   onCancel?(): void;
 }) {
+  const tr = useTranslate();
+
   const [targetId, setTargetId] = useState(
     initial?.target ?? targets[0]?.id ?? "",
   );
@@ -171,10 +178,10 @@ export function LedEditor({
   return (
     <div className="led-editor">
       <fieldset disabled={task.busy}>
-        <legend>Light effects</legend>
+        <legend>{tr("Light effects")}</legend>
         <div className="led-destination">
           {onApply && !standalone && (
-            <Field label="Lighting target">
+            <Field label={tr("Lighting target")}>
               <select
                 value={targetId}
                 onChange={(event) => {
@@ -188,7 +195,9 @@ export function LedEditor({
                   });
                 }}
               >
-                {!target && <option value={targetId}>Choose a target</option>}
+                {!target && (
+                  <option value={targetId}>{tr("Choose a target")}</option>
+                )}
                 {targets.map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
@@ -198,10 +207,10 @@ export function LedEditor({
             </Field>
           )}
           {!wled && (
-            <Field label="Light entity">
+            <Field label={tr("Light entity")}>
               <input
                 value={entityId}
-                placeholder="light.desk_strip or switch.desk_lamp"
+                placeholder={tr("light.desk_strip or switch.desk_lamp")}
                 spellCheck={false}
                 onChange={(event) => changeEntity(event.currentTarget.value)}
               />
@@ -209,7 +218,9 @@ export function LedEditor({
           )}
         </div>
         {!wled && (
-          <p className="muted">Choose one light or switch in Home Assistant.</p>
+          <p className="muted">
+            {tr("Choose one light or switch in Home Assistant.")}
+          </p>
         )}
         {target && !wled && onApply && !standalone && (
           <LightDiscovery
@@ -231,7 +242,7 @@ export function LedEditor({
             }}
           />
         )}
-        <fieldset className="led-presets" aria-label="Effect preset">
+        <fieldset className="led-presets" aria-label={tr("Effect preset")}>
           {presets.map((id) => {
             if (id === "chase" && (!wled || !chaseAvailable)) return null;
             const option = effectPresets[id];
@@ -246,8 +257,8 @@ export function LedEditor({
                 aria-pressed={preset === id}
                 onClick={() => change({ preset: id })}
               >
-                <strong>{option.name}</strong>
-                <small>{option.hint}</small>
+                <strong>{tr(option.name)}</strong>
+                <small>{tr(option.hint)}</small>
               </button>
             );
           })}
@@ -262,7 +273,7 @@ export function LedEditor({
           change={change}
         />
         {preset === "chase" && (
-          <Field label="Chase speed">
+          <Field label={tr("Chase speed")}>
             <input
               type="range"
               min={1}
@@ -285,12 +296,12 @@ export function LedEditor({
                 change({ useColor: event.currentTarget.checked })
               }
             />
-            Set color
+            {tr("Set color")}
           </label>
         )}
         {colored && (
           <div className="toolbar led-colors">
-            <Field label="Color">
+            <Field label={tr("Color")}>
               <input
                 type="color"
                 value={color}
@@ -330,7 +341,7 @@ export function LedEditor({
                   : "Hold duration (ms)";
           return (
             <div className="led-slider" key={key}>
-              <Field label={label}>
+              <Field label={tr(label)}>
                 <input
                   type="range"
                   min={effectLimits[key].minimum}
@@ -358,16 +369,16 @@ export function LedEditor({
               change({ restore: event.currentTarget.checked })
             }
           />
-          Restore previous state
+          {tr("Restore previous state")}
         </label>
         <p className="muted">
           {selected?.restore === false &&
-            "Home Assistant could not verify restoration. "}
+            tr("Home Assistant could not verify restoration. ")}
           {(preset === "flash" || preset === "pulse") &&
             repeatCount > 1 &&
             `${flashMs} ms off between pulses. `}
-          {preset === "breathe" && "Fade in and out at this duration. "}
-          {preset === "toggle" && "The on-screen preview starts from off. "}
+          {preset === "breathe" && tr("Fade in and out at this duration. ")}
+          {preset === "toggle" && tr("The on-screen preview starts from off. ")}
           {finalState}
         </p>
         <div className="toolbar">
@@ -375,37 +386,39 @@ export function LedEditor({
             type="button"
             onClick={() => setPreview((count) => count + 1)}
           >
-            Preview
+            {tr("Preview")}
           </button>
           <button
             type="button"
             disabled={!live}
             onClick={() => setConfirmationRevision(revision)}
           >
-            Preview on light
+            {tr("Preview on light")}
           </button>
         </div>
         <p className="muted">
-          Physical preview requires Live mode and confirmation. Device and
-          network delays can affect timing.
+          {tr(
+            "Physical preview requires Live mode and confirmation. Device and network delays can affect timing.",
+          )}
           {colored &&
             rgbByEvent !== undefined &&
-            " Preview uses the base color."}
+            tr(" Preview uses the base color.")}
         </p>
         {confirm && target && (
           <div className="confirm">
             <p>
-              Run {effectPresets[preset].name} on{" "}
+              {tr("Run")} {tr(effectPresets[preset].name)} {tr("on")}{" "}
               {wled ? target.name : `${entityId} through ${target.name}`}?{" "}
               {finalState}
-              {restore && " A connection failure can leave the light changed."}
+              {restore &&
+                tr(" A connection failure can leave the light changed.")}
             </p>
             <div className="toolbar">
               <button
                 type="button"
                 onClick={() => setConfirmationRevision(undefined)}
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -426,7 +439,7 @@ export function LedEditor({
                   })
                 }
               >
-                Confirm preview
+                {tr("Confirm preview")}
               </button>
             </div>
           </div>
@@ -446,10 +459,10 @@ export function LedEditor({
                 })
               }
             >
-              Apply to pipeline
+              {tr("Apply to pipeline")}
             </button>
             <button type="button" onClick={onCancel}>
-              Discard changes
+              {tr("Discard changes")}
             </button>
           </div>
         )}
@@ -471,7 +484,7 @@ export function LedEditor({
               })
             }
           >
-            Refresh preview trace
+            {tr("Refresh preview trace")}
           </button>
           <Trace trace={trace} test actions={actions} />
         </>

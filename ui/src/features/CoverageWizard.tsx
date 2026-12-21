@@ -6,6 +6,7 @@ import type {
   FilterBinding,
   SoundConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { Field } from "../shared/ui";
 import "./coverage.css";
 
@@ -172,6 +173,8 @@ export function CoverageWizard({
   sounds,
   previousEvents = [],
 }: WizardProps) {
+  const tr = useTranslate();
+
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<InspectOptions["kind"]>("item");
   const [active, setActive] = useState<InspectOptions>({});
@@ -271,7 +274,7 @@ export function CoverageWizard({
           {reason && (
             <small className="coverage-risk">
               {" "}
-              · {risks[reason] ?? "Unresolved"}
+              · {tr(risks[reason] ?? "Unresolved")}
             </small>
           )}
         </span>
@@ -280,11 +283,11 @@ export function CoverageWizard({
   }
   return (
     <div className="patch-browser coverage">
-      <strong>Choose a group or an exact base</strong>
+      <strong>{tr("Choose a group or an exact base")}</strong>
       <p className="muted">
-        Select rules from this source, then add exceptions for individual bases
-        or stacks. Assignments keep these rules until you review a changed
-        filter.
+        {tr(
+          "Select rules from this source, then add exceptions for individual bases or stacks. Assignments keep these rules until you review a changed filter.",
+        )}
       </p>
       <div className="coverage-tools">
         <button
@@ -292,14 +295,14 @@ export function CoverageWizard({
           disabled={disabled}
           onClick={() => search({ query: "Currency", kind: "class" })}
         >
-          Currency
+          {tr("Currency")}
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={() => search({ query: "Unique" })}
         >
-          Possible unique bases
+          {tr("Possible unique bases")}
         </button>
         {["Divine Orb", "Chaos Orb"].map((name) => (
           <button
@@ -312,7 +315,7 @@ export function CoverageWizard({
           </button>
         ))}
         <button type="button" disabled={disabled} onClick={() => search({})}>
-          All rules
+          {tr("All rules")}
         </button>
       </div>
       <form
@@ -322,7 +325,7 @@ export function CoverageWizard({
           if (!disabled) search({ kind, query: query.trim() });
         }}
       >
-        <Field label="Match by">
+        <Field label={tr("Match by")}>
           <select
             disabled={disabled}
             value={kind ?? ""}
@@ -331,63 +334,68 @@ export function CoverageWizard({
               setKind(type === "item" || type === "class" ? type : undefined);
             }}
           >
-            <option value="item">Base name</option>
-            <option value="class">Class</option>
-            <option value="">Group, tier or rule</option>
+            <option value="item">{tr("Base name")}</option>
+            <option value="class">{tr("Class")}</option>
+            <option value="">{tr("Group, tier or rule")}</option>
           </select>
         </Field>
-        <Field label="Filter search">
+        <Field label={tr("Filter search")}>
           <input
             type="search"
             disabled={disabled}
             value={query}
             maxLength={128}
-            placeholder="Divine Orb or currency/b"
+            placeholder={tr("Divine Orb or currency/b")}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </Field>
         <button type="submit" disabled={disabled}>
-          Search rules
+          {tr("Search rules")}
         </button>
       </form>
       <div className="coverage-tools">
         <strong>
-          {active.query || "All rules"} · {branches.length} on this page
+          {active.query || "All rules"} · {branches.length} {tr("on this page")}
         </strong>
         <button
           type="button"
           disabled={disabled || !eligible.length}
           onClick={() => choose(eligible, true)}
         >
-          Select eligible on page ({eligible.length})
+          {tr("Select eligible on page (")}
+          {eligible.length})
         </button>
         <button
           type="button"
           disabled={disabled || !selected.length}
           onClick={() => choose(selected, false)}
         >
-          Clear selection
+          {tr("Clear selection")}
         </button>
       </div>
       {page.importLines.length > 0 && (
         <p className="coverage-risk">
-          Imported rules are unresolved from line {page.importLines[0]}.
+          {tr("Imported rules are unresolved from line")} {page.importLines[0]}.
         </p>
       )}
       {branches.some((branch) => branch.earlier.length > 0) && (
         <p className="coverage-risk">
-          Ranges show examples for drops that reach each rule. Other conditions
-          can prevent a match. Up to 16 earlier lines are listed per rule.
+          {tr(
+            "Ranges show examples for drops that reach each rule. Other conditions can prevent a match. Up to 16 earlier lines are listed per rule.",
+          )}
         </p>
       )}
       {branches.some((branch) => branch.unique) && (
         <p className="muted">
-          Unique bases can match several items. A base alone cannot identify a
-          unique or its price.
+          {tr(
+            "Unique bases can match several items. A base alone cannot identify a unique or its price.",
+          )}
         </p>
       )}
       {!branches.length && (
-        <p>No matching rules. Try a shorter name or browse all rules.</p>
+        <p>
+          {tr("No matching rules. Try a shorter name or browse all rules.")}
+        </p>
       )}
       <div className="coverage-scroll">
         {branches.map((branch) => {
@@ -397,7 +405,7 @@ export function CoverageWizard({
             <div className="coverage-branch" key={branch.line}>
               <div className="coverage-tools">
                 <strong>
-                  Line {branch.line} · {branch.kind}
+                  {tr("Line")} {branch.line} · {branch.kind}
                 </strong>
                 <span>{scope(branch)}</span>
                 {branch.category && branch.tier && (
@@ -409,7 +417,7 @@ export function CoverageWizard({
                       search({ query: `${branch.category}/${branch.tier}` })
                     }
                   >
-                    Find this tier
+                    {tr("Find this tier")}
                   </button>
                 )}
               </div>
@@ -421,7 +429,9 @@ export function CoverageWizard({
                 ].join(" · ")}
               </small>
               {branch.earlier.length > 0 && (
-                <small>Earlier rules · lines {branch.earlier.join(", ")}</small>
+                <small>
+                  {tr("Earlier rules · lines")} {branch.earlier.join(", ")}
+                </small>
               )}
               {first && option(first)}
               {itemSearch
@@ -429,15 +439,17 @@ export function CoverageWizard({
                 : options.length > 1 && (
                     <details>
                       <summary>
-                        Individual bases and exceptions ({options.length - 1})
+                        {tr("Individual bases and exceptions (")}
+                        {options.length - 1})
                       </summary>
                       {options.slice(1).map(option)}
                     </details>
                   )}
               {branch.memberCount > branch.members.length && (
                 <small>
-                  Showing {branch.members.length} of {branch.memberCount} bases.
-                  Search for a base to narrow this rule.
+                  {tr("Showing")} {branch.members.length} {tr("of")}{" "}
+                  {branch.memberCount}{" "}
+                  {tr("bases. Search for a base to narrow this rule.")}
                 </small>
               )}
             </div>
@@ -456,7 +468,7 @@ export function CoverageWizard({
               )
             }
           >
-            Previous rules
+            {tr("Previous rules")}
           </button>
           <button
             type="button"
@@ -468,20 +480,22 @@ export function CoverageWizard({
               ])
             }
           >
-            Next rules
+            {tr("Next rules")}
           </button>
-          <small>Selections stay in review as you browse.</small>
+          <small>{tr("Selections stay in review as you browse.")}</small>
         </div>
       )}
       {selected.length > 0 && (
         <>
-          <strong>Review {selected.length} assignments</strong>
+          <strong>
+            {tr("Review")} {selected.length} {tr("assignments")}
+          </strong>
           <p>
-            One event can cover several rules. Give an exception a different
-            name to distinguish it. Exact bases take priority over their group
-            on the same line.
+            {tr(
+              "One event can cover several rules. Give an exception a different name to distinguish it. Exact bases take priority over their group on the same line.",
+            )}
           </p>
-          <Field label="Shared event name">
+          <Field label={tr("Shared event name")}>
             <input
               list={eventList}
               value={eventName}
@@ -516,24 +530,28 @@ export function CoverageWizard({
           )}
           {audioKeys.size > 1 && (
             <p className="muted">
-              Different original samples use separate event names. You can
-              connect them to the same automation.
+              {tr(
+                "Different original samples use separate event names. You can connect them to the same automation.",
+              )}
             </p>
           )}
           <div className="coverage-scroll">
             {plan.map(({ choice, name, action }) => (
               <div className="coverage-review" key={choice.id}>
                 <span>
-                  Line {choice.branch.line} · {label(choice)}
+                  {tr("Line")} {choice.branch.line} · {label(choice)}
                   {risk(choice) && (
                     <small className="coverage-risk">
                       {" "}
-                      · {risks[risk(choice)]}. Only this rule is selected.
+                      · {tr(risks[risk(choice)] ?? "Unresolved")}
+                      {tr(". Only this rule is selected.")}
                     </small>
                   )}
                   <small>{action}</small>
                   {existing.has(choice.id) && (
-                    <small>Currently bound to {existing.get(choice.id)}</small>
+                    <small>
+                      {tr("Currently bound to")} {existing.get(choice.id)}
+                    </small>
                   )}
                 </span>
                 <input
@@ -554,22 +572,22 @@ export function CoverageWizard({
                   disabled={disabled}
                   onClick={() => choose([choice], false)}
                 >
-                  Exclude
+                  {tr("Exclude")}
                 </button>
               </div>
             ))}
           </div>
           {conflicts && (
             <p className="coverage-risk">
-              Use valid event names and different names for exceptions or
-              distinct samples. Original audio requires a custom file.
+              {tr(
+                "Use valid event names and different names for exceptions or distinct samples. Original audio requires a custom file.",
+              )}
             </p>
           )}
           <p className="muted">
-            Original audio must be readable under this game's My Games folder.
-            Compatible WAVs keep their bytes. Other supported audio is
-            converted. Directive volume is preserved. Built-in game samples
-            cannot be copied.
+            {tr(
+              "Original audio must be readable under this game's My Games folder. Compatible WAVs keep their bytes. Other supported audio is converted. Directive volume is preserved. Built-in game samples cannot be copied.",
+            )}
           </p>
           <label className="coverage-choice">
             <input
@@ -579,9 +597,9 @@ export function CoverageWizard({
               onChange={(event) => setApproved(event.currentTarget.checked)}
             />
             <span>
-              I approve these event and audio changes.
+              {tr("I approve these event and audio changes.")}
               {excluded &&
-                " Unselected and unresolved branches stay unchanged."}
+                tr(" Unselected and unresolved branches stay unchanged.")}
             </span>
           </label>
           <button
@@ -600,7 +618,7 @@ export function CoverageWizard({
               setApproved(false);
             }}
           >
-            Apply reviewed bindings
+            {tr("Apply reviewed bindings")}
           </button>
         </>
       )}

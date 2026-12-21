@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ConfigDocument, PipelineTrigger } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { Field, gameNames } from "../shared/ui";
 import {
   eventOptions,
@@ -18,6 +19,8 @@ export function PipelineTriggerEditor({
   config: ConfigDocument;
   onChange(value: PipelineTrigger): void;
 }) {
+  const tr = useTranslate();
+
   const [custom, setCustom] = useState("");
   const names = value.name ?? [];
   const selectedGames = value.game ? [value.game] : games;
@@ -36,9 +39,9 @@ export function PipelineTriggerEditor({
 
   return (
     <div className="pipeline-section">
-      <h3>When an event occurs</h3>
+      <h3>{tr("When an event occurs")}</h3>
       <div className="pipeline-fields">
-        <Field label="Game">
+        <Field label={tr("Game")}>
           <select
             value={value.game ?? ""}
             onChange={(event) => {
@@ -46,15 +49,15 @@ export function PipelineTriggerEditor({
               onChange({ ...value, game });
             }}
           >
-            <option value="">Both games</option>
+            <option value="">{tr("Both games")}</option>
             {gameOptions().map(({ value, label }) => (
               <option value={value} key={value}>
-                {label}
+                {tr(label)}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Event type">
+        <Field label={tr("Event type")}>
           <select
             value={value.type}
             onChange={(event) => {
@@ -66,7 +69,7 @@ export function PipelineTriggerEditor({
           >
             {eventOptions().map(({ value, label }) => (
               <option value={value} key={value}>
-                {label}
+                {tr(label)}
               </option>
             ))}
           </select>
@@ -75,28 +78,33 @@ export function PipelineTriggerEditor({
       {value.type !== "drop" && (
         <p className="muted">
           {value.type === "game_started" || value.type === "game_exited"
-            ? "Each verified game session triggers once. Attaching to a running game counts as a start."
-            : "Requires a connected Client.txt log. Only new supported game lines trigger this event."}
+            ? tr(
+                "Each verified game session triggers once. Attaching to a running game counts as a start.",
+              )
+            : tr(
+                "Requires a connected Client.txt log. Only new supported game lines trigger this event.",
+              )}
         </p>
       )}
       {value.type !== "drop" && names.length > 0 && (
         <div className="toolbar">
           <span>
-            Automatic game events have no drop name. Remove the name filter to
-            match them.
+            {tr(
+              "Automatic game events have no drop name. Remove the name filter to match them.",
+            )}
           </span>
           <button type="button" onClick={() => setNames([])}>
-            Remove name filter
+            {tr("Remove name filter")}
           </button>
         </div>
       )}
       {value.type === "drop" && (
         <fieldset className="pipeline-events">
-          <legend>Event names</legend>
+          <legend>{tr("Event names")}</legend>
           <p className="muted">
             {names.length
               ? `${names.length} selected. Any selected name can trigger this pipeline.`
-              : "Any event name matches."}
+              : tr("Any event name matches.")}
           </p>
           {groups.length > 0 && (
             <div className="toolbar">
@@ -113,7 +121,7 @@ export function PipelineTriggerEditor({
                       setNames([...new Set([...names, ...groupNames])])
                     }
                   >
-                    Add all {gameNames[game]} names
+                    {tr("Add all")} {gameNames[game]} {tr("names")}
                   </button>
                 );
               })}
@@ -140,10 +148,10 @@ export function PipelineTriggerEditor({
             </div>
           )}
           <div className="toolbar pipeline-name-entry">
-            <Field label="Custom event name">
+            <Field label={tr("Custom event name")}>
               <input
                 value={custom}
-                placeholder="currency-drop"
+                placeholder={tr("currency-drop")}
                 spellCheck={false}
                 onChange={(event) => setCustom(event.currentTarget.value)}
                 onKeyDown={(event) => {
@@ -162,11 +170,11 @@ export function PipelineTriggerEditor({
                 setCustom("");
               }}
             >
-              Add name
+              {tr("Add name")}
             </button>
             {names.length > 0 && (
               <button type="button" onClick={() => setNames([])}>
-                Match any name
+                {tr("Match any name")}
               </button>
             )}
           </div>

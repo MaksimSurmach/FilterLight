@@ -3,6 +3,7 @@ import configSchema from "../../../schemas/config/config-document.schema.json";
 import targetSchema from "../../../schemas/config/target-config.schema.json";
 import { readOutput, schema } from "../api/contracts";
 import type { ConfigDocument } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, gameNames, Panel } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import {
@@ -52,6 +53,8 @@ const supportsParallelism = (plugin: string) =>
 
 type Props = { config: ConfigDocument; actions: ConfigActions };
 export function Preferences({ config, actions }: Props) {
+  const tr = useTranslate();
+
   const [base, setBase] = useState(config);
   const [defaults, setDefaults] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -66,7 +69,7 @@ export function Preferences({ config, actions }: Props) {
     setInvalid("");
   }
   return (
-    <Panel title="Preferences">
+    <Panel title={tr("Preferences")}>
       <form
         key={epoch}
         onSubmit={(event) => {
@@ -107,11 +110,13 @@ export function Preferences({ config, actions }: Props) {
             jitterPct: number("jitter"),
           };
           if (healthSettings.degradedAfter > healthSettings.unavailableAfter) {
-            setInvalid("Unavailable must be at least the degraded threshold.");
+            setInvalid(
+              tr("Unavailable must be at least the degraded threshold."),
+            );
             return;
           }
           if (healthSettings.backoffInitialSec > healthSettings.backoffMaxSec) {
-            setInvalid("Maximum retry time must cover the initial wait.");
+            setInvalid(tr("Maximum retry time must cover the initial wait."));
             return;
           }
           const validInterval = (n: number) => n === 0 || n >= 10;
@@ -123,7 +128,7 @@ export function Preferences({ config, actions }: Props) {
                 !validInterval(number(`health${i}`)),
             )
           ) {
-            setInvalid("Use 0 or at least 10 seconds for health checks.");
+            setInvalid(tr("Use 0 or at least 10 seconds for health checks."));
             return;
           }
           const targets = base.targets.map((t, i) => {
@@ -182,24 +187,26 @@ export function Preferences({ config, actions }: Props) {
                 path: `/${key}`,
                 value: document[key],
               }));
-            if (!patch.length) return "No changes to save.";
+            if (!patch.length) return tr("No changes to save.");
             const saved = await patchConfig(actions, base.revision, patch);
             setBase(saved);
             setDefaults(false);
             setEpoch(epoch + 1);
-            return "Preferences saved. Restart FilterLight for port changes.";
+            return tr(
+              "Preferences saved. Restart FilterLight for port changes.",
+            );
           });
         }}
       >
         <fieldset disabled={task.busy || !actions.enabled}>
-          <legend>General</legend>
+          <legend>{tr("General")}</legend>
           <p>
-            To launch in the tray at sign-in, choose Start with Windows from the
-            FilterLight tray menu. Windows Startup apps shows whether sign-in is
-            enabled.
+            {tr(
+              "To launch in the tray at sign-in, choose Start with Windows from the FilterLight tray menu. Windows Startup apps shows whether sign-in is enabled.",
+            )}
           </p>
           <div className="form-grid">
-            <Field label="Execution mode">
+            <Field label={tr("Execution mode")}>
               <select
                 name="mode"
                 defaultValue={
@@ -207,27 +214,27 @@ export function Preferences({ config, actions }: Props) {
                   app.properties.executionMode.default
                 }
               >
-                <option value="live">Live</option>
-                <option value="logOnly">Log only</option>
+                <option value="live">{tr("Live")}</option>
+                <option value="logOnly">{tr("Log only")}</option>
               </select>
             </Field>
             <Numeric
-              label="Maximum event age (ms)"
+              label={tr("Maximum event age (ms)")}
               name="age"
               range={app.properties.acceptMaxAgeMs}
               value={current?.app?.acceptMaxAgeMs}
             />
             <Numeric
-              label="Preferred dashboard port"
+              label={tr("Preferred dashboard port")}
               name="port"
               range={app.properties.uiPort}
               value={current?.app?.uiPort}
             />
           </div>
           <p>
-            Mode changes apply immediately unless paused. The port applies at
-            next start. If the port is busy, FilterLight uses another loopback
-            port.
+            {tr(
+              "Mode changes apply immediately unless paused. The port applies at next start. If the port is busy, FilterLight uses another loopback port.",
+            )}
           </p>
         </fieldset>
         {(["poe1", "poe2"] as const).map(
@@ -236,27 +243,27 @@ export function Preferences({ config, actions }: Props) {
               <fieldset key={game}>
                 <legend>{gameNames[game]}</legend>
                 <div className="form-grid">
-                  <Field label="Sound detector">
+                  <Field label={tr("Sound detector")}>
                     <select
                       name={`${game}.mode`}
                       defaultValue={
                         current?.sources?.[game]?.filterSound?.mode ?? "auto"
                       }
                     >
-                      <option value="auto">Automatic</option>
-                      <option value="cloudfiles">Cloud Files</option>
-                      <option value="oplock">Oplock</option>
-                      <option value="off">Off</option>
+                      <option value="auto">{tr("Automatic")}</option>
+                      <option value="cloudfiles">{tr("Cloud Files")}</option>
+                      <option value="oplock">{tr("Oplock")}</option>
+                      <option value="off">{tr("Off")}</option>
                     </select>
                   </Field>
                   <Numeric
-                    label="Process poll (ms, fastest enabled game wins)"
+                    label={tr("Process poll (ms, fastest enabled game wins)")}
                     name={`${game}.process`}
                     range={sources.properties.processPollMs}
                     value={current?.sources?.[game]?.processPollMs}
                   />
                   <Numeric
-                    label="Client log poll (ms)"
+                    label={tr("Client log poll (ms)")}
                     name={`${game}.poll`}
                     range={sources.properties.logPollMs}
                     value={current?.sources?.[game]?.logPollMs}
@@ -269,7 +276,7 @@ export function Preferences({ config, actions }: Props) {
                         current?.sources?.[game]?.clientLog?.enabled ?? true
                       }
                     />
-                    Read game events from Client.txt
+                    {tr("Read game events from Client.txt")}
                   </label>
                   <label className="check">
                     <input
@@ -279,66 +286,66 @@ export function Preferences({ config, actions }: Props) {
                         current?.sources?.[game]?.checkGameSettings ?? true
                       }
                     />
-                    Check saved filter selection
+                    {tr("Check saved filter selection")}
                   </label>
                 </div>
               </fieldset>
             ),
         )}
         <fieldset>
-          <legend>Health and notifications</legend>
+          <legend>{tr("Health and notifications")}</legend>
           <div className="form-grid">
             <Numeric
               name="sourceInterval"
-              label="Detector check interval (seconds)"
+              label={tr("Detector check interval (seconds)")}
               range={health.properties.sourceIntervalSec}
               value={current?.health?.sourceIntervalSec}
             />
             <Numeric
               name="iniInterval"
-              label="Saved selection check interval (seconds)"
+              label={tr("Saved selection check interval (seconds)")}
               range={health.properties.gameSettingsIntervalSec}
               value={current?.health?.gameSettingsIntervalSec}
             />
             <Numeric
               name="interval"
-              label="Target check interval (seconds)"
+              label={tr("Target check interval (seconds)")}
               range={interval}
               value={current?.health?.targetIntervalSec}
             />
             <Numeric
               name="probe"
-              label="Probe timeout (ms)"
+              label={tr("Probe timeout (ms)")}
               range={health.properties.probeTimeoutMs}
               value={current?.health?.probeTimeoutMs}
             />
             <Numeric
               name="degraded"
-              label="Degraded after failures"
+              label={tr("Degraded after failures")}
               range={health.properties.degradedAfter}
               value={current?.health?.degradedAfter}
             />
             <Numeric
               name="unavailable"
-              label="Unavailable after failures"
+              label={tr("Unavailable after failures")}
               range={health.properties.unavailableAfter}
               value={current?.health?.unavailableAfter}
             />
             <Numeric
               name="initial"
-              label="First health retry (seconds)"
+              label={tr("First health retry (seconds)")}
               range={health.properties.backoffInitialSec}
               value={current?.health?.backoffInitialSec}
             />
             <Numeric
               name="maximum"
-              label="Maximum health retry (seconds)"
+              label={tr("Maximum health retry (seconds)")}
               range={health.properties.backoffMaxSec}
               value={current?.health?.backoffMaxSec}
             />
             <Numeric
               name="jitter"
-              label="Retry jitter (%)"
+              label={tr("Retry jitter (%)")}
               range={health.properties.jitterPct}
               value={current?.health?.jitterPct}
             />
@@ -350,7 +357,7 @@ export function Preferences({ config, actions }: Props) {
                   current?.notifications?.deferWhileFullscreen ?? true
                 }
               />
-              Defer notifications in fullscreen
+              {tr("Defer notifications in fullscreen")}
             </label>
             <label className="check">
               <input
@@ -358,18 +365,19 @@ export function Preferences({ config, actions }: Props) {
                 name="events"
                 defaultChecked={current?.notifications?.windowsEventLog ?? true}
               />
-              Use Windows Event Log
+              {tr("Use Windows Event Log")}
             </label>
           </div>
           <p>
-            Set the check interval to 0 to disable periodic probes. Webhooks
-            need a health endpoint.
+            {tr(
+              "Set the check interval to 0 to disable periodic probes. Webhooks need a health endpoint.",
+            )}
           </p>
         </fieldset>
         <fieldset>
-          <legend>Local diagnostic history</legend>
+          <legend>{tr("Local diagnostic history")}</legend>
           <div className="form-grid">
-            <Field label="Detail level">
+            <Field label={tr("Detail level")}>
               <select
                 name="level"
                 defaultValue={current?.app?.logLevel ?? "info"}
@@ -380,13 +388,13 @@ export function Preferences({ config, actions }: Props) {
               </select>
             </Field>
             <Numeric
-              label="Keep logs (days)"
+              label={tr("Keep logs (days)")}
               name="days"
               range={app.properties.logRetentionDays}
               value={current?.app?.logRetentionDays}
             />
             <Numeric
-              label="Total limit (MiB)"
+              label={tr("Total limit (MiB)")}
               name="size"
               range={app.properties.logMaxTotalMiB}
               value={current?.app?.logMaxTotalMiB}
@@ -400,7 +408,7 @@ export function Preferences({ config, actions }: Props) {
               <legend>{target.name}</legend>
               <div className="form-grid">
                 <Numeric
-                  label="Action timeout (ms)"
+                  label={tr("Action timeout (ms)")}
                   name={`timeout${i}`}
                   range={{
                     ...targetFields.timeoutMs,
@@ -411,40 +419,40 @@ export function Preferences({ config, actions }: Props) {
                   value={saved?.timeoutMs}
                 />
                 <Numeric
-                  label="Queue limit"
+                  label={tr("Queue limit")}
                   name={`queue${i}`}
                   range={arbiter.maxQueue}
                   value={saved?.arbiter?.maxQueue}
                 />
                 <Numeric
-                  label="Start deadline (ms)"
+                  label={tr("Start deadline (ms)")}
                   name={`deadline${i}`}
                   range={arbiter.startDeadlineMs}
                   value={saved?.arbiter?.startDeadlineMs}
                 />
                 {supportsParallelism(target.plugin) && (
                   <Numeric
-                    label="Parallel actions"
+                    label={tr("Parallel actions")}
                     name={`parallel${i}`}
                     range={targetFields.parallelism}
                     value={saved?.parallelism}
                   />
                 )}
-                <Field label="Shared resource key">
+                <Field label={tr("Shared resource key")}>
                   <input
                     name={`resource${i}`}
                     defaultValue={saved?.arbiter?.resourceKey ?? ""}
-                    placeholder="Separate resource"
+                    placeholder={tr("Separate resource")}
                   />
                 </Field>
-                <Field label="Check interval override (seconds)">
+                <Field label={tr("Check interval override (seconds)")}>
                   <input
                     type="number"
                     name={`health${i}`}
                     min={0}
                     max={interval.maximum}
                     defaultValue={saved?.healthIntervalSec}
-                    placeholder="Use global interval"
+                    placeholder={tr("Use global interval")}
                   />
                 </Field>
               </div>
@@ -453,7 +461,7 @@ export function Preferences({ config, actions }: Props) {
         })}
         {stale && (
           <p role="alert">
-            Preferences changed elsewhere. Reload before editing.
+            {tr("Preferences changed elsewhere. Reload before editing.")}
           </p>
         )}
         {invalid && <p role="alert">{invalid}</p>}
@@ -470,21 +478,21 @@ export function Preferences({ config, actions }: Props) {
               !actions.can("config.validate")
             }
           >
-            {task.busy ? "Saving…" : "Save preferences"}
+            {task.busy ? tr("Saving…") : tr("Save preferences")}
           </button>
           <button
             type="button"
             disabled={task.busy}
             onClick={() => reset(false)}
           >
-            Reload saved
+            {tr("Reload saved")}
           </button>
           <button
             type="button"
             disabled={task.busy || stale}
             onClick={() => reset(true)}
           >
-            Reset to defaults
+            {tr("Reset to defaults")}
           </button>
         </div>
       </form>

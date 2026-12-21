@@ -5,6 +5,7 @@ import type {
   Game,
   Problem,
 } from "../generated/contracts";
+import { useMessages, useTranslate } from "../shared/language";
 import { renderProblem } from "../shared/messages/catalog";
 import { ErrorNotice, gameNames, Panel, Signal, timeLabel } from "../shared/ui";
 import { useTask } from "../shared/useTask";
@@ -28,6 +29,8 @@ function GameControl({
   method: Operation;
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [confirm, setConfirm] = useState(false);
   const generate = method === "filters.regenerate";
@@ -57,16 +60,21 @@ function GameControl({
           });
         }}
       >
-        {task.busy ? "Working…" : confirm ? "Confirm regeneration" : label}
+        {task.busy
+          ? tr("Working…")
+          : confirm
+            ? tr("Confirm regeneration")
+            : tr(label)}
       </button>
       {confirm && (
         <>
           <p>
-            Replace the generated copy with the saved rules? Your source stays
-            unchanged.
+            {tr(
+              "Replace the generated copy with the saved rules? Your source stays unchanged.",
+            )}
           </p>
           <button type="button" onClick={() => setConfirm(false)}>
-            Cancel
+            {tr("Cancel")}
           </button>
         </>
       )}
@@ -77,6 +85,8 @@ function GameControl({
 }
 
 function Diagnostics({ actions }: { actions: ConfigActions }) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [report, setReport] = useState("");
   return (
@@ -92,14 +102,14 @@ function Diagnostics({ actions }: { actions: ConfigActions }) {
           });
         }}
       >
-        {task.busy ? "Preparing…" : "Export diagnostics"}
+        {task.busy ? tr("Preparing…") : tr("Export diagnostics")}
       </button>
       <ErrorNotice error={task.error} />
       {task.message && <small role="status">{task.message}</small>}
       {report && (
         <textarea
           className="small-code"
-          aria-label="Redacted diagnostics"
+          aria-label={tr("Redacted diagnostics")}
           value={report}
           readOnly
           onFocus={(event) => event.currentTarget.select()}
@@ -120,17 +130,24 @@ function Problems({
   problems: Problem[];
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const task = useTask();
+  const translations = useMessages();
   const active = problems.filter(({ lifecycle }) => lifecycle === "Active");
   return (
     <Panel
-      title="Problems"
-      tools={<span className="muted">{active.length} active</span>}
+      title={tr("Problems")}
+      tools={
+        <span className="muted">
+          {active.length} {tr("active")}
+        </span>
+      }
     >
       <ErrorNotice error={task.error} />
       {task.message && <small role="status">{task.message}</small>}
       {active.length === 0 ? (
-        <p className="empty">No active problems.</p>
+        <p className="empty">{tr("No active problems.")}</p>
       ) : (
         <ul className="problem-list">
           {active.map((problem) => {
@@ -145,11 +162,12 @@ function Problems({
               problem.code,
               problem.severity,
               problem.details,
+              translations,
             );
             return (
               <li key={problem.id}>
                 <Signal
-                  text={message.severity}
+                  text={tr(message.severity)}
                   tone={problem.severity === "Warning" ? "warning" : "error"}
                 />
                 <div>
@@ -178,7 +196,7 @@ function Problems({
                               type="button"
                               onClick={openSetup}
                             >
-                              Review filters
+                              {tr("Review filters")}
                             </button>
                           );
                         case "SelectFolder":
@@ -188,7 +206,7 @@ function Problems({
                               type="button"
                               onClick={openSetup}
                             >
-                              Choose folder
+                              {tr("Choose folder")}
                             </button>
                           );
                         case "ReplaceSecret":
@@ -198,7 +216,7 @@ function Problems({
                               type="button"
                               onClick={openTargets}
                             >
-                              Edit credentials
+                              {tr("Edit credentials")}
                             </button>
                           );
                         case "OpenSettings":
@@ -208,7 +226,9 @@ function Problems({
                               type="button"
                               onClick={game ? openSetup : openTargets}
                             >
-                              {game ? "Review game settings" : "Open settings"}
+                              {game
+                                ? tr("Review game settings")
+                                : tr("Open settings")}
                             </button>
                           );
                         case "Retry":
@@ -243,14 +263,17 @@ function Problems({
                                   })
                                 }
                               >
-                                {task.busy ? "Checking…" : "Check target"}
+                                {task.busy
+                                  ? tr("Checking…")
+                                  : tr("Check target")}
                               </button>
                             );
                           return (
                             <details key={kind}>
-                              <summary>Restart instructions</summary>Exit
-                              FilterLight from the tray, then reopen the
-                              application.
+                              <summary>{tr("Restart instructions")}</summary>
+                              {tr(
+                                "Exit FilterLight from the tray, then reopen the application.",
+                              )}
                             </details>
                           );
                         default:
@@ -260,7 +283,7 @@ function Problems({
                   </div>
                 </div>
                 {problem.acknowledgedAt ? (
-                  <small>Acknowledged</small>
+                  <small>{tr("Acknowledged")}</small>
                 ) : (
                   <button
                     disabled={!actions.can("problems.ack") || task.busy}
@@ -274,7 +297,7 @@ function Problems({
                       })
                     }
                   >
-                    Acknowledge
+                    {tr("Acknowledge")}
                   </button>
                 )}
               </li>
@@ -293,6 +316,8 @@ export function Status({
   openSetup,
   openTargets,
 }: Props) {
+  const tr = useTranslate();
+
   const task = useTask();
   const [confirmLive, setConfirmLive] = useState(false);
   const live = view.summary.mode === "Live";
@@ -323,10 +348,10 @@ export function Status({
     <>
       {critical > 0 && (
         <div className="notice critical" role="alert">
-          <strong>Critical</strong>
+          <strong>{tr("Critical")}</strong>
           <span>
             {critical === 1
-              ? "One critical problem needs attention."
+              ? tr("One critical problem needs attention.")
               : `${critical} critical problems need attention.`}
           </span>
         </div>
@@ -334,19 +359,25 @@ export function Status({
       <ErrorNotice error={task.error} />
       <dl className="readouts">
         <div>
-          <dt>Execution</dt>
+          <dt>{tr("Execution")}</dt>
           <dd>
-            <Signal text={modeName} tone={live ? "good" : "warning"} />
+            <Signal text={tr(modeName)} tone={live ? "good" : "warning"} />
           </dd>
           <small>
-            {live ? "Actions are enabled" : "External actions are suppressed"}
+            {live
+              ? tr("Actions are enabled")
+              : tr("External actions are suppressed")}
           </small>
         </div>
         <div>
-          <dt>Detector</dt>
+          <dt>{tr("Detector")}</dt>
           <dd>
             <Signal
-              text={detectorState === "Healthy" ? "Listening" : detectorState}
+              text={
+                detectorState === "Healthy"
+                  ? tr("Listening")
+                  : tr(detectorState)
+              }
               tone={
                 detectorState === "Healthy"
                   ? "good"
@@ -359,20 +390,22 @@ export function Status({
           <small>{detectorName}</small>
         </div>
         <div>
-          <dt>Targets</dt>
+          <dt>{tr("Targets")}</dt>
           <dd>
             <Signal
-              text={`${readyTargets.length} of ${view.targets.length} healthy`}
+              text={tr("{ready} of {total} healthy")
+                .replace("{ready}", String(readyTargets.length))
+                .replace("{total}", String(view.targets.length))}
               tone={readyTargets.length ? "good" : "muted"}
             />
           </dd>
           <button type="button" className="text-button" onClick={openTargets}>
-            View targets
+            {tr("View targets")}
           </button>
         </div>
       </dl>
       <Panel
-        title="Game and filter"
+        title={tr("Game and filter")}
         tools={
           <button
             type="button"
@@ -380,73 +413,82 @@ export function Status({
             disabled={!config}
             onClick={openSetup}
           >
-            {config?.ui?.wizardCompleted ? "Edit setup" : "Set up FilterLight"}
+            {config?.ui?.wizardCompleted
+              ? tr("Edit setup")
+              : tr("Set up FilterLight")}
           </button>
         }
       >
         {view.games.length === 0 ? (
           <p className="empty">
-            No game configured. Add a game and an item filter to get started.
+            {tr(
+              "No game configured. Add a game and an item filter to get started.",
+            )}
           </p>
         ) : (
           <ul className="game-list">
             {view.games.map(({ game, filter, sessions }) => (
               <li key={game}>
                 <div>
-                  <strong>{gameNames[game] ?? "Unknown game"}</strong>
+                  <strong>{gameNames[game] ?? tr("Unknown game")}</strong>
                   {sessions.length ? (
                     sessions.map((session) => (
                       <small
                         key={`${session.sessionId.pid}/${session.sessionId.processStartTime}`}
                       >
-                        Running · PID {session.sessionId.pid} ·{" "}
+                        {tr("Running · PID")} {session.sessionId.pid} ·{" "}
                         {session.context.zone === "Unknown"
-                          ? "Zone unknown"
+                          ? tr("Zone unknown")
                           : session.context.zone}
                       </small>
                     ))
                   ) : (
-                    <small>No active session</small>
+                    <small>{tr("No active session")}</small>
                   )}
                 </div>
                 <div>
                   <strong>
-                    {config?.filters?.[game]?.generatedName ?? "Item filter"}
+                    {config?.filters?.[game]?.generatedName ??
+                      tr("Item filter")}
                   </strong>
                   {filter.selection === "Other" && (
                     <small>
-                      Another filter is selected. Open setup to review the
-                      source and transfer matching lighting rules.
+                      {tr(
+                        "Another filter is selected. Open setup to review the source and transfer matching lighting rules.",
+                      )}
                     </small>
                   )}
                   {filter.selection === "Ours" && filter.loaded !== "Ours" && (
                     <small>
-                      Generated copy selected. Reload in game to confirm
-                      loading.
+                      {tr(
+                        "Generated copy selected. Reload in game to confirm loading.",
+                      )}
                     </small>
                   )}
                   {filter.selection === "None" && (
                     <small>
-                      No filter selected. Choose the generated copy in game.
+                      {tr(
+                        "No filter selected. Choose the generated copy in game.",
+                      )}
                     </small>
                   )}
                   {config?.filters?.[game]?.source.path && (
                     <small>
-                      Tracked original:{" "}
+                      {tr("Tracked original:")}{" "}
                       {config.filters[game]?.source.path?.split("\\").pop()}
                     </small>
                   )}
                   <small>
-                    Saved selection: {filter.selection} · Loaded:{" "}
-                    {filter.loaded}
+                    {tr("Saved selection:")} {tr(filter.selection)}{" "}
+                    {tr("· Loaded:")} {tr(filter.loaded)}
                   </small>
                   <small>
-                    FilterLight sound:{" "}
+                    {tr("FilterLight sound:")}{" "}
                     {filter.observedOurSound === true
-                      ? "Observed"
+                      ? tr("Observed")
                       : filter.observedOurSound === false
-                        ? "Not observed"
-                        : "Unknown"}
+                        ? tr("Not observed")
+                        : tr("Unknown")}
                   </small>
                 </div>
                 <div className="toolbar">
@@ -481,7 +523,7 @@ export function Status({
                   {detector ? ` · ${detector}` : ""}
                 </span>
                 <Signal
-                  text={health.state}
+                  text={tr(health.state)}
                   tone={health.state === "Healthy" ? "good" : "muted"}
                 />
               </li>
@@ -515,10 +557,10 @@ export function Status({
             }}
           >
             {mode === "Paused"
-              ? "Pause"
+              ? tr("Pause")
               : mode === "LogOnly"
-                ? "Log only"
-                : "Resume live"}
+                ? tr("Log only")
+                : tr("Resume live")}
           </button>
         ))}
         <button
@@ -531,19 +573,20 @@ export function Status({
             })
           }
         >
-          Check health
+          {tr("Check health")}
         </button>
         <Diagnostics actions={actions} />
       </div>
       {confirmLive && (
         <div className="confirm">
           <p>
-            Resume live execution? Matching events can send actions to your
-            targets.
+            {tr(
+              "Resume live execution? Matching events can send actions to your targets.",
+            )}
           </p>
           <div className="toolbar">
             <button type="button" onClick={() => setConfirmLive(false)}>
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="button"
@@ -557,7 +600,7 @@ export function Status({
                 })
               }
             >
-              Confirm live execution
+              {tr("Confirm live execution")}
             </button>
           </div>
         </div>

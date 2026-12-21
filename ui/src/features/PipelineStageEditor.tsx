@@ -1,6 +1,7 @@
 import { useId } from "react";
 import pipelineSchema from "../../../schemas/config/pipeline-config.schema.json";
 import type { PipelineCondition, PipelineStage } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { Field } from "../shared/ui";
 import { LocalClock, weekdays } from "./LocalClock";
 import { eventOptions, gameOptions } from "./pipeline-editor-model";
@@ -86,6 +87,8 @@ export function ConditionEditor({
   change(value: PipelineCondition): void;
   depth?: number;
 }) {
+  const tr = useTranslate();
+
   const suggestions = useId();
   const zones = value["context.zones"];
   const hours = value["time.local"];
@@ -99,7 +102,7 @@ export function ConditionEditor({
   return (
     <div className="pipeline-expression">
       <div className="pipeline-fields">
-        <Field label="Condition">
+        <Field label={tr("Condition")}>
           <select
             value={operator}
             onChange={(event) => {
@@ -124,7 +127,7 @@ export function ConditionEditor({
                   (key === "all" || key === "any" || key === "not")
                 }
               >
-                {label}
+                {tr(label)}
               </option>
             ))}
           </select>
@@ -164,7 +167,7 @@ export function ConditionEditor({
                       })
                     }
                   >
-                    Remove zone
+                    {tr("Remove zone")}
                   </button>
                 )}
               </div>
@@ -174,7 +177,7 @@ export function ConditionEditor({
               disabled={zones.length >= 32}
               onClick={() => change({ "context.zones": [...zones, ""] })}
             >
-              Add zone
+              {tr("Add zone")}
             </button>
           </div>
         )}
@@ -182,14 +185,14 @@ export function ConditionEditor({
           <div>
             <div className="toolbar">
               <LocalClock
-                label="Starts at"
+                label={tr("Starts at")}
                 minute={hours.startMinute}
                 change={(startMinute) =>
                   change({ "time.local": { ...hours, startMinute } })
                 }
               />
               <LocalClock
-                label="Ends at"
+                label={tr("Ends at")}
                 minute={hours.endMinute}
                 change={(endMinute) =>
                   change({ "time.local": { ...hours, endMinute } })
@@ -197,8 +200,9 @@ export function ConditionEditor({
               />
             </div>
             <p className="muted">
-              Select start days or leave blank for every day. Earlier end times
-              cross midnight. Equal times span 24 hours.
+              {tr(
+                "Select start days or leave blank for every day. Earlier end times cross midnight. Equal times span 24 hours.",
+              )}
             </p>
             <div className="toolbar">
               {weekdays.map((day, i) => (
@@ -227,7 +231,7 @@ export function ConditionEditor({
         )}
         {count && (
           <>
-            <Field label="Comparison">
+            <Field label={tr("Comparison")}>
               <select
                 value={count.op}
                 onChange={(event) => {
@@ -239,12 +243,12 @@ export function ConditionEditor({
               >
                 {countComparisons.map(([op, label]) => (
                   <option key={op} value={op}>
-                    {label}
+                    {tr(label)}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="Count threshold">
+            <Field label={tr("Count threshold")}>
               <input
                 type="number"
                 step={1}
@@ -263,13 +267,14 @@ export function ConditionEditor({
               />
             </Field>
             <p className="muted">
-              Each event starts at 1. To count a group, place this IF after
-              Group events and choose “At the end of the window”.
+              {tr(
+                "Each event starts at 1. To count a group, place this IF after Group events and choose “At the end of the window”.",
+              )}
             </p>
           </>
         )}
         {choices.length > 0 && (
-          <Field label="Equals">
+          <Field label={tr("Equals")}>
             <select
               value={String(value[operator])}
               onChange={(event) => {
@@ -281,14 +286,14 @@ export function ConditionEditor({
             >
               {choices.map(({ value, label }) => (
                 <option key={String(value)} value={String(value)}>
-                  {label}
+                  {tr(label)}
                 </option>
               ))}
             </select>
           </Field>
         )}
         {(operator === "context.zone" || operator === "event.name") && (
-          <Field label="Equals">
+          <Field label={tr("Equals")}>
             <input
               list={operator === "context.zone" ? suggestions : undefined}
               value={value[operator] ?? ""}
@@ -306,7 +311,7 @@ export function ConditionEditor({
             // biome-ignore lint/suspicious/noArrayIndexKey: The rows have no local state.
             <div className="pipeline-condition-child" key={index}>
               {index > 0 && (
-                <strong>{operator === "all" ? "AND" : "OR"}</strong>
+                <strong>{operator === "all" ? tr("AND") : tr("OR")}</strong>
               )}
               <ConditionEditor
                 value={child}
@@ -331,7 +336,7 @@ export function ConditionEditor({
                     })
                   }
                 >
-                  Remove condition
+                  {tr("Remove condition")}
                 </button>
               )}
             </div>
@@ -344,7 +349,7 @@ export function ConditionEditor({
               })
             }
           >
-            Add condition
+            {tr("Add condition")}
           </button>
           {depth + 1 < maxDepth && (
             <button
@@ -362,7 +367,7 @@ export function ConditionEditor({
                 })
               }
             >
-              {operator === "all" ? "Add OR group" : "Add AND group"}
+              {operator === "all" ? tr("Add OR group") : tr("Add AND group")}
             </button>
           )}
         </div>
@@ -387,6 +392,8 @@ export function PipelineStageEditor({
   stage: PipelineStage;
   onChange(stage: PipelineStage): void;
 }) {
+  const tr = useTranslate();
+
   const maxThrottle =
     pipelineSchema.definitions.throttleStage.properties.throttleMs.maximum;
   switch (stage.use) {
@@ -397,7 +404,7 @@ export function PipelineStageEditor({
             value={stage.if ?? { "context.isTown": false }}
             change={(condition) => onChange({ ...stage, if: condition })}
           />
-          <Field label="When context is unknown">
+          <Field label={tr("When context is unknown")}>
             <select
               value={stage.unknownContext ?? "skip"}
               onChange={(event) =>
@@ -408,8 +415,8 @@ export function PipelineStageEditor({
                 })
               }
             >
-              <option value="skip">Skip this run</option>
-              <option value="pass">Continue this run</option>
+              <option value="skip">{tr("Skip this run")}</option>
+              <option value="pass">{tr("Continue this run")}</option>
             </select>
           </Field>
         </>
@@ -418,7 +425,7 @@ export function PipelineStageEditor({
       return (
         <>
           <div className="pipeline-fields">
-            <Field label="Window (ms)">
+            <Field label={tr("Window (ms)")}>
               <input
                 type="number"
                 min={0}
@@ -435,7 +442,7 @@ export function PipelineStageEditor({
                 }
               />
             </Field>
-            <Field label="When to continue">
+            <Field label={tr("When to continue")}>
               <select
                 value={stage.edge}
                 onChange={(event) =>
@@ -448,8 +455,10 @@ export function PipelineStageEditor({
                   })
                 }
               >
-                <option value="leading">On the first event</option>
-                <option value="trailing">At the end of the window</option>
+                <option value="leading">{tr("On the first event")}</option>
+                <option value="trailing">
+                  {tr("At the end of the window")}
+                </option>
               </select>
             </Field>
           </div>
@@ -464,15 +473,17 @@ export function PipelineStageEditor({
                 })
               }
             />
-            Group each event name separately
+            {tr("Group each event name separately")}
           </label>
-          <p className="muted">Use 10–10,000 ms or 0 to turn grouping off.</p>
+          <p className="muted">
+            {tr("Use 10–10,000 ms or 0 to turn grouping off.")}
+          </p>
         </>
       );
     case "throttle":
       return (
         <>
-          <Field label="Cooldown scope">
+          <Field label={tr("Cooldown scope")}>
             <select
               value={stage.cooldownScope ?? "interval"}
               onChange={(event) => {
@@ -488,13 +499,13 @@ export function PipelineStageEditor({
                 });
               }}
             >
-              <option value="interval">Time interval</option>
-              <option value="zone">Once per zone visit</option>
-              <option value="session">Once per game session</option>
+              <option value="interval">{tr("Time interval")}</option>
+              <option value="zone">{tr("Once per zone visit")}</option>
+              <option value="session">{tr("Once per game session")}</option>
             </select>
           </Field>
           {stage.cooldownScope === "zone" ? (
-            <Field label="When zone is unknown">
+            <Field label={tr("When zone is unknown")}>
               <select
                 value={stage.unknownContext ?? "skip"}
                 onChange={(event) =>
@@ -505,13 +516,15 @@ export function PipelineStageEditor({
                   })
                 }
               >
-                <option value="skip">Skip this run</option>
-                <option value="pass">Continue without a cooldown</option>
+                <option value="skip">{tr("Skip this run")}</option>
+                <option value="pass">
+                  {tr("Continue without a cooldown")}
+                </option>
               </select>
             </Field>
           ) : (
             stage.cooldownScope !== "session" && (
-              <Field label="Minimum interval between runs (ms)">
+              <Field label={tr("Minimum interval between runs (ms)")}>
                 <input
                   type="number"
                   min={0}
@@ -530,7 +543,7 @@ export function PipelineStageEditor({
               </Field>
             )
           )}
-          <Field label="Shared cooldown name (optional)">
+          <Field label={tr("Shared cooldown name (optional)")}>
             <input
               value={stage.sharedCooldown ?? ""}
               onChange={(e) =>
@@ -552,12 +565,12 @@ export function PipelineStageEditor({
                 })
               }
             />
-            Separate cooldown per event name
+            {tr("Separate cooldown per event name")}
           </label>
           <p className="muted">
-            Use the same name, scope and grouping across pipelines to share a
-            cooldown. The first run claims it even if a later action fails.
-            Intervals allow up to 24 hours. Zero disables the interval.
+            {tr(
+              "Use the same name, scope and grouping across pipelines to share a cooldown. The first run claims it even if a later action fails. Intervals allow up to 24 hours. Zero disables the interval.",
+            )}
           </p>
         </>
       );

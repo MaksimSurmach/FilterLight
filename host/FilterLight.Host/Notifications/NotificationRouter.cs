@@ -24,7 +24,7 @@ internal enum HostProblem
 internal sealed record NotificationEpisode(string Id, RenderedMessage Message, IReadOnlyList<string> Actions);
 internal sealed record NotificationTray(int Count, Severity Severity, string Mode, IReadOnlyList<string> Games,
     DateTimeOffset? LatestEventAt, string? LatestEventName);
-internal sealed record NotificationView(NotificationTray Tray, IReadOnlyList<NotificationEpisode> Critical, bool GameFullscreen, HistoryOptions History);
+internal sealed record NotificationView(NotificationTray Tray, IReadOnlyList<NotificationEpisode> Critical, bool GameFullscreen, HistoryOptions History, AppLanguage Language);
 
 internal sealed class NotificationRouter
 {
@@ -32,6 +32,7 @@ internal sealed class NotificationRouter
     private readonly IForegroundWindow foreground;
     private readonly IEventSink events;
     private readonly IMessageCatalog catalog;
+    private AppLanguage? language;
     private bool eventLogUnavailable;
     private bool reportedEventLogUnavailable;
 
@@ -57,6 +58,9 @@ internal sealed class NotificationRouter
         }
 
         JsonElement response = await call("notifications.poll", fields, ct).ConfigureAwait(false);
+        string? setting = GameSettings.Text(response, "language");
+        if (language?.Code != AppLanguage.Resolve(setting, System.Globalization.CultureInfo.CurrentUICulture.Name))
+            language = new AppLanguage(setting, catalog);
         var critical = response.GetProperty("critical"u8).EnumerateArray()
             .Where(item => ParseSeverity(item) == Severity.Critical)
             .Select(Render)
@@ -95,7 +99,7 @@ internal sealed class NotificationRouter
         return new NotificationView(
             ReadTray(response.GetProperty("tray"u8)),
             critical,
-            response.GetProperty("gameFullscreen"u8).GetBoolean(), HistoryOptions.Read(GameSettings.Property(response, "history")));
+            response.GetProperty("gameFullscreen"u8).GetBoolean(), HistoryOptions.Read(GameSettings.Property(response, "history")), language);
     }
 
     internal async Task ReportAsync(HostProblem kind, bool active, CancellationToken ct)
@@ -123,7 +127,7 @@ internal sealed class NotificationRouter
         string[] actions = item.GetProperty("actions"u8).EnumerateArray()
             .Select(action => RequiredString(action, "kind"))
             .ToArray();
-        return new NotificationEpisode(id, catalog.Render(code, severity, details), actions);
+        return new NotificationEpisode(id, (language?.Messages ?? catalog).Render(code, severity, details), actions);
     }
 
     private static NotificationTray ReadTray(JsonElement tray)

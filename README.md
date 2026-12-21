@@ -6,6 +6,12 @@ Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light w
 
 The unsigned preview runs as a standard Windows user. The EXE includes the .NET runtime, Rust core and dashboard. The dashboard opens in WebView2 or falls back to your default browser. Live game detection and physical device behavior still need verification on your setup.
 
+**Testing 0.5 from source?** See the [preview guide](docs/testing/preview-05.md).
+This branch adds a language selector, filter comparison, IF/ELSE, a draft simulator,
+a device inventory with Home Assistant scenes and scripts, and recent activity summaries.
+The public download above remains 0.4. Use a separate test profile before trying a newer
+configuration with an older build.
+
 **New in 0.4** — Trigger rules on game start, exit, death and zone changes. Use Settings to find devices, tune detection and review recorded activity. [Set up OBS](plugins/obs/README.md) to switch scenes, show a source or save a replay on the same PC.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -154,7 +160,7 @@ Checked items work in the current code. Items with a version number are approved
 - Drop history that survives a restart, and a session summary
 - Zone and death detection for game clients in other languages
 - More ready-made recipes: death turns the light red, hideout restores the scene
-- Russian translation and a light theme
+- Review localized terminology with native speakers and add a light theme
 - Discord, Telegram and ntfy presets on top of the webhook target
 - Direct Tuya LAN control, after the [experiment](docs/testing/tuya-spike.md) passes on real hardware
 - Govee, Nanoleaf, LIFX and Yeelight, based on demand

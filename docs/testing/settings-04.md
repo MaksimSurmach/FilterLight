@@ -26,7 +26,7 @@ Open **Settings → Preferences**. Numeric inputs show limits and defaults in th
 
 Keep v1 documents readable. Preferences preserves the following legacy fields and offers no misleading controls. In the next schema migration, show a preview, retain the previous document for rollback and apply only after validation.
 
-- Remove app.language while only English is available. Preserve the choice in the backup for future translations.
+- Superseded in 0.5. The language selector now saves app.language and supports automatic selection and an English fallback.
 - Remove connectTimeoutMs as a separate user setting. Today it constrains validation against timeoutMs but does not impose a separate connection deadline. Keep the existing overall timeout and warn when the two differ.
 - Drop retryCount and retryDelayMs with a visible migration note if configured. Generic action retransmission is unsupported. Unknown delivery must never cause an automatic retry.
 

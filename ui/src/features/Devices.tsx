@@ -8,6 +8,7 @@ import type {
   TargetConfig,
   WledCapabilities,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, Panel, pluginNames } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
@@ -83,6 +84,8 @@ function Inventory({
   openTargets,
   openPipelines,
 }: Props) {
+  const tr = useTranslate();
+
   const [results, setResults] = useState<Record<string, Result>>({});
   const [service, setService] = useState<Service>("home-assistant");
   const [ignored, setIgnored] = useState<string[]>([]);
@@ -242,11 +245,11 @@ function Inventory({
   }
   const current = devices.find((d) => d.key === active);
   return (
-    <Panel title="Devices">
+    <Panel title={tr("Devices")}>
       <p>
-        Saved connections are shown below. Search reads device lists from your
-        enabled Home Assistant, OBS and WLED targets. No effects are sent.
-        Searches and ignored entries reset when you leave or save changes.
+        {tr(
+          "Saved connections are shown below. Search reads device lists from your enabled Home Assistant, OBS and WLED targets. No effects are sent. Searches and ignored entries reset when you leave or save changes.",
+        )}
       </p>
       <div className="toolbar">
         <button
@@ -257,14 +260,14 @@ function Inventory({
           }
           onClick={() => void task.run(refresh)}
         >
-          Search again
+          {tr("Search again")}
         </button>
         <button type="button" onClick={openTargets}>
-          Manage targets
+          {tr("Manage targets")}
         </button>
       </div>
       <div className="toolbar">
-        <Field label="Local service">
+        <Field label={tr("Local service")}>
           <select
             value={service}
             onChange={(e) => {
@@ -275,7 +278,7 @@ function Inventory({
           >
             <option value="home-assistant">Home Assistant</option>
             <option value="wled">WLED</option>
-            <option value="hue">Hue bridge</option>
+            <option value="hue">{tr("Hue bridge")}</option>
           </select>
         </Field>
         <button
@@ -283,14 +286,19 @@ function Inventory({
           disabled={task.busy || !actions.can("discovery.scan")}
           onClick={() => void task.run(local)}
         >
-          Search local network
+          {tr("Search local network")}
         </button>
       </div>
       <small>
-        Allow ten seconds between local searches. Verify addresses before adding
-        targets. A device can appear through more than one connection.
+        {tr(
+          "Allow ten seconds between local searches. Verify addresses before adding targets. A device can appear through more than one connection.",
+        )}
       </small>
-      {task.busy && <p role="status">Searching {progress}…</p>}
+      {task.busy && (
+        <p role="status">
+          {tr("Searching")} {progress}…
+        </p>
+      )}
       {Object.entries(results).map(([key, r]) => (
         <div key={key} role="status">
           {key.startsWith("saved/")
@@ -298,31 +306,31 @@ function Inventory({
             : key}{" "}
           · {r.time} ·{" "}
           {r.error
-            ? "Search failed"
+            ? tr("Search failed")
             : r.wled
-              ? "Controller checked"
+              ? tr("Controller checked")
               : `${r.devices.length} found`}
-          {r.truncated && " · Partial list"}
+          {r.truncated && tr(" · Partial list")}
           <ErrorNotice error={r.error} />
           {r.missing.length > 0 && (
             <p className="notice warning">
-              No longer listed by this source: {r.missing.join(", ")}. Check the
-              address and pipeline bindings.
+              {tr("No longer listed by this source:")} {r.missing.join(", ")}
+              {tr(". Check the address and pipeline bindings.")}
             </p>
           )}
         </div>
       ))}
       <div className="toolbar">
-        <Field label="Find a device">
+        <Field label={tr("Find a device")}>
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </Field>
-        <Field label="Device type">
+        <Field label={tr("Device type")}>
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">All types</option>
+            <option value="">{tr("All types")}</option>
             {[
               ...new Set(
                 found
@@ -335,9 +343,9 @@ function Inventory({
             ))}
           </select>
         </Field>
-        <Field label="Support">
+        <Field label={tr("Support")}>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All devices</option>
+            <option value="">{tr("All devices")}</option>
             {["Supported", "Via Home Assistant", "Unknown", "Unsupported"].map(
               (s) => (
                 <option key={s}>{s}</option>
@@ -351,11 +359,11 @@ function Inventory({
             checked={showIgnored}
             onChange={(e) => setShowIgnored(e.currentTarget.checked)}
           />
-          Show ignored
+          {tr("Show ignored")}
         </label>
       </div>
       {!devices.length && (
-        <p>No devices match. Check your targets or search again.</p>
+        <p>{tr("No devices match. Check your targets or search again.")}</p>
       )}
       <ul className="device-list">
         {devices.map((d) => {
@@ -374,18 +382,24 @@ function Inventory({
             <li key={d.key} aria-label={d.name}>
               <strong>{d.name}</strong> · {d.type} · {d.source}
               <p>
-                {d.status} · {d.availability} {d.entity?.entityId}
+                {tr(d.status)} · {tr(d.availability)} {d.entity?.entityId}
               </p>
               {d.wled && (
                 <p>
-                  Segments: {d.wled.segments} ·{" "}
+                  {tr("Segments:")} {d.wled.segments} ·{" "}
                   {d.wled.restore
-                    ? "Restore available"
-                    : "Effects blocked. Use one active RGB segment with ID 0. Stop streaming, presets, playlists and nightlight, then search again."}
+                    ? tr("Restore available")
+                    : tr(
+                        "Effects blocked. Use one active RGB segment with ID 0. Stop streaming, presets, playlists and nightlight, then search again.",
+                      )}
                 </p>
               )}
               {d.effects.length > 0 && <p>{d.effects.join(", ")}</p>}
-              {use.length > 0 && <p>Used by {use.join(", ")}</p>}
+              {use.length > 0 && (
+                <p>
+                  {tr("Used by")} {use.join(", ")}
+                </p>
+              )}
               <div className="toolbar">
                 {d.target &&
                   d.effects.length > 0 &&
@@ -405,8 +419,8 @@ function Inventory({
                       }}
                     >
                       {d.entity?.kind === "scene" || d.entity?.kind === "script"
-                        ? "Create alert"
-                        : "Test or create alert"}
+                        ? tr("Create alert")
+                        : tr("Test or create alert")}
                     </button>
                   )}
                 {d.entity &&
@@ -423,7 +437,7 @@ function Inventory({
                         );
                       }}
                     >
-                      Create native flash alert
+                      {tr("Create native flash alert")}
                     </button>
                   )}
                 <button
@@ -437,7 +451,7 @@ function Inventory({
                     );
                   }}
                 >
-                  {hidden ? "Undo ignore" : "Ignore"}
+                  {hidden ? tr("Undo ignore") : tr("Ignore")}
                 </button>
               </div>
               {current === d && d.target && (

@@ -194,6 +194,7 @@ internal sealed class Desktop : IDisposable
             webviewReported = webviewFailed;
         }
         var view = await notifications.PollAsync(!focus.Waiting, ct).ConfigureAwait(true);
+        tray.SetLanguage(view.Language);
         var status = view.Tray;
         historyFailed = !await history.RecordAsync(status, view.History, ct).ConfigureAwait(true);
         if (!Enum.TryParse<ModeEnum>(status.Mode, true, out var mode)) mode = ModeEnum.Paused;

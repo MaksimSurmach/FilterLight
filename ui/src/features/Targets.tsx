@@ -9,6 +9,7 @@ import type {
   TargetConfig,
   TargetView,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import {
   ErrorNotice,
   Field,
@@ -42,8 +43,10 @@ const pluginKeys = [
   "obs",
 ] as const;
 function LightSteps({ step }: { step: number }) {
+  const tr = useTranslate();
+
   return (
-    <ol className="light-steps" aria-label="Lighting setup">
+    <ol className="light-steps" aria-label={tr("Lighting setup")}>
       {["Connect", "Check lights", "Preview"].map((label, index) => (
         <li key={label} aria-current={step === index ? "step" : undefined}>
           <span>{step > index ? "✓" : index + 1}</span> {label}
@@ -79,6 +82,8 @@ function TargetTest({
   manifest?: PluginManifest;
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const suggested = defaultAction(target.plugin);
   const choices = manifest?.actions ?? [{ id: suggested.id }];
   const initial =
@@ -117,7 +122,7 @@ function TargetTest({
     target.plugin === "home-assistant" && actions.can("plugins.discover");
   if (target.plugin === "wled")
     return (
-      <Panel title="WLED effects">
+      <Panel title={tr("WLED effects")}>
         <div className="event-controls">
           <LedEditor
             revision={revision}
@@ -129,7 +134,7 @@ function TargetTest({
       </Panel>
     );
   return (
-    <Panel title={discover ? "Home Assistant lighting" : "Test action"}>
+    <Panel title={discover ? tr("Home Assistant lighting") : tr("Test action")}>
       {discover && <LightSteps step={action === ledAction || strip ? 2 : 1} />}
       <div className="event-controls">
         {target.plugin === "home-assistant" && (
@@ -157,15 +162,15 @@ function TargetTest({
             className="text-button"
             onClick={() => setManual(true)}
           >
-            Choose an action manually
+            {tr("Choose an action manually")}
           </button>
         ) : (
           <>
             <p className="muted">
-              Send one action to {target.name} using its saved connection
-              settings.
+              {tr("Send one action to")} {target.name}{" "}
+              {tr("using its saved connection settings.")}
             </p>
-            <Field label="Action">
+            <Field label={tr("Action")}>
               <select
                 value={action}
                 disabled={task.busy}
@@ -179,7 +184,7 @@ function TargetTest({
                 {choices.map(({ id }) => (
                   <option key={`form-${id}`} value={id}>
                     {id === ledAction
-                      ? "LED flash"
+                      ? tr("LED flash")
                       : (miBoxerAction(target.plugin, id)?.name ??
                         (obs ? actionLabel(id) : id))}
                   </option>
@@ -233,7 +238,7 @@ function TargetTest({
                     <p className="muted">{strip.hint}</p>
                     {params && (
                       <details>
-                        <summary>Pipeline action JSON</summary>
+                        <summary>{tr("Pipeline action JSON")}</summary>
                         <pre>
                           {textValue({
                             target: target.id,
@@ -245,7 +250,7 @@ function TargetTest({
                     )}
                   </>
                 ) : (
-                  <Field label="Action parameters (JSON)">
+                  <Field label={tr("Action parameters (JSON)")}>
                     <textarea
                       className="small-code"
                       value={params}
@@ -261,7 +266,7 @@ function TargetTest({
                     disabled={!available}
                     onClick={() => setConfirm(true)}
                   >
-                    Test Action
+                    {tr("Test Action")}
                   </button>
                 </div>
                 {confirm &&
@@ -276,7 +281,7 @@ function TargetTest({
                       </p>
                       <div className="toolbar">
                         <button type="button" onClick={() => setConfirm(false)}>
-                          Cancel
+                          {tr("Cancel")}
                         </button>
                         <button
                           type="button"
@@ -306,7 +311,7 @@ function TargetTest({
                             })
                           }
                         >
-                          Confirm Test Action
+                          {tr("Confirm Test Action")}
                         </button>
                       </div>
                     </div>
@@ -328,7 +333,7 @@ function TargetTest({
                         })
                       }
                     >
-                      Refresh test trace
+                      {tr("Refresh test trace")}
                     </button>
                     <Trace trace={trace} test actions={actions} />
                   </>
@@ -359,6 +364,8 @@ function TargetForm({
   actions: ConfigActions;
   onSaved(target: TargetConfig, revision: number): void;
 }) {
+  const tr = useTranslate();
+
   const [base, setBase] = useState(config);
   // The form is keyed by selection. Refreshing must never turn an edit into an insert.
   const [editing] = useState(!!original);
@@ -421,7 +428,7 @@ function TargetForm({
         !editing &&
         (draft.plugin === "home-assistant" || draft.plugin === "wled")
           ? `Connect ${pluginNames[draft.plugin]}`
-          : "Target details"
+          : tr("Target details")
       }
       tools={
         health && (
@@ -437,14 +444,17 @@ function TargetForm({
         actions.can("plugins.discover") && <LightSteps step={0} />}
       {removed && (
         <p className="notice warning" role="alert">
-          This target was removed. Select another target or choose Add target.
+          {tr(
+            "This target was removed. Select another target or choose Add target.",
+          )}
         </p>
       )}
       {!removed && conflict && (
         <div className="notice warning" role="alert">
           <span>
-            The saved revision changed. Refresh and review your settings before
-            saving.
+            {tr(
+              "The saved revision changed. Refresh and review your settings before saving.",
+            )}
           </span>
           <button
             type="button"
@@ -456,7 +466,7 @@ function TargetForm({
               })
             }
           >
-            Refresh revision
+            {tr("Refresh revision")}
           </button>
         </div>
       )}
@@ -527,10 +537,11 @@ function TargetForm({
                 }}
               />
               <details className="light-setup">
-                <summary>Set up a Philips Hue bridge</summary>
+                <summary>{tr("Set up a Philips Hue bridge")}</summary>
                 <p className="muted">
-                  Add the bridge in Home Assistant and connect to Home Assistant
-                  here.
+                  {tr(
+                    "Add the bridge in Home Assistant and connect to Home Assistant here.",
+                  )}
                 </p>
                 <ServerSearch actions={actions} service="hue" />
               </details>
@@ -549,7 +560,7 @@ function TargetForm({
               }}
             />
           )}
-          <Field label="Name">
+          <Field label={tr("Name")}>
             <input
               required
               value={draft.name}
@@ -560,7 +571,7 @@ function TargetForm({
               maxLength={100}
             />
           </Field>
-          <Field label="Target ID">
+          <Field label={tr("Target ID")}>
             <input
               required
               value={draft.id}
@@ -572,7 +583,7 @@ function TargetForm({
               }
             />
           </Field>
-          <Field label="Integration">
+          <Field label={tr("Integration")}>
             <select
               value={draft.plugin}
               disabled={busy || editing}
@@ -606,12 +617,12 @@ function TargetForm({
                 disabled={busy}
                 onChange={(event) => setPrivateUrl(event.currentTarget.checked)}
               />{" "}
-              Store webhook URL as a secret
+              {tr("Store webhook URL as a secret")}
             </label>
           )}
           {draft.plugin === "obs" ? (
             <div>
-              <Field label="OBS WebSocket port">
+              <Field label={tr("OBS WebSocket port")}>
                 <input
                   type="number"
                   required
@@ -632,14 +643,14 @@ function TargetForm({
                 />
               </Field>
               <small>
-                Enable the OBS WebSocket server with authentication on this PC.
-                Only loopback connections are supported. FilterLight sends
-                commands and reads scene names, never video.
+                {tr(
+                  "Enable the OBS WebSocket server with authentication on this PC. Only loopback connections are supported. FilterLight sends commands and reads scene names, never video.",
+                )}
               </small>
             </div>
           ) : draft.plugin === "mqtt" ? (
             <>
-              <Field label="Broker host">
+              <Field label={tr("Broker host")}>
                 <input
                   required
                   value={draft.config.broker ?? ""}
@@ -656,7 +667,7 @@ function TargetForm({
                   }
                 />
               </Field>
-              <Field label="Port (optional)">
+              <Field label={tr("Port (optional)")}>
                 <input
                   type="number"
                   min={1}
@@ -676,7 +687,7 @@ function TargetForm({
                   }
                 />
               </Field>
-              <Field label="Username (optional)">
+              <Field label={tr("Username (optional)")}>
                 <input
                   value={draft.config.username ?? ""}
                   disabled={busy}
@@ -706,12 +717,12 @@ function TargetForm({
                     })
                   }
                 />{" "}
-                Use TLS
+                {tr("Use TLS")}
               </label>
             </>
           ) : draft.plugin === "wled" ? (
             <div>
-              <Field label="WLED IPv4 address">
+              <Field label={tr("WLED IPv4 address")}>
                 <input
                   required
                   value={draft.config.address ?? ""}
@@ -727,7 +738,7 @@ function TargetForm({
                 />
               </Field>
               <small className="muted">
-                Use your controller’s private IPv4 address.
+                {tr("Use your controller’s private IPv4 address.")}
               </small>
             </div>
           ) : (
@@ -735,8 +746,8 @@ function TargetForm({
               <Field
                 label={
                   draft.plugin === "webhook"
-                    ? "Public webhook endpoint"
-                    : "Home Assistant endpoint"
+                    ? tr("Public webhook endpoint")
+                    : tr("Home Assistant endpoint")
                 }
               >
                 <input
@@ -779,8 +790,10 @@ function TargetForm({
               </Field>
               <small>
                 {stored
-                  ? "Secret is stored in the credential store."
-                  : "A new value is stored as a credential. Configuration keeps its reference."}
+                  ? tr("Secret is stored in the credential store.")
+                  : tr(
+                      "A new value is stored as a credential. Configuration keeps its reference.",
+                    )}
               </small>
             </div>
           )}
@@ -793,12 +806,12 @@ function TargetForm({
                 setDraft({ ...draft, enabled: event.currentTarget.checked })
               }
             />{" "}
-            Target enabled
+            {tr("Target enabled")}
           </label>
         </div>
         <div className="panel-footer">
           <button type="submit" className="primary" disabled={!canSave}>
-            Save target
+            {tr("Save target")}
           </button>
           <button
             type="button"
@@ -812,7 +825,7 @@ function TargetForm({
               })
             }
           >
-            Validate target
+            {tr("Validate target")}
           </button>
           {original && (
             <button
@@ -827,7 +840,7 @@ function TargetForm({
                 })
               }
             >
-              Check health
+              {tr("Check health")}
             </button>
           )}
         </div>
@@ -851,6 +864,8 @@ export function Targets({
   manifests: PluginManifest[];
   actions: ConfigActions;
 }) {
+  const tr = useTranslate();
+
   const [id, setId] = useState(
     (lighting
       ? config.targets.find(
@@ -874,7 +889,7 @@ export function Targets({
     if (
       dirty &&
       base === config &&
-      !window.confirm("Discard unsaved target edits?")
+      !window.confirm(tr("Discard unsaved target edits?"))
     )
       return;
     setId(next);
@@ -890,7 +905,7 @@ export function Targets({
   return (
     <div className="split targets-layout">
       <Panel
-        title="Targets"
+        title={tr("Targets")}
         tools={
           <button
             type="button"
@@ -900,12 +915,12 @@ export function Targets({
               setSavedRevision(undefined);
             }}
           >
-            Add target
+            {tr("Add target")}
           </button>
         }
       >
         {!config.targets.length && (
-          <p className="empty">No manual targets configured.</p>
+          <p className="empty">{tr("No manual targets configured.")}</p>
         )}
         <AutomationList
           kind="targets"
@@ -920,12 +935,12 @@ export function Targets({
       <div className="stack">
         {alertSaved && (
           <p role="status" className="feedback">
-            Alert saved. Open Pipelines to review or edit the rule.
+            {tr("Alert saved. Open Pipelines to review or edit the rule.")}
           </p>
         )}
         {savedRevision !== undefined && (
           <p role="status" className="feedback">
-            Target saved.
+            {tr("Target saved.")}
           </p>
         )}
         {current && selected && selected.enabled !== false && (
@@ -947,7 +962,9 @@ export function Targets({
           <div onChangeCapture={() => setDirty(true)}>
             {duplicate && (
               <p>
-                New disabled copy. Enter any required credentials before saving.
+                {tr(
+                  "New disabled copy. Enter any required credentials before saving.",
+                )}
               </p>
             )}
             <TargetForm

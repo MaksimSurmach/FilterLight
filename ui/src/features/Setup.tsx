@@ -8,16 +8,16 @@ import type {
   Game,
   GameConfig,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import { ErrorNotice, Field, gameNames, Panel } from "../shared/ui";
 import { useTask } from "../shared/useTask";
+import { type BindingReview, reviewBindings } from "./CoverageWizard";
 import {
   type ConfigActions,
   patchConfig,
   validateConfig,
 } from "./configuration";
-
-import { reviewBindings, type BindingReview } from "./CoverageWizard";
-import { GameFinder, type GameChoice } from "./GameFinder";
+import { type GameChoice, GameFinder } from "./GameFinder";
 import { PatchSuggestions } from "./PatchSuggestions";
 
 type Props = {
@@ -61,6 +61,8 @@ export function Setup({
   openPipelines,
   close,
 }: Props) {
+  const tr = useTranslate();
+
   const [base, setBase] = useState(config);
   const [game, setGame] = useState<Game>(
     config.games.poe1 || !config.games.poe2 ? "poe1" : "poe2",
@@ -255,15 +257,15 @@ export function Setup({
         applyPaths={applyPaths}
       />
       {actions.can("plugins.discover") && (
-        <Panel title="Home Assistant & MiBoxer">
+        <Panel title={tr("Home Assistant & MiBoxer")}>
           <div className="event-controls">
             <p>
-              Find Home Assistant, connect your account and check which lights
-              support color, flash and restoration. You can do this before
-              choosing a game.
+              {tr(
+                "Find Home Assistant, connect your account and check which lights support color, flash and restoration. You can do this before choosing a game.",
+              )}
             </p>
             <button type="button" className="outline" onClick={openLighting}>
-              Set up lights
+              {tr("Set up lights")}
             </button>
           </div>
         </Panel>
@@ -276,8 +278,9 @@ export function Setup({
       {(stale || task.error?.code === "config.revision_conflict") && (
         <div className="notice warning" role="alert">
           <span>
-            Setup changed in another session. Refresh, then review the paths and
-            bindings before saving.
+            {tr(
+              "Setup changed in another session. Refresh, then review the paths and bindings before saving.",
+            )}
           </span>
           <button
             type="button"
@@ -293,20 +296,20 @@ export function Setup({
               })
             }
           >
-            Refresh revision
+            {tr("Refresh revision")}
           </button>
         </div>
       )}
       <Panel
-        title="Game paths"
+        title={tr("Game paths")}
         tools={
           <button type="button" onClick={close}>
-            Back to status
+            {tr("Back to status")}
           </button>
         }
       >
         <div className="form-grid">
-          <Field label="Game">
+          <Field label={tr("Game")}>
             <select
               value={game}
               disabled={busy}
@@ -323,11 +326,11 @@ export function Setup({
               ))}
             </select>
           </Field>
-          <Field label="Game installation folder">
+          <Field label={tr("Game installation folder")}>
             <input
               spellCheck={false}
               value={paths.installPath ?? ""}
-              placeholder="C:\Games\Path of Exile"
+              placeholder={tr("C:\\Games\\Path of Exile")}
               disabled={busy}
               onChange={(event) =>
                 setPaths({
@@ -337,11 +340,13 @@ export function Setup({
               }
             />
           </Field>
-          <Field label="My Games folder">
+          <Field label={tr("My Games folder")}>
             <input
               spellCheck={false}
               value={paths.myGamesPath ?? ""}
-              placeholder="C:\Users\…\Documents\My Games\Path of Exile"
+              placeholder={tr(
+                "C:\\Users\\…\\Documents\\My Games\\Path of Exile",
+              )}
               disabled={busy}
               onChange={(event) =>
                 setPaths({
@@ -351,7 +356,7 @@ export function Setup({
               }
             />
           </Field>
-          <Field label="Client log path (optional)">
+          <Field label={tr("Client log path (optional)")}>
             <input
               spellCheck={false}
               value={paths.logPath ?? ""}
@@ -364,7 +369,7 @@ export function Setup({
               }
             />
           </Field>
-          <Field label="Game settings INI path (optional)">
+          <Field label={tr("Game settings INI path (optional)")}>
             <input
               spellCheck={false}
               value={paths.iniPath ?? ""}
@@ -379,9 +384,9 @@ export function Setup({
           </Field>
         </div>
       </Panel>
-      <Panel title="Item filter">
+      <Panel title={tr("Item filter")}>
         <div className="form-grid">
-          <Field label="Source">
+          <Field label={tr("Source")}>
             <select
               value={filter.source.kind}
               disabled={busy}
@@ -395,16 +400,20 @@ export function Setup({
                 );
               }}
             >
-              <option value="local">Use a local filter</option>
-              <option value="template">Use the FilterLight template</option>
+              <option value="local">{tr("Use a local filter")}</option>
+              <option value="template">
+                {tr("Use the FilterLight template")}
+              </option>
             </select>
           </Field>
           {filter.source.kind === "local" && (
-            <Field label="Original filter path">
+            <Field label={tr("Original filter path")}>
               <input
                 spellCheck={false}
                 value={filter.source.path ?? ""}
-                placeholder="C:\Users\…\My Games\Path of Exile\MyFilter.filter"
+                placeholder={tr(
+                  "C:\\Users\\…\\My Games\\Path of Exile\\MyFilter.filter",
+                )}
                 disabled={busy}
                 onChange={(event) => {
                   changeSource(game, filter, {
@@ -415,7 +424,7 @@ export function Setup({
               />
             </Field>
           )}
-          <Field label="Generated file name">
+          <Field label={tr("Generated file name")}>
             <input
               spellCheck={false}
               value={filter.generatedName}
@@ -444,12 +453,12 @@ export function Setup({
                 })
               }
             />{" "}
-            Automatically rebuild this copy
+            {tr("Automatically rebuild this copy")}
           </label>
           <p>
-            After the first publication, rebuild only when every rule matches
-            exactly. Reload the filter in the game after recovery. An edited
-            copy needs a new output name.
+            {tr(
+              "After the first publication, rebuild only when every rule matches exactly. Reload the filter in the game after recovery. An edited copy needs a new output name.",
+            )}
           </p>
           {Object.entries(soundOptions?.[game] ?? {}).map(([name, option]) => (
             <label key={name}>
@@ -470,7 +479,8 @@ export function Setup({
                   })
                 }
               />{" "}
-              Repair missing or damaged {name} audio from its verified backup
+              {tr("Repair missing or damaged")} {name}{" "}
+              {tr("audio from its verified backup")}
             </label>
           ))}
         </div>
@@ -486,8 +496,12 @@ export function Setup({
                 }
               />{" "}
               {preview
-                ? "Inspect this local filter before replacing the saved bindings. Your settings stay unchanged until you generate the copy."
-                : "Replace the saved bindings only after reviewing the new source. Automatic recovery can reuse exact matches."}
+                ? tr(
+                    "Inspect this local filter before replacing the saved bindings. Your settings stay unchanged until you generate the copy.",
+                  )
+                : tr(
+                    "Replace the saved bindings only after reviewing the new source. Automatic recovery can reuse exact matches.",
+                  )}
             </span>
           </label>
         )}
@@ -538,15 +552,15 @@ export function Setup({
             }
           >
             {preview
-              ? "Preview filter switch"
-              : "Save paths and inspect filter"}
+              ? tr("Preview filter switch")
+              : tr("Save paths and inspect filter")}
           </button>
         </div>
       </Panel>
-      <Panel title="Event bindings">
+      <Panel title={tr("Event bindings")}>
         {inspection?.coverage && prior.length > 0 && (
           <div className="panel-body">
-            <h3>Previous lighting rules</h3>
+            <h3>{tr("Previous lighting rules")}</h3>
             <p>{previousEvents.join(", ")}</p>
             {matches === undefined ? (
               <button
@@ -555,13 +569,15 @@ export function Setup({
                 disabled={busy || stale}
                 onClick={() => void task.run(compareBindings)}
               >
-                Compare with previous filter
+                {tr("Compare with previous filter")}
               </button>
             ) : (
               <>
                 <p>
-                  {matches.length} of {prior.length} exact rule matches. Select
-                  changed or hidden branches manually where available.
+                  {matches.length} {tr("of")} {prior.length}{" "}
+                  {tr(
+                    "exact rule matches. Select changed or hidden branches manually where available.",
+                  )}
                 </p>
                 <ul className="sub-list">
                   {review?.map(({ binding, detail, issue }) => (
@@ -570,14 +586,14 @@ export function Setup({
                         <strong>{binding.eventName}</strong> · {detail}
                       </span>
                       <span className={issue ? "coverage-risk" : "muted"}>
-                        {issue ?? "Exact match"}
+                        {tr(issue ?? "Exact match")}
                       </span>
                     </li>
                   ))}
                 </ul>
                 {matches.length < prior.length && (
                   <p>
-                    Needs review:{" "}
+                    {tr("Needs review:")}{" "}
                     {prior
                       .filter((binding) => !matches.includes(binding))
                       .map(({ eventName }) => eventName)
@@ -595,8 +611,9 @@ export function Setup({
                           setReuse(event.currentTarget.checked)
                         }
                       />{" "}
-                      Reuse these exact bindings. Built-in or missing alerts may
-                      use the whistle. Earlier rules can still affect delivery.
+                      {tr(
+                        "Reuse these exact bindings. Built-in or missing alerts may use the whistle. Earlier rules can still affect delivery.",
+                      )}
                     </label>
                     <button
                       type="button"
@@ -607,7 +624,7 @@ export function Setup({
                         setReuse(false);
                       }}
                     >
-                      Add matching bindings
+                      {tr("Add matching bindings")}
                     </button>
                   </>
                 )}
@@ -646,13 +663,13 @@ export function Setup({
             }
           />
         ) : (
-          <p className="empty">Inspect a filter to select rules.</p>
+          <p className="empty">{tr("Inspect a filter to select rules.")}</p>
         )}
         {filter.bindings.length > 0 && (
           <p className="trust-note">
-            Only the generated copy changes. Readable custom WAV files keep
-            their audio. A built-in game alert cannot be copied and uses the
-            bundled whistle unless replaced.
+            {tr(
+              "Only the generated copy changes. Readable custom WAV files keep their audio. A built-in game alert cannot be copied and uses the bundled whistle unless replaced.",
+            )}
           </p>
         )}
         {filter.bindings.length > 0 && (
@@ -673,7 +690,7 @@ export function Setup({
                     })
                   }
                 >
-                  Remove
+                  {tr("Remove")}
                 </button>
               </li>
             ))}
@@ -718,23 +735,24 @@ export function Setup({
             }
           >
             {preview
-              ? "Apply switch and generate copy"
-              : "Generate filter copy"}
+              ? tr("Apply switch and generate copy")
+              : tr("Generate filter copy")}
           </button>
           {generated && (
             <small className="muted">
-              Select {filter.generatedName} in the game’s Item Filter settings.
+              {tr("Select")} {filter.generatedName}{" "}
+              {tr("in the game’s Item Filter settings.")}
             </small>
           )}
         </div>
       </Panel>
-      <Panel title="Complete setup">
+      <Panel title={tr("Complete setup")}>
         <div className="panel-body setup-next">
           <button type="button" onClick={openTargets}>
-            Set up a target
+            {tr("Set up a target")}
           </button>
           <button type="button" onClick={openPipelines}>
-            Set up a pipeline
+            {tr("Set up a pipeline")}
           </button>
           {!config.ui?.wizardCompleted && (
             <button
@@ -761,7 +779,7 @@ export function Setup({
                 })
               }
             >
-              Finish setup
+              {tr("Finish setup")}
             </button>
           )}
         </div>

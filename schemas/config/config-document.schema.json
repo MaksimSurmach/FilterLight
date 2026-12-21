@@ -60,7 +60,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "language": { "type": "string", "enum": ["auto", "en"], "default": "auto" },
+        "language": { "type": "string", "enum": ["auto", "en", "zh-CN", "zh-TW", "ja", "es", "ru", "pt-BR", "ko", "de", "fr"], "default": "auto" },
         "uiPort": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 55505 },
         "logLevel": { "type": "string", "enum": ["error", "warn", "info", "debug", "trace"], "default": "info" },
         "logRetentionDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 7 },

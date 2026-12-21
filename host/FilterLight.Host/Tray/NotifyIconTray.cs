@@ -43,7 +43,18 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     private string status = "FilterLight";
     private string games = string.Empty;
     private string latestEvent = string.Empty;
+    private Messages.AppLanguage language = new("en", new Messages.MessageCatalog());
     private bool disposed;
+
+    internal void SetLanguage(Messages.AppLanguage next)
+    {
+        if (language.Code == next.Code) return;
+        language = next;
+        foreach (ToolStripItem item in menu.Items)
+        {
+            if (item.Tag is string source) item.Text = language.Text(source);
+        }
+    }
 
     internal event Action? OpenRequested;
     internal event Action? BrowserRequested;
@@ -65,7 +76,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, SignIn.Menu(updates.Available), exit]);
+        menu.Items.AddRange([open, browser, toggle, test, separator, diagnostics, updates, SignIn.Menu(updates.Available, source => language.Text(source)), exit]);
         toggle.Enabled = false;
         test.Enabled = false;
         icon = new NotifyIcon
@@ -119,10 +130,10 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     {
         ArgumentNullException.ThrowIfNull(view);
         bool paused = view.Mode == ModeEnum.Paused;
-        toggle.Text = paused ? "Resume" : "Pause";
+        toggle.Text = language.Text(paused ? "Resume" : "Pause");
         toggle.Enabled = Allowed(view, paused ? "app.resume" : "app.pause");
         test.Enabled = view.Mode == ModeEnum.Live && Allowed(view, "pipeline.testEvent");
-        status = StatusText(view);
+        status = StatusText(view, language);
         UpdateTooltip();
         icon.Icon = view.Severity switch
         {
@@ -157,7 +168,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         return string.Concat(text.AsSpan(0, end), "…");
     }
 
-    internal static string StatusText(TrayView view)
+    internal static string StatusText(TrayView view, Messages.AppLanguage? language = null)
     {
         string mode = view.Mode switch
         {
@@ -168,13 +179,14 @@ internal sealed class NotifyIconTray : ITray, IDisposable
             ModeEnum.TestEvent => "Test event",
             _ => "Unknown",
         };
-        string value = "FilterLight — " + mode;
+        string value = "FilterLight — " + (language?.Text(mode) ?? mode);
         if (view.ActiveProblems > 0)
         {
             string count = view.ActiveProblems.ToString(CultureInfo.InvariantCulture);
             string label = view.ActiveProblems == 1 ? "problem" : "problems";
+            label = language?.Text(label) ?? label;
             value += view.Severity is { } level
-                ? $" · {count} {label} · {level}"
+                ? $" · {count} {label} · {language?.Text(level.ToString()) ?? level.ToString()}"
                 : $" · {count} {label}";
         }
         return value;
@@ -184,7 +196,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
 
     private static ToolStripMenuItem Item(string title, Action run)
     {
-        var item = new ToolStripMenuItem(title);
+        var item = new ToolStripMenuItem(title) { Tag = title };
         item.Click += (_, _) => run();
         return item;
     }

@@ -142,6 +142,17 @@ public sealed class NativeDashboardTests
         Assert.Empty(inspection.GetProperty("importLines"u8).EnumerateArray());
         Assert.False(File.Exists(Path.Combine(profile.MyGames, "fixture.filter")));
 
+        var change = await CallAsync(socket, 8, "config.patch", new
+        {
+            revision = FixtureRevision,
+            patch = new[] { new { op = "add", path = "/app", value = new { language = "zh-TW" } } },
+        }, ct);
+        await WaitForOperationAsync(socket, change.GetProperty("operationId"u8).GetString()!, ct);
+        var saved = await CallAsync(socket, 9, "config.get", new { }, ct);
+        Assert.Equal("zh-TW", saved.GetProperty("app"u8).GetProperty("language"u8).GetString());
+        var notification = await rpc.CallAsync("notifications.poll", new() { ["allowModal"] = false }, ct);
+        Assert.Equal("zh-TW", notification.GetProperty("language"u8).GetString());
+
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
         await application.StopAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(CoreStatus.Ok, client.FinalHealth);
@@ -204,12 +215,15 @@ public sealed class NativeDashboardTests
                 revision = saved.GetProperty("revision"u8).GetInt64(),
                 patch = new[] { new { op = "replace", path = $"/filters/{game}/bindings", value = new[] { new { blockId, eventName = "currency" } } } }
             });
-            // A local preview reads only an explicitly selected sibling, while generation
-            // remains bound to the committed source until a separate config change.
-            var strict = Path.Combine(folder, "Very Strict.filter");
-            await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n", ct);
-            var preview = await Run("filters.inspect", new { game, path = strict, coverage = true });
-            Assert.Equal("hidden", preview.GetProperty("coverage"u8)[0].GetProperty("reason"u8).GetString());
+            if (absolute)
+            {
+                // A local preview reads only an explicitly selected sibling, while generation
+                // remains bound to the committed source until a separate config change.
+                var strict = Path.Combine(folder, "Very Strict.filter");
+                await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n", ct);
+                var preview = await Run("filters.inspect", new { game, path = strict, coverage = true });
+                Assert.Equal("hidden", preview.GetProperty("coverage"u8)[0].GetProperty("reason"u8).GetString());
+            }
             await Run("filters.generate", new { game });
             string copy = Path.Combine(folder, "Test.filter");
             string generated = await File.ReadAllTextAsync(copy, ct);

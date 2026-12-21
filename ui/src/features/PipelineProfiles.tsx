@@ -7,6 +7,7 @@ import type {
   PipelineConfig,
   PluginManifest,
 } from "../generated/contracts";
+import { useTranslate } from "../shared/language";
 import {
   ErrorNotice,
   Field,
@@ -57,8 +58,10 @@ function ProfileCode({
   code: string;
   output?: React.Ref<HTMLTextAreaElement>;
 }) {
+  const tr = useTranslate();
+
   return (
-    <Field label="Shareable profile JSON">
+    <Field label={tr("Shareable profile JSON")}>
       <textarea
         className="small-code profile-code"
         ref={output}
@@ -72,6 +75,8 @@ function ProfileCode({
 }
 
 function ShareProfile({ config, selected }: ProfileProps) {
+  const tr = useTranslate();
+
   const output = useRef<HTMLTextAreaElement>(null);
   const [name, setName] = useState(
     () => config.pipelines.find(({ id }) => id === selected)?.name ?? "",
@@ -82,14 +87,14 @@ function ShareProfile({ config, selected }: ProfileProps) {
   const chosen = config.pipelines.filter(({ id }) => ids.includes(id));
 
   return (
-    <Panel title="Share an automation profile">
+    <Panel title={tr("Share an automation profile")}>
       <div className="pipeline-section">
         <p>
-          Choose the saved pipelines to include and review their names and rules
-          in the share code. Target settings, device IDs, and custom action
-          payloads stay local.
+          {tr(
+            "Choose the saved pipelines to include and review their names and rules in the share code. Target settings, device IDs, and custom action payloads stay local.",
+          )}
         </p>
-        <Field label="Profile name">
+        <Field label={tr("Profile name")}>
           <input
             value={name}
             maxLength={100}
@@ -100,7 +105,7 @@ function ShareProfile({ config, selected }: ProfileProps) {
           />
         </Field>
         <fieldset className="pipeline-events">
-          <legend>Pipelines to share</legend>
+          <legend>{tr("Pipelines to share")}</legend>
           <div className="pipeline-event-list">
             {config.pipelines.map(({ id, name }) => (
               <label className="check" key={id}>
@@ -136,7 +141,7 @@ function ShareProfile({ config, selected }: ProfileProps) {
               })
             }
           >
-            View share code
+            {tr("View share code")}
           </button>
           {code && (
             <>
@@ -147,9 +152,9 @@ function ShareProfile({ config, selected }: ProfileProps) {
                   output.current?.select();
                 }}
               >
-                Select JSON
+                {tr("Select JSON")}
               </button>
-              <span>Press Ctrl+C to copy the selected profile.</span>
+              <span>{tr("Press Ctrl+C to copy the selected profile.")}</span>
             </>
           )}
         </div>
@@ -214,6 +219,8 @@ function ImportReview({
 }: Pick<ProfileProps, "config" | "manifests" | "actions" | "onImported"> & {
   preview: PreviewState;
 }) {
+  const tr = useTranslate();
+
   const { profile, base } = preview;
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [local, setLocal] = useState<Record<string, string>>({});
@@ -297,7 +304,7 @@ function ImportReview({
             <li key={id}>
               <strong>{name}</strong>
               <span>
-                {trigger.game ? gameNames[trigger.game] : "Both games"} ·{" "}
+                {trigger.game ? gameNames[trigger.game] : tr("Both games")} ·{" "}
                 {trigger.type} · {trigger.name?.join(", ") ?? "Any event name"}
               </span>
               <span>
@@ -305,8 +312,8 @@ function ImportReview({
               </span>
               {!!unbound?.length && (
                 <span className="muted">
-                  Set up bindings for {unbound.join(", ")} before enabling this
-                  pipeline.
+                  {tr("Set up bindings for")} {unbound.join(", ")}{" "}
+                  {tr("before enabling this pipeline.")}
                 </span>
               )}
             </li>
@@ -314,14 +321,14 @@ function ImportReview({
         })}
       </ul>
       <details>
-        <summary>Review profile JSON</summary>
+        <summary>{tr("Review profile JSON")}</summary>
         <ProfileCode code={textValue(profile)} />
       </details>
       <fieldset
         className="pipeline-form profile-mapping"
         disabled={task.busy || conflict}
       >
-        <legend>Map the imported actions</legend>
+        <legend>{tr("Map the imported actions")}</legend>
         {candidates.map(({ slot, plugin, targets: choices }) => {
           const displayName =
             manifests.find(({ id }) => id === plugin)?.name ??
@@ -341,7 +348,10 @@ function ImportReview({
                     setConfirmed(false);
                   }}
                 >
-                  <option value="">Choose a target ({displayName})</option>
+                  <option value="">
+                    {tr("Choose a target (")}
+                    {displayName})
+                  </option>
                   {choices.map(({ id, name }) => (
                     <option key={id} value={id}>
                       {name}
@@ -351,8 +361,8 @@ function ImportReview({
               </Field>
               {!choices.length && (
                 <p className="muted">
-                  Add an enabled {displayName} target that supports the listed
-                  actions.
+                  {tr("Add an enabled")} {displayName}{" "}
+                  {tr("target that supports the listed actions.")}
                 </p>
               )}
             </div>
@@ -417,17 +427,19 @@ function ImportReview({
             disabled={!complete}
             onChange={(event) => setConfirmed(event.currentTarget.checked)}
           />
-          I reviewed the rules and destinations.
+          {tr("I reviewed the rules and destinations.")}
         </label>
       </fieldset>
       <p className="muted">
-        Imported pipelines are saved disabled. Enable each one in its pipeline
-        editor when ready.
+        {tr(
+          "Imported pipelines are saved disabled. Enable each one in its pipeline editor when ready.",
+        )}
       </p>
       {conflict && (
         <p className="notice warning" role="alert">
-          The saved revision changed. Preview the profile again to review the
-          current targets.
+          {tr(
+            "The saved revision changed. Preview the profile again to review the current targets.",
+          )}
         </p>
       )}
       <ErrorNotice error={task.error} />
@@ -459,13 +471,15 @@ function ImportReview({
           })
         }
       >
-        Import disabled
+        {tr("Import disabled")}
       </button>
     </div>
   );
 }
 
 function ImportProfile(props: ProfileProps) {
+  const tr = useTranslate();
+
   const { actions, config, mode } = props;
   const [code, setCode] = useState("");
   const [game, setGame] = useState<Game>(
@@ -480,19 +494,25 @@ function ImportProfile(props: ProfileProps) {
   return (
     <Panel
       title={
-        preset ? "Loot light colors preset" : "Import an automation profile"
+        preset
+          ? tr("Loot light colors preset")
+          : tr("Import an automation profile")
       }
     >
       <div className="pipeline-section">
         {preset ? (
           <>
             <p>
-              Create one pipeline that flashes amber for <code>currency</code>,
-              violet for <code>unique</code>, and cyan for <code>valuable</code>
-              . Use those event names when setting up your filter bindings.
+              {tr("Create one pipeline that flashes amber for")}{" "}
+              <code>{tr("currency")}</code>
+              {tr(", violet for")} <code>{tr("unique")}</code>
+              {tr(", and cyan for")} <code>{tr("valuable")}</code>
+              {tr(
+                ". Use those event names when setting up your filter bindings.",
+              )}
             </p>
             <div className="pipeline-fields">
-              <Field label="Preset game">
+              <Field label={tr("Preset game")}>
                 <select
                   value={game}
                   onChange={(event) => {
@@ -509,7 +529,7 @@ function ImportProfile(props: ProfileProps) {
                   ))}
                 </select>
               </Field>
-              <Field label="Lighting integration">
+              <Field label={tr("Lighting integration")}>
                 <select
                   value={plugin}
                   onChange={(event) => {
@@ -525,7 +545,7 @@ function ImportProfile(props: ProfileProps) {
           </>
         ) : (
           <>
-            <Field label="Open a profile JSON file">
+            <Field label={tr("Open a profile JSON file")}>
               <input
                 type="file"
                 accept=".json,application/json"
@@ -544,7 +564,7 @@ function ImportProfile(props: ProfileProps) {
                 }}
               />
             </Field>
-            <Field label="Profile JSON to import">
+            <Field label={tr("Profile JSON to import")}>
               <textarea
                 className="small-code profile-code"
                 value={code}
@@ -578,7 +598,7 @@ function ImportProfile(props: ProfileProps) {
               })
             }
           >
-            Preview profile
+            {tr("Preview profile")}
           </button>
         </div>
       </div>

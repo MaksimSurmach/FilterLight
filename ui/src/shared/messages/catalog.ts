@@ -41,7 +41,7 @@ export function renderProblem(
     };
   }
 
-  const values = resolveParameters(entry.parameters, params);
+  const values = resolveParameters(entry.parameters, params, translations);
   if (values) {
     const translation =
       translations && Object.hasOwn(translations, code)
@@ -64,18 +64,20 @@ export function renderProblem(
 export function renderCode(
   code: string,
   params: SafeParams = {},
+  translations?: MessageTranslations,
 ): RenderedMessage {
   const severity = Object.hasOwn(messages, code)
     ? messages[code].defaultSeverity
     : "Error";
   const known =
     severity === "Warning" || severity === "Critical" ? severity : "Error";
-  return renderProblem(code, known, params);
+  return renderProblem(code, known, params, translations);
 }
 
 function resolveParameters(
   specifications: Readonly<Record<string, Parameter>>,
   provided: SafeParams,
+  translations?: MessageTranslations,
 ): ReadonlyMap<string, string> | undefined {
   const entries = Object.entries(specifications);
   if (entries.length !== Object.keys(provided).length) {
@@ -94,7 +96,13 @@ function resolveParameters(
       ) {
         return undefined;
       }
-      values.set(name, specification.values[providedValue]);
+      const label = specification.values[providedValue];
+      values.set(
+        name,
+        translations && Object.hasOwn(translations, label)
+          ? translations[label]
+          : label,
+      );
     } else {
       if (
         typeof providedValue !== "number" ||

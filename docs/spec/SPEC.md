@@ -26,6 +26,13 @@ and a test of the default English rendering.
 Prefer maintained libraries behind replaceable adapters and record justified exceptions. Keep
 features removable through composition, and exercise both success and failure paths. English is
 the source language for code, operating messages and the default UI.
+
+The dashboard language selector persists app.language independently of the game client.
+Automatic follows supported system locales. English remains the fallback for missing
+keys. Dashboard labels, bundled problem messages and tray commands use local catalogs.
+Never translate configuration identifiers, player-defined names, paths, filter syntax
+or log parsing rules. Selecting a display language does not enable non-English game
+event detection.
 [Engineering instructions](../../AGENTS.md)
 
 ## Sources and event behavior
@@ -147,6 +154,8 @@ unaffected automation can continue. Recheck on startup, material environment or 
 or an explicit user request.
 
 ## Filters and sound assets
+
+- Preview a local filter switch only on explicit request. When bindings exist, a second local .filter in the same confirmed directory can be inspected before saving it. The generated copy is never a candidate. Keep the saved source until confirmation. During automatic recovery check ordered rule coverage as well as block identity. Decline ambiguous or shadowed bindings.
 
 - Read the original filter as a snapshot. Replace the selected block's supported alert directive
   with `CustomAlertSound` and an absolute path to the owned event WAV. Preserve the original
