@@ -11,6 +11,18 @@ namespace FilterLight.Tests;
 
 public sealed class ReleaseCheckTests
 {
+    [Fact]
+    public void ChildProcessesUseTheRunningBundleEvenWhenRenamed()
+    {
+        const string app = @"C:\Downloads\FilterLight-0.2.0-preview.1-win-x64.exe";
+        const string extracted = @"C:\Temp\bundle";
+        Assert.Equal(app, Platform.HostExecutable.Resolve("FilterLight", app, extracted));
+        Assert.Equal(@"C:\Temp\bundle\FilterLight.exe",
+            Platform.HostExecutable.Resolve("testhost", @"C:\Tests\testhost.exe", extracted));
+        Assert.Equal(@"C:\Temp\bundle\FilterLight.exe",
+            Platform.HostExecutable.Resolve("FilterLight", @"C:\dotnet.exe", extracted));
+    }
+
     private sealed class Feed(string content) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

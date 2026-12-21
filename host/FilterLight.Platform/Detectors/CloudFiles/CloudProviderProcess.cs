@@ -44,7 +44,7 @@ internal sealed class CloudProviderProcess : IDisposable
     internal static CloudProviderProcess Connect(CloudRoot root, Action<CloudNotification> receive, Action failure)
     {
         root.Verify();
-        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FilterLight.exe"))
+        var start = new ProcessStartInfo(HostExecutable.PathName)
         {
             ArgumentList = { Argument },
             CreateNoWindow = true,

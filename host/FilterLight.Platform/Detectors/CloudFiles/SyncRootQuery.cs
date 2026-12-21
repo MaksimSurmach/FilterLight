@@ -49,7 +49,7 @@ internal static class SyncRootQuery
         budget.CancelAfter(Deadline);
         var token = budget.Token;
         var started = Stopwatch.GetTimestamp();
-        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FilterLight.exe"))
+        var start = new ProcessStartInfo(HostExecutable.PathName)
         {
             ArgumentList = { Argument },
             CreateNoWindow = true,

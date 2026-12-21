@@ -97,7 +97,7 @@ public sealed partial class EnvironmentProbe
 
     private static async Task<ProbeResult> RunAsync(string path, ChannelReader<uint> opens, bool requirePid, CancellationToken ct)
     {
-        var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FilterLight.exe"))
+        var info = new ProcessStartInfo(HostExecutable.PathName)
         {
             CreateNoWindow = true,
             UseShellExecute = false,

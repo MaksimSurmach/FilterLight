@@ -59,7 +59,8 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         toggle = Item("Pause", () => TogglePauseRequested?.Invoke());
         test = Item("Test Drop", () => TestDropRequested?.Invoke());
         updates = Item("Check for updates", CheckUpdates);
-        updates.Available = !System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "AppxManifest.xml"));
+        var executableFolder = System.IO.Path.GetDirectoryName(Platform.HostExecutable.PathName)!;
+        updates.Available = !System.IO.File.Exists(System.IO.Path.Combine(executableFolder, "AppxManifest.xml"));
         var diagnostics = Item("Copy diagnostics", () => DiagnosticsRequested?.Invoke());
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
