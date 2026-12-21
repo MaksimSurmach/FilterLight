@@ -108,12 +108,12 @@ Checked items work in the current code. Items with a version number are approved
 - [x] LED flash editor with preview and state restoration
 - [x] Tray, health checks, recovery and a portable Windows build with a manual update check
 
-### 0.3: in progress
+### 0.3 on the development branch
 
-- [ ] Light effects: breathe, steady, pulse and toggle, including on/off switches
-- [ ] A different color for each event name in one pipeline
-- [ ] WLED as a direct target, without Home Assistant
-- [ ] Import and export of pipeline profiles without addresses or secrets, plus a loot color preset
+- [x] Light effects include breathe, steady, pulse and toggle, including on/off switches
+- [x] A different color for each event name in one pipeline
+- [x] WLED as a direct target, without Home Assistant
+- [x] Profile sharing with local target mapping and a loot color preset
 
 ### 0.4: events, filter recovery and a complete dashboard
 
