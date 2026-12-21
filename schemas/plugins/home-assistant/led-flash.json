@@ -1,14 +1,19 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Flash one Home Assistant color light",
+  "title": "Run a timed effect on one Home Assistant light or switch",
   "type": "object",
   "additionalProperties": false,
-  "required": ["entityId", "rgb", "brightness", "flashMs", "repeatCount", "restore"],
+  "required": ["entityId", "flashMs"],
   "properties": {
     "entityId": {
       "type": "string",
-      "pattern": "^light\\.[a-z0-9_]{1,128}(?![\\s\\S])",
-      "not": { "const": "light.all" }
+      "pattern": "^(light|switch)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
+      "not": { "enum": ["light.all", "switch.all"] }
+    },
+    "preset": {
+      "type": "string",
+      "enum": ["flash", "breathe", "steady", "pulse", "toggle"],
+      "default": "flash"
     },
     "rgb": {
       "type": "array",
@@ -16,9 +21,27 @@
       "maxItems": 3,
       "items": { "type": "integer", "minimum": 0, "maximum": 255 }
     },
+    "rgbByEvent": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])" },
+      "additionalProperties": { "$ref": "#/properties/rgb" }
+    },
     "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
     "flashMs": { "type": "integer", "minimum": 250, "maximum": 3000 },
-    "repeatCount": { "type": "integer", "minimum": 1, "maximum": 5 },
-    "restore": { "type": "boolean" }
-  }
+    "repeatCount": { "type": "integer", "minimum": 1, "maximum": 5, "default": 1 },
+    "restore": { "type": "boolean", "default": true }
+  },
+  "dependencies": { "rgbByEvent": ["rgb"] },
+  "allOf": [
+    {
+      "if": { "required": ["preset"], "properties": { "preset": { "enum": ["pulse", "toggle"] } } },
+      "then": { "properties": { "brightness": false, "rgb": false } },
+      "else": { "required": ["brightness"], "properties": { "entityId": { "type": "string", "pattern": "^light\\." } } }
+    },
+    {
+      "if": { "required": ["preset"], "properties": { "preset": { "enum": ["steady", "toggle"] } } },
+      "then": { "properties": { "repeatCount": { "const": 1 } } }
+    }
+  ]
 }

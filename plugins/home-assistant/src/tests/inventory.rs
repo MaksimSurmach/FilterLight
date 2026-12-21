@@ -54,6 +54,7 @@ async fn saved_target_inventory_reads_only_and_projects_safe_entity_facts() {
         rows[0],
         json!({
             "entityId":"light.miboxer_desk", "name":"Desk strip", "kind":"light",
+            "power":true, "brightness":true, "transition":false,
             "available":true, "color":true, "restore":true, "flash":true, "reason":"ready"
         })
     );
@@ -63,7 +64,7 @@ async fn saved_target_inventory_reads_only_and_projects_safe_entity_facts() {
         ("light.grouped", true, false, false, false, "group"),
         ("light.effect", true, false, false, false, "effect"),
         ("light.offline", false, false, false, false, "unavailable"),
-        ("light.native", true, false, false, true, "color"),
+        ("light.native", true, false, true, true, "ready"),
         ("light.unknown", true, false, false, false, "unknown"),
         ("scene.desk_flash", true, false, false, false, "scene"),
         ("scene.offline", false, false, false, false, "unavailable"),
@@ -75,6 +76,58 @@ async fn saved_target_inventory_reads_only_and_projects_safe_entity_facts() {
         assert_eq!(row["flash"], flash, "{entity}");
         assert_eq!(row["reason"], reason, "{entity}");
     }
+}
+
+#[test]
+fn inventory_uses_live_modes_and_services_independently_of_names() {
+    let states = br#"[
+      {"entity_id":"light.wled_segment","state":"off","attributes":{"supported_color_modes":["rgbw"],"supported_features":36,"effect":"Solid"}},
+      {"entity_id":"light.hue","state":"on","attributes":{"supported_color_modes":["brightness"],"color_mode":"brightness","brightness":70,"supported_features":32}},
+      {"entity_id":"light.openrgb","state":"off","attributes":{"supported_color_modes":["onoff"]}},
+      {"entity_id":"light.dimmer","state":"on","attributes":{"supported_color_modes":["brightness"],"color_mode":"brightness"}},
+      {"entity_id":"light.animated","state":"on","attributes":{"supported_color_modes":["rgbw"],"effect":"Solid Glitter","supported_features":32}},
+      {"entity_id":"switch.lamp","state":"on","attributes":{"supported_features":40,"supported_color_modes":["rgb"]}},
+      {"entity_id":"switch.group","state":"off","attributes":{"entity_id":["switch.lamp"]}},
+      {"entity_id":"switch.all","state":"on","attributes":{}}
+    ]"#;
+    let services = br#"[
+      {"domain":"light","services":{"turn_on":{},"turn_off":{}}},
+      {"domain":"switch","services":{"turn_on":{},"turn_off":{}}}
+    ]"#;
+    let result = crate::inventory::project(services, states).unwrap();
+    fl_contracts::ContractValidator::new()
+        .unwrap()
+        .validate(INVENTORY_SCHEMA, &result)
+        .unwrap();
+    let rows = result["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    for (id, power, brightness, color, transition, restore) in [
+        ("light.wled_segment", true, true, true, true, true),
+        ("light.hue", true, true, false, true, true),
+        ("light.openrgb", true, false, false, false, true),
+        ("light.dimmer", true, true, false, false, false),
+        ("light.animated", false, false, false, false, false),
+        ("switch.lamp", true, false, false, false, true),
+        ("switch.group", false, false, false, false, false),
+    ] {
+        let row = rows.iter().find(|row| row["entityId"] == id).unwrap();
+        assert_eq!(row["power"], power, "{id}");
+        assert_eq!(row["brightness"], brightness, "{id}");
+        assert_eq!(row["color"], color, "{id}");
+        assert_eq!(row["transition"], transition, "{id}");
+        assert_eq!(row["restore"], restore, "{id}");
+        assert_eq!(row["flash"], false, "{id}");
+    }
+    let result = crate::inventory::project(SERVICES, states).unwrap();
+    let row = result["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["entityId"] == "switch.lamp")
+        .unwrap();
+    assert_eq!(row["kind"], "switch");
+    assert_eq!(row["power"], false);
+    assert_eq!(row["reason"], "services");
 }
 
 #[tokio::test]

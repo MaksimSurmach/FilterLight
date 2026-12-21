@@ -13,7 +13,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "pattern": "^(light|scene)\\.[a-z0-9_]+$",
+            "pattern": "^(light|switch|scene)\\.[a-z0-9_]{1,128}(?![\\s\\S])",
             "maxLength": 255
           },
           "name": {
@@ -22,12 +22,21 @@
           },
           "kind": {
             "type": "string",
-            "pattern": "^(light|scene)$"
+            "pattern": "^(light|switch|scene)$"
           },
           "available": {
             "type": "boolean"
           },
           "color": {
+            "type": "boolean"
+          },
+          "power": {
+            "type": "boolean"
+          },
+          "brightness": {
+            "type": "boolean"
+          },
+          "transition": {
             "type": "boolean"
           },
           "restore": {
@@ -51,6 +60,13 @@
           "flash",
           "reason"
         ],
+        "if": { "properties": { "kind": { "const": "light" } } },
+        "then": { "properties": { "entityId": { "type": "string", "pattern": "^light\\." } } },
+        "else": {
+          "if": { "properties": { "kind": { "const": "switch" } } },
+          "then": { "properties": { "entityId": { "type": "string", "pattern": "^switch\\." } } },
+          "else": { "properties": { "entityId": { "type": "string", "pattern": "^scene\\." } } }
+        },
         "additionalProperties": false
       }
     },

@@ -171,6 +171,278 @@ fn duration_selector_and_schema_match_strict_parameters() {
     assert_eq!(effect_duration(ACTION, &max), Duration::from_secs(27));
 }
 
+#[test]
+fn schema_and_worker_agree_on_timing_and_preset_constraints() {
+    let schema: Value = serde_json::from_str(LED_FLASH_SCHEMA).unwrap();
+    let schema = jsonschema::draft7::options().build(&schema).unwrap();
+    let overrides = |count: usize| {
+        (0..count)
+            .map(|n| (format!("drop_{n}"), json!([0, 255, 0])))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    for (params, expected_ms) in [
+        (
+            json!({"entityId":"light.a","flashMs":250,"brightness":10}),
+            250,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":250,"brightness":10,"rgb":[1,2,3],"rgbByEvent":overrides(32)}),
+            250,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"breathe","flashMs":3000,"brightness":100,"repeatCount":5}),
+            30000,
+        ),
+        (
+            json!({"entityId":"switch.a","preset":"pulse","flashMs":500,"repeatCount":2}),
+            1500,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"toggle","flashMs":3000}),
+            3000,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"steady","brightness":1,"flashMs":3000}),
+            3000,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"steady","brightness":10,"flashMs":500,"repeatCount":2}),
+            0,
+        ),
+        (
+            json!({"entityId":"switch.a","preset":"toggle","flashMs":500,"repeatCount":2}),
+            0,
+        ),
+        (
+            json!({"entityId":"switch.a","preset":"flash","brightness":10,"flashMs":500}),
+            0,
+        ),
+        (
+            json!({"entityId":"switch.all","preset":"pulse","flashMs":500}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"pulse","flashMs":500,"brightness":10}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"toggle","flashMs":500,"rgb":[1,2,3]}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","preset":"strobe","flashMs":500,"brightness":10}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":500,"brightness":10,"rgb":null}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":500,"brightness":10,"rgbByEvent":overrides(1)}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":500,"brightness":10,"rgb":[1,2,3],"rgbByEvent":overrides(33)}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":500,"brightness":10,"rgb":[1,2,3],"rgbByEvent":{"drop":[1,256,3]}}),
+            0,
+        ),
+        (
+            json!({"entityId":"light.a","flashMs":500,"brightness":10,"rgb":[1,2,3],"rgbByEvent":{"no spaces":[1,2,3]}}),
+            0,
+        ),
+    ] {
+        assert_eq!(schema.is_valid(&params), expected_ms != 0, "{params}");
+        assert_eq!(
+            effect_duration(ACTION, &params),
+            Duration::from_millis(expected_ms),
+            "{params}"
+        );
+    }
+}
+
+async fn successful_sequence(state: Value, params: Value, posts: usize) -> Vec<Request> {
+    let (plugin, requests) = plugin(LedTransport::new(
+        state,
+        (0..posts).map(|_| status_response(200)),
+    ));
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let result = finished(plugin.execute(led_execution(&target, params)).await);
+    assert_eq!(result.outcome, ExecutionOutcome::Success);
+    assert_eq!(result.delivery, Delivery::Accepted);
+    let mut requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2 + posts);
+    assert_eq!(requests[1].method, HaMethod::Get);
+    assert!(
+        requests[2..]
+            .iter()
+            .all(|request| request.method == HaMethod::Post)
+    );
+    requests.split_off(2)
+}
+
+#[tokio::test(start_paused = true)]
+async fn breathe_uses_native_transitions_and_one_initial_dimmer_snapshot() {
+    let state = json!({"entity_id":"light.dimmer","state":"on","attributes":{
+        "supported_color_modes":["brightness"],"color_mode":"brightness","brightness":93,"supported_features":32
+    }});
+    let params = json!({"entityId":"light.dimmer","preset":"breathe","flashMs":750,"repeatCount":2,"brightness":60});
+    let requests = successful_sequence(state, params, 5).await;
+    for (index, request) in requests[..4].iter().enumerate() {
+        let (service, data) = if index % 2 == 0 {
+            (
+                "turn_on",
+                json!({"entity_id":"light.dimmer","brightness_pct":60,"transition":0.75}),
+            )
+        } else {
+            (
+                "turn_off",
+                json!({"entity_id":"light.dimmer","transition":0.75}),
+            )
+        };
+        assert_eq!(request.body.as_ref(), Some(&data));
+        assert_eq!(request.path, format!("/api/services/light/{service}"));
+        assert_eq!(request.at, Duration::from_millis(750 * index as u64));
+    }
+    assert_eq!(requests[4].at, Duration::from_secs(3));
+    assert_eq!(
+        requests[4].body,
+        Some(json!({"entity_id":"light.dimmer","brightness":93,"transition":0.0}))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn restores_the_reported_native_mode_instead_of_converting_it_to_rgb() {
+    for (mode, key, value) in [
+        ("rgbw", "rgbw_color", json!([8, 64, 32, 127])),
+        ("rgbww", "rgbww_color", json!([8, 64, 32, 127, 12])),
+        ("xy", "xy_color", json!([0.3, 0.6])),
+        ("hs", "hs_color", json!([345.0, 60.5])),
+        ("white", "white", json!(90)),
+    ] {
+        let mut state = rgb_light();
+        let attrs = &mut state["attributes"];
+        attrs["supported_color_modes"] = json!(["rgb", mode]);
+        attrs["color_mode"] = json!(mode);
+        if mode != "white" {
+            attrs[key] = value.clone();
+        }
+        let mut params = parameters();
+        params["repeatCount"] = json!(1);
+        let posts = successful_sequence(state, params, 2).await;
+        let mut expected = json!({"entity_id":"light.fixture"});
+        if mode != "white" {
+            expected["brightness"] = json!(90);
+        }
+        expected[key] = value;
+        assert_eq!(posts[1].body, Some(expected), "{mode}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_interrupts_a_fade_and_finishes_off_without_a_second_fade() {
+    let mut state = rgb_light();
+    state["state"] = json!("off");
+    state["attributes"]["supported_features"] = json!(32);
+    let mut params = parameters();
+    params["preset"] = json!("breathe");
+    params["repeatCount"] = json!(1);
+    let requests = successful_sequence(state.clone(), params.clone(), 2).await;
+    assert_eq!(requests[1].at, Duration::from_millis(500));
+    assert_eq!(requests[1].body.as_ref().unwrap()["transition"], 0.5);
+
+    let cancel = Arc::new(FakeCancellation::default());
+    let mut transport = LedTransport::new(state, [200, 200].map(status_response));
+    transport.interruption = Some(cancel.clone());
+    let (plugin, requests) = plugin(transport);
+    let target = setup(&plugin, FIXTURE_URL, 1).await;
+    let mut execution = led_execution(&target, params);
+    execution.cancellation = cancel;
+    assert!(matches!(
+        plugin.execute(execution).await,
+        ExecutionCompletion::Cancelled { .. }
+    ));
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[3].path, "/api/services/light/turn_off");
+    assert_eq!(requests[3].at, Duration::ZERO);
+    assert_eq!(
+        requests[3].body,
+        Some(json!({"entity_id":"light.fixture","transition":0.0}))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn power_only_targets_toggle_relative_to_initial_state_and_pulse_without_color() {
+    for domain in ["switch", "light"] {
+        let entity = format!("{domain}.fixture");
+        let attributes = if domain == "light" {
+            json!({"supported_color_modes":["onoff"]})
+        } else {
+            json!({})
+        };
+        for (state, preset, restore, expected) in [
+            ("on", "toggle", true, vec!["off", "on"]),
+            ("off", "toggle", false, vec!["on"]),
+            ("off", "pulse", true, vec!["on", "off", "on", "off"]),
+        ] {
+            let requests = successful_sequence(
+                json!({"entity_id":entity,"state":state,"attributes":attributes}),
+                json!({"entityId":entity,"preset":preset,"flashMs":250,"restore":restore,"repeatCount":if preset == "pulse" {2} else {1}}),
+                expected.len(),
+            ).await;
+            for (index, (request, command)) in requests.iter().zip(expected).enumerate() {
+                assert_eq!(
+                    request.path,
+                    format!("/api/services/{domain}/turn_{command}")
+                );
+                assert_eq!(request.body, Some(json!({"entity_id":entity})));
+                assert_eq!(request.at, Duration::from_millis(index as u64 * 250));
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn direct_steady_uses_fallback_rgb_and_can_leave_the_new_color() {
+    let params = json!({"entityId":"light.fixture","preset":"steady","flashMs":500,
+        "brightness":10,"rgb":[1,2,3],"rgbByEvent":{"drop":[4,5,6]},"restore":false});
+    let posts = successful_sequence(rgb_light(), params, 1).await;
+    assert_eq!(
+        posts[0].body,
+        Some(json!({"entity_id":"light.fixture","brightness_pct":10,"rgb_color":[1,2,3]}))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn incompatible_presets_and_switch_groups_never_write() {
+    for (state, params) in [
+        (
+            rgb_light(),
+            json!({"entityId":"light.fixture","preset":"breathe","brightness":40,"flashMs":500}),
+        ),
+        (
+            json!({"entity_id":"light.fixture","state":"off","attributes":{"supported_color_modes":["onoff"]}}),
+            json!({"entityId":"light.fixture","preset":"steady","brightness":40,"flashMs":500}),
+        ),
+        (
+            json!({"entity_id":"switch.fixture","state":"on","attributes":{"entity_id":["switch.b"]}}),
+            json!({"entityId":"switch.fixture","preset":"toggle","flashMs":500,"restore":false}),
+        ),
+    ] {
+        let (plugin, requests) = plugin(LedTransport::new(state, []));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let result = finished(plugin.execute(led_execution(&target, params)).await);
+        assert!(
+            matches!(result.outcome, ExecutionOutcome::Failed(fault) if fault.code == HA_LED_UNSUPPORTED.0)
+        );
+        assert_eq!(result.delivery, Delivery::NotSent);
+        assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn sends_timed_pulses_and_restores_native_color() {
     let mut state = rgb_light();

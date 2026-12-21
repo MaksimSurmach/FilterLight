@@ -9,6 +9,19 @@
       "restore": true,
       "flash": false,
       "reason": "ready"
+    },
+    {
+      "entityId": "switch.desk_lamp",
+      "name": "Desk lamp",
+      "kind": "switch",
+      "available": true,
+      "power": true,
+      "brightness": false,
+      "transition": false,
+      "color": false,
+      "restore": true,
+      "flash": false,
+      "reason": "ready"
     }
   ],
   "truncated": false

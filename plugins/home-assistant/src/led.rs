@@ -1,7 +1,6 @@
 use crate::{
     BAD_EVIDENCE, HA_LED_RESTORE_FAILED, HA_LED_UNSUPPORTED, HaTransport, INVALID_CONFIGURATION,
     LIGHT_UNAVAILABLE, TIMED_OUT, Target, Worker,
-    capability::light_available,
     input::{MAX_ACTION_BYTES, Operation, single_entity},
     status, transport_fault,
 };
@@ -9,9 +8,14 @@ use fl_domain::{
     action::{Delivery, Execution, FaultKind, PluginFault},
     time::MonoTime,
 };
-use serde::{Deserialize, de::IgnoredAny};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
+
+mod device;
+
+use device::Power;
+pub(super) use device::{Device, Restriction};
 
 pub(super) const ACTION: &str = "led_flash";
 const UNSUPPORTED: PluginFault = PluginFault {
@@ -23,208 +27,158 @@ const RESTORE_FAILED: PluginFault = PluginFault {
     code: HA_LED_RESTORE_FAILED.0,
 };
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Preset {
+    #[default]
+    Flash,
+    Breathe,
+    Steady,
+    Pulse,
+    Toggle,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Flash {
+struct Effect {
     entity_id: String,
-    rgb: [u8; 3],
-    brightness: u8,
+    #[serde(default)]
+    preset: Preset,
+    #[serde(default, deserialize_with = "present")]
+    rgb: Option<[u8; 3]>,
+    #[serde(default, deserialize_with = "present")]
+    rgb_by_event: Option<BTreeMap<String, [u8; 3]>>,
+    #[serde(default, deserialize_with = "present")]
+    brightness: Option<u8>,
     flash_ms: u32,
+    #[serde(default = "one")]
     repeat_count: u32,
+    #[serde(default = "enabled")]
     restore: bool,
 }
 
-impl Flash {
+// Optional fields can be omitted but cannot be explicitly null.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
+fn one() -> u32 {
+    1
+}
+fn enabled() -> bool {
+    true
+}
+
+impl Effect {
     fn validate(self) -> Option<Self> {
-        (single_entity(&self.entity_id, "light")
-            && (1..=100).contains(&self.brightness)
+        let light = single_entity(&self.entity_id, "light");
+        let valid_target = match self.preset {
+            Preset::Pulse | Preset::Toggle => {
+                (light || single_entity(&self.entity_id, "switch"))
+                    && self.brightness.is_none()
+                    && self.rgb.is_none()
+            }
+            _ => light && matches!(self.brightness, Some(1..=100)),
+        };
+        let valid_colors = self.rgb_by_event.as_ref().is_none_or(|colors| {
+            self.rgb.is_some()
+                && colors.len() <= 32
+                && colors.keys().all(|name| {
+                    name.as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                })
+        });
+        (valid_target
+            && valid_colors
             && (250..=3000).contains(&self.flash_ms)
-            && (1..=5).contains(&self.repeat_count))
+            && (1..=5).contains(&self.repeat_count)
+            && (self.repeat_count == 1 || !self.single_step()))
         .then_some(self)
+    }
+
+    fn single_step(&self) -> bool {
+        matches!(self.preset, Preset::Steady | Preset::Toggle)
     }
 
     fn hold(&self) -> Duration {
         Duration::from_millis(u64::from(self.flash_ms))
     }
 
+    fn phases(&self) -> u32 {
+        match self.preset {
+            Preset::Breathe => 2 * self.repeat_count,
+            _ => 2 * self.repeat_count - 1,
+        }
+    }
+
     fn duration(&self) -> Duration {
-        self.hold() * (2 * self.repeat_count - 1)
+        self.hold() * self.phases()
+    }
+
+    fn plan(&self, bytes: &[u8]) -> Result<Plan, PluginFault> {
+        let device: Device = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
+        if device.entity_id != self.entity_id {
+            return Err(UNSUPPORTED);
+        }
+        let capabilities = device.capabilities().map_err(|reason| match reason {
+            Restriction::Unavailable => LIGHT_UNAVAILABLE,
+            _ => UNSUPPORTED,
+        })?;
+        if (self.rgb.is_some() && !capabilities.color)
+            || (self.brightness.is_some() && !capabilities.brightness)
+            || (self.preset == Preset::Breathe && !capabilities.transition)
+        {
+            return Err(UNSUPPORTED);
+        }
+        let finish = if self.restore {
+            Some(device.restoration()?)
+        } else if self.single_step() {
+            None
+        } else {
+            Some(Power::Off)
+        };
+        let start = if self.preset == Preset::Toggle && device.state == "on" {
+            Power::Off
+        } else {
+            let mut data = Map::new();
+            if let Some(rgb) = self.rgb {
+                data.insert("rgb_color".into(), json!(rgb));
+            }
+            if let Some(brightness) = self.brightness {
+                data.insert("brightness_pct".into(), json!(brightness));
+            }
+            Power::On(data)
+        };
+        let fade = (self.preset == Preset::Breathe).then(|| self.hold());
+        Ok(Plan {
+            start,
+            finish,
+            fade,
+        })
     }
 }
 
-/// Return the duration of a valid LED flash sequence, before transport overhead.
+struct Plan {
+    start: Power,
+    finish: Option<Power>,
+    fade: Option<Duration>,
+}
+
+/// Return the duration of a valid LED sequence, before transport overhead.
 pub fn effect_duration(action: &str, params: &Value) -> Duration {
     if action != ACTION {
         return Duration::ZERO;
     }
-    Flash::deserialize(params)
+    Effect::deserialize(params)
         .ok()
-        .and_then(Flash::validate)
-        .map_or(Duration::ZERO, |flash| flash.duration())
-}
-
-#[derive(Deserialize)]
-pub(super) struct Light {
-    entity_id: String,
-    state: String,
-    attributes: Attributes,
-}
-
-#[derive(Deserialize)]
-struct Attributes {
-    entity_id: Option<IgnoredAny>,
-    supported_color_modes: Option<Vec<String>>,
-    effect: Option<String>,
-    color_mode: Option<String>,
-    brightness: Option<u8>,
-    rgb_color: Option<[u8; 3]>,
-    rgbw_color: Option<[u8; 4]>,
-    rgbww_color: Option<[u8; 5]>,
-    hs_color: Option<[f64; 2]>,
-    xy_color: Option<[f64; 2]>,
-    color_temp_kelvin: Option<u16>,
-}
-
-enum Power {
-    On(Map<String, Value>),
-    Off,
-}
-
-impl Power {
-    fn operation(&self, entity: &str) -> Option<Operation> {
-        match self {
-            Self::On(data) => Operation::entity_service("light", "turn_on", entity, data.clone()),
-            Self::Off => Operation::entity_service("light", "turn_off", entity, Map::new()),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ColorRestriction {
-    Group,
-    Unavailable,
-    Effect,
-    Color,
-}
-
-impl Light {
-    pub fn color(&self) -> Result<(), ColorRestriction> {
-        if self.attributes.entity_id.is_some() {
-            return Err(ColorRestriction::Group);
-        }
-        if !light_available(&self.state) {
-            return Err(ColorRestriction::Unavailable);
-        }
-        if self
-            .attributes
-            .effect
-            .as_deref()
-            .is_some_and(|effect| effect != "off")
-        {
-            return Err(ColorRestriction::Effect);
-        }
-        // Home Assistant translates RGB service input to these native color modes.
-        if !self
-            .attributes
-            .supported_color_modes
-            .as_ref()
-            .is_some_and(|modes| {
-                modes
-                    .iter()
-                    .any(|mode| matches!(mode.as_str(), "rgb" | "rgbw" | "rgbww" | "hs" | "xy"))
-            })
-        {
-            return Err(ColorRestriction::Color);
-        }
-        Ok(())
-    }
-
-    pub fn can_restore(&self) -> bool {
-        self.restoration().is_ok()
-    }
-
-    fn restoration(&self) -> Result<Power, PluginFault> {
-        if self.state == "off" {
-            // HA does not expose a restorable color while the entity is off.
-            return Ok(Power::Off);
-        }
-        let attributes = &self.attributes;
-        let mode = attributes
-            .color_mode
-            .as_ref()
-            .filter(|mode| {
-                attributes
-                    .supported_color_modes
-                    .as_ref()
-                    .is_some_and(|modes| modes.contains(mode))
-            })
-            .ok_or(UNSUPPORTED)?;
-        let brightness = attributes
-            .brightness
-            .filter(|value| *value != 0)
-            .ok_or(UNSUPPORTED)?;
-        let (key, value) = match mode.as_str() {
-            "rgb" => ("rgb_color", json!(attributes.rgb_color.ok_or(UNSUPPORTED)?)),
-            "rgbw" => (
-                "rgbw_color",
-                json!(attributes.rgbw_color.ok_or(UNSUPPORTED)?),
-            ),
-            "rgbww" => (
-                "rgbww_color",
-                json!(attributes.rgbww_color.ok_or(UNSUPPORTED)?),
-            ),
-            "hs" => {
-                let [h, s] = attributes.hs_color.ok_or(UNSUPPORTED)?;
-                if !(0.0..=360.0).contains(&h) || !(0.0..=100.0).contains(&s) {
-                    return Err(UNSUPPORTED);
-                }
-                ("hs_color", json!([h, s]))
-            }
-            "xy" => {
-                let [x, y] = attributes.xy_color.ok_or(UNSUPPORTED)?;
-                if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
-                    return Err(UNSUPPORTED);
-                }
-                ("xy_color", json!([x, y]))
-            }
-            "color_temp" => (
-                "color_temp_kelvin",
-                json!(
-                    attributes
-                        .color_temp_kelvin
-                        .filter(|value| *value != 0)
-                        .ok_or(UNSUPPORTED)?
-                ),
-            ),
-            "white" => {
-                return Ok(Power::On(Map::from_iter([(
-                    "white".into(),
-                    json!(brightness),
-                )])));
-            }
-            _ => return Err(UNSUPPORTED),
-        };
-        Ok(Power::On(Map::from_iter([
-            ("brightness".into(), json!(brightness)),
-            (key.into(), value),
-        ])))
-    }
-}
-
-fn final_power(bytes: &[u8], flash: &Flash) -> Result<Power, PluginFault> {
-    let light: Light = serde_json::from_slice(bytes).map_err(|_| BAD_EVIDENCE)?;
-    if light.entity_id != flash.entity_id {
-        return Err(UNSUPPORTED);
-    }
-    light.color().map_err(|reason| match reason {
-        ColorRestriction::Unavailable => LIGHT_UNAVAILABLE,
-        _ => UNSUPPORTED,
-    })?;
-    if flash.restore {
-        light.restoration()
-    } else {
-        Ok(Power::Off)
-    }
+        .and_then(Effect::validate)
+        .map_or(Duration::ZERO, |effect| effect.duration())
 }
 
 pub(super) enum Stopped {
@@ -248,12 +202,12 @@ async fn run<T: HaTransport>(
 ) -> Result<(), Stopped> {
     let failed = Stopped::Failed;
     let text = &execution.intent.params;
-    let flash = (text.len() <= MAX_ACTION_BYTES)
-        .then(|| serde_json::from_str::<Flash>(text).ok())
+    let effect = (text.len() <= MAX_ACTION_BYTES)
+        .then(|| serde_json::from_str::<Effect>(text).ok())
         .flatten()
-        .and_then(Flash::validate)
+        .and_then(Effect::validate)
         .ok_or_else(|| failed(INVALID_CONFIGURATION))?;
-    if flash.duration() > execution.intent.duration {
+    if effect.duration() > execution.intent.duration {
         return Err(failed(INVALID_CONFIGURATION));
     }
     let target = worker.target(&execution.intent.target).map_err(failed)?;
@@ -268,14 +222,14 @@ async fn run<T: HaTransport>(
     if reserve.is_zero() {
         return Err(failed(TIMED_OUT));
     }
-    let work_deadline = now.after(flash.duration() + overhead - reserve);
-    let io_deadline = |holds_left| MonoTime(work_deadline.0 - flash.hold() * holds_left);
-    let phases = 2 * flash.repeat_count - 1;
+    let work_deadline = now.after(effect.duration() + overhead - reserve);
+    let io_deadline = |holds_left| MonoTime(work_deadline.0 - effect.hold() * holds_left);
+    let phases = effect.phases();
     let cancellation = &execution.cancellation;
     let read = worker.read(
         &target,
         Operation::State {
-            entity: flash.entity_id.clone(),
+            entity: effect.entity_id.clone(),
             not_found: UNSUPPORTED,
         },
         io_deadline(phases),
@@ -285,16 +239,16 @@ async fn run<T: HaTransport>(
         () = cancellation.cancelled() => return Err(Stopped::Cancelled),
         evidence = read => evidence.map_err(failed)?,
     };
-    let final_state = final_power(&evidence.evidence, &flash).map_err(failed)?;
-    let on = Power::On(Map::from_iter([
-        ("rgb_color".into(), json!(flash.rgb)),
-        ("brightness_pct".into(), json!(flash.brightness)),
-    ]));
+    let plan = effect.plan(&evidence.evidence).map_err(failed)?;
     let sequence = async {
         for phase in 0..phases {
-            let power = if phase % 2 == 0 { &on } else { &Power::Off };
+            let power = if phase % 2 == 0 {
+                &plan.start
+            } else {
+                &Power::Off
+            };
             let operation = power
-                .operation(&flash.entity_id)
+                .operation(&effect.entity_id, plan.fade)
                 .ok_or_else(|| failed(INVALID_CONFIGURATION))?;
             let prepare = worker.prepare(&target, operation, io_deadline(phases - phase));
             let request = tokio::select! {
@@ -310,21 +264,28 @@ async fn run<T: HaTransport>(
                 .await
                 .map_err(failed)?;
             let hold_left = work_deadline.0.saturating_sub(worker.clock.now().0);
-            if hold_left < flash.hold() {
+            if hold_left < effect.hold() {
                 return Err(failed(TIMED_OUT));
             }
             tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(Stopped::Cancelled),
-                () = tokio::time::sleep(flash.hold()) => {}
+                () = tokio::time::sleep(effect.hold()) => {}
             }
         }
         Ok(())
     }
     .await;
 
-    if *delivery != Delivery::NotSent {
-        let Some(operation) = final_state.operation(&flash.entity_id) else {
+    // A completed fade-out already left the entity off. On interruption, explicitly
+    // terminate any outstanding transition before releasing the resource lane.
+    if *delivery != Delivery::NotSent
+        && let Some(finish) = plan.finish
+        && !(sequence.is_ok() && plan.fade.is_some() && matches!(finish, Power::Off))
+    {
+        let Some(operation) =
+            finish.operation(&effect.entity_id, plan.fade.map(|_| Duration::ZERO))
+        else {
             return Err(failed(RESTORE_FAILED));
         };
         let deadline = worker.clock.now().after(reserve).min(execution.deadline);

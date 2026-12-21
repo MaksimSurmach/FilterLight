@@ -7,31 +7,38 @@ Use the route that matches your strip's controller and its configured Home Assis
 1. From **Status**, open setup and choose **Set up lights**. If an enabled Home Assistant target exists, the wizard opens it. To add another, use **Targets → Add target** and select **Home Assistant**.
 2. Select **Scan network** or enter the server endpoint. The Windows scan looks for Home Assistant announcements on private IPv4 Wi-Fi and Ethernet networks. You may see a Windows firewall prompt. Manual setup remains available. Scans are limited to one every ten seconds.
 3. Check any advertised address against your own server. **Use address** copies an unverified HTTP address into the form and clears any token you typed. HTTP sends data unencrypted. Prefer your known HTTPS address. Enter a Home Assistant access token and choose **Save target**.
-4. Choose **Find lights** to read services, lights and scenes from the saved server. Search by name or entity ID. MiBoxer names appear first as a convenience. Renamed devices can still appear in the list. A name cannot establish a manufacturer, model or LAN control path.
-5. **Edit LED** selects a single color light. **Short flash** selects a light with native flash support. **Use scene** selects a scene. None of these buttons sends a device command. Verify the selected entity before a physical test. For a saved rule, use **Pipelines → Add LED flash → Find lights** and apply your selection to the draft.
+4. Choose **Find lights** to read services, lights, switches and scenes from the saved server. Search by name or entity ID. MiBoxer, WLED, Hue and OpenRGB names appear first as a convenience. Renamed devices can still appear in the list. A name cannot establish a manufacturer, model or LAN control path.
+5. **Edit LED** opens the effects editor for a compatible light or switch. **Short flash** selects a light with native flash support. **Use scene** selects a scene. None of these buttons sends a device command. Verify the selected entity before a physical test. For a saved rule, use **Pipelines → Add LED flash → Find lights** and apply your selection to the draft.
 
-The list shows up to 100 entities. An unavailable light or group cannot be selected for LED effects. If restoration is unavailable, selecting a color light starts with restoration off. A light that starts off can only return to off. Use **Refresh lights** after changes. Compatibility reflects the server's reported state at the time of the check. **Healthy** alone only confirms that the server responded.
+The list shows up to 100 entities. An unavailable light or group cannot be selected for LED effects. If restoration is unavailable, selecting an entity starts with restoration off. A light that starts off can only return to off. Use **Refresh lights** after changes. Compatibility reflects the server's reported state at the time of the check. **Healthy** alone only confirms that the server responded.
 
 ## Visual LED editor
 
-Use the editor when Home Assistant exposes a single color-capable `light.*` entity. It works through ordinary color and power commands even if the light lacks native flash. Check that the selected entity controls just your strip. Some bridges expose a zone as a single light.
+Select a single `light.*` or `switch.*` entity in Home Assistant. The editor uses regular power, brightness and color commands, so it works without native flash. Confirm that the entity controls only the intended light. Bridges can expose a whole zone as one light, and switches can control other appliances.
+
+For a MiBoxer strip, WLED segment, Hue lamp or OpenRGB device exposed through a bridge, choose an individual entity. The controls depend on what Home Assistant reports. For WLED, select the static **Solid** effect before testing. Stop animated effects first.
 
 Open **Targets**, select a saved Home Assistant target and choose **LED flash** under **Test action**. To save an effect, open **Pipelines** and choose **Add LED flash** or **Edit LED flash**. Apply the effect to the draft, then save the pipeline. An untouched new pipeline replaces its example action. Existing pipelines retain their other actions.
 
-| Control | Behavior |
-| --- | --- |
-| Color and brightness | Choose a preset or a custom RGB color and 1–100% brightness. The strip on screen approximates the result. |
-| Flash duration | Each flash holds for 250–3,000 ms. Between flashes the light turns off for the same interval. |
-| Repeat count | 1–5 flashes. Two 500 ms flashes take 1,500 ms plus network delays. |
-| Restore previous state | When enabled, reapply the initial reported color mode and brightness, or turn the light back off if it started off. When disabled, finish off. |
-| Preview | Show the sequence on screen without sending anything. Reduced motion keeps the sample steady. |
-| Preview on light | In Live mode, confirm one real sequence on the selected entity. Use **Refresh preview trace** to check the outcome. |
+| Preset | What it does | Required capability |
+| --- | --- | --- |
+| Flash | Hold the chosen brightness and optional color. Turn off between flashes. | Dimmable light |
+| Breathe | Fade to the chosen brightness and optional color, then fade out. Each fade uses the selected duration. | Dimmable light with transition support |
+| Steady | Hold the chosen brightness and optional color once. | Dimmable light |
+| Pulse | Turn on, with an off interval between pulses. | On/off light or switch |
+| Toggle | Reverse the initial power state once. | On/off light or switch |
 
-FilterLight reads the state once before sending a command. It rejects unavailable lights, exposed groups, active effects and unsupported colors. If restoration is enabled and an on-state cannot be captured, the flash is skipped. When the light starts off, Home Assistant may hide its last color. Only the off state can be restored in that case.
+Choose a duration of 250–3,000 ms per step. Flash, Breathe and Pulse support 1–5 repetitions. Two 500 ms flashes take 1,500 ms. Two breaths with 500 ms fades take 2,000 ms. Network delays can lengthen the sequence.
 
-Network delays can lengthen the sequence. A manual change during the sequence can be overwritten by the final command. Avoid other automations on the same light while testing. A timeout, power loss or disconnection can prevent restoration. Check the physical light and reset it manually if necessary. A successful response means Home Assistant accepted the command.
+For a dimmable light, choose 1–100% brightness. Color lights also accept an RGB color. A pipeline can override its base color for up to 32 exact event names. Capitalization matters. Unmatched events and direct previews use the base color.
 
-The sequence occupies the Home Assistant target for up to 27 seconds plus network time. Other actions on that target can expire while waiting. Higher-priority work can interrupt the sequence. A shutdown may also interrupt restoration. Use one target per physical strip or configure a shared resource key across aliases. Leave the optional pipeline action `durationMs` unset so FilterLight computes the required budget. Shorter explicit budgets fail validation.
+**Preview** runs the sequence on screen. Reduced motion keeps the sample steady. **Preview on light** requires Live mode and confirmation. Use **Refresh preview trace** to check the outcome. A successful response means Home Assistant accepted the command.
+
+**Restore previous state** defaults to on for compatible entities. FilterLight reads the entity once before the first command. It rejects unavailable entities, exposed groups, active animations and unsupported settings. If restoration is enabled and an on-state cannot be captured, the sequence is skipped. When the light starts off, Home Assistant may hide its last color. Only the off state can be restored in that case. With restoration disabled, Steady and Toggle leave the new setting in place. Flash, Breathe and Pulse finish off.
+
+A manual change during the sequence can be overwritten by the final command. Avoid other automations on the same light while testing. A timeout, power loss or disconnection can prevent restoration. Check the physical light and reset it manually if necessary.
+
+The sequence occupies the Home Assistant target for up to 30 seconds plus network time. Other actions on that target can expire while waiting. Higher-priority work can interrupt the sequence. A shutdown may also interrupt restoration. Use one target per physical strip or configure a shared resource key across aliases. Leave the optional pipeline action `durationMs` unset so FilterLight computes the required budget. Shorter explicit budgets fail validation.
 
 The following action produces two orange flashes and restores the reported state.
 

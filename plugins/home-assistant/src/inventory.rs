@@ -2,7 +2,7 @@ use crate::{
     BAD_EVIDENCE,
     capability::{ServiceInventory, has_native_flash, light_available},
     input::single_entity,
-    led::{ColorRestriction, Light},
+    led::{Device, Restriction},
 };
 use fl_domain::action::PluginFault;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ struct Entity<'a> {
     name: &'a str,
     kind: &'static str,
     available: bool,
+    power: bool,
+    brightness: bool,
+    transition: bool,
     color: bool,
     restore: bool,
     flash: bool,
@@ -33,11 +36,14 @@ struct Entity<'a> {
 
 impl Entity<'_> {
     fn usable(&self) -> bool {
-        self.color || self.flash || self.reason == "scene"
+        self.power || self.flash || self.reason == "scene"
     }
 
-    fn miboxer_hint(&self) -> bool {
-        self.entity_id.contains("miboxer") || self.name.to_ascii_lowercase().contains("miboxer")
+    fn lighting_hint(&self) -> bool {
+        let name = self.name.to_ascii_lowercase();
+        ["miboxer", "wled", "hue", "openrgb"]
+            .iter()
+            .any(|hint| self.entity_id.contains(hint) || name.contains(hint))
     }
 }
 
@@ -45,6 +51,8 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
     let services = ServiceInventory::parse(services)?;
     let light_on = services.contains("light", "turn_on");
     let light_off = services.contains("light", "turn_off");
+    let switch_ready =
+        services.contains("switch", "turn_on") && services.contains("switch", "turn_off");
     let scene_on = services.contains("scene", "turn_on");
     let states: Vec<Value> = serde_json::from_slice(states).map_err(|_| BAD_EVIDENCE)?;
     let mut entities = Vec::new();
@@ -56,6 +64,8 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
         };
         let kind = if single_entity(entity_id, "light") {
             "light"
+        } else if single_entity(entity_id, "switch") {
+            "switch"
         } else if single_entity(entity_id, "scene") {
             "scene"
         } else {
@@ -69,6 +79,9 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
             name: display_name(state, entity_id),
             kind,
             available: false,
+            power: false,
+            brightness: false,
+            transition: false,
             color: false,
             restore: false,
             flash: false,
@@ -89,14 +102,19 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
                 };
             } else {
                 row.available = light_available(power);
-                row.flash = light_on && has_native_flash(state, entity_id);
-                row.reason = light_reason(state, &mut row, light_on && light_off);
+                row.flash = kind == "light" && light_on && has_native_flash(state, entity_id);
+                let ready = if kind == "switch" {
+                    switch_ready
+                } else {
+                    light_on && light_off
+                };
+                row.reason = device_reason(state, &mut row, ready);
             }
         }
         entities.push(row);
     }
 
-    entities.sort_by_cached_key(|row| (!row.miboxer_hint(), !row.usable(), row.entity_id));
+    entities.sort_by_cached_key(|row| (!row.lighting_hint(), !row.usable(), row.entity_id));
     let truncated = entities.len() > MAX_ENTITIES;
     entities.truncate(MAX_ENTITIES);
     serde_json::to_value(Inventory {
@@ -106,22 +124,25 @@ pub(super) fn project(services: &[u8], states: &[u8]) -> Result<Value, PluginFau
     .map_err(|_| BAD_EVIDENCE)
 }
 
-fn light_reason(state: &Value, row: &mut Entity<'_>, services_ready: bool) -> &'static str {
+fn device_reason(state: &Value, row: &mut Entity<'_>, services_ready: bool) -> &'static str {
     if !row.available {
         return "unavailable";
     }
-    let Ok(light) = Light::deserialize(state) else {
+    let Ok(device) = Device::deserialize(state) else {
         return "unknown";
     };
-    match light.color() {
-        Err(ColorRestriction::Group) => "group",
-        Err(ColorRestriction::Unavailable) => "unavailable",
-        Err(ColorRestriction::Effect) => "effect",
-        Err(ColorRestriction::Color) => "color",
-        Ok(()) if !services_ready => "services",
-        Ok(()) => {
-            row.color = true;
-            row.restore = light.can_restore();
+    match device.capabilities() {
+        Err(Restriction::Group) => "group",
+        Err(Restriction::Unavailable) => "unavailable",
+        Err(Restriction::Effect) => "effect",
+        Err(Restriction::UnknownMode) => "color",
+        Ok(_) if !services_ready => "services",
+        Ok(capabilities) => {
+            row.power = true;
+            row.color = capabilities.color;
+            row.brightness = capabilities.brightness;
+            row.transition = capabilities.transition;
+            row.restore = device.can_restore();
             if row.restore { "ready" } else { "restore" }
         }
     }

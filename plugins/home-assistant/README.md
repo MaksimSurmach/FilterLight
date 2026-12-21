@@ -8,7 +8,7 @@ The common `validate` port checks configuration locally. After the user confirms
 | --- | --- | --- |
 | `fire_event` | `POST /api/events/<event>` | `event` and optional JSON object `data` |
 | `call_service` | `POST /api/services/<domain>/<service>` | `domain`, `service`, optional `entityId` and JSON object `data` |
-| `led_flash` | Read one light, alternate `light.turn_on` and `light.turn_off`, then send the final state | [LED parameters](../../schemas/plugins/home-assistant/led-flash.json) and [editor guide](../../docs/testing/miboxer.md#visual-led-editor) |
+| `led_flash` | Read one light or switch and run a timed effect with optional restoration | [LED parameters](../../schemas/plugins/home-assistant/led-flash.json) and [editor guide](../../docs/testing/miboxer.md#visual-led-editor) |
 | `miboxer_scene` | `POST /api/services/scene/turn_on` | One `scene.*` entity in `entityId`. Runs the entire scene. |
 | `miboxer_flash` | `GET /api/states/<entityId>` then `POST /api/services/light/turn_on` | One available `light.*` entity advertising native flash. Requests a short flash. |
 
@@ -18,9 +18,17 @@ See the [MiBoxer guide](../../docs/testing/miboxer.md) for controller compatibil
 
 The worker's read-only health probe uses `GET /api/`. A 401 or 403 blocks subsequent requests for the target generation. Reconfiguring the target with a new generation permits a fresh authentication check. A 429 defers further requests until the returned `Retry-After`, using the injected wall clock to interpret HTTP dates and the monotonic clock to hold the interval. Missing or invalid values use a 60-second default. The shared health controller can apply its usual 5xx backoff to the typed transport fault. [Retry-After semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after)
 
-Capability discovery reads bounded `/api/services` and `/api/states` responses, returns observed light bindings, and expires the snapshot after 60 seconds. A native `flash` constraint requires both `light.turn_on` and the entity's `FLASH` feature flag. It offers Home Assistant's `short` and `long` variants. The plugin's two actions are instant calls and do not claim state restoration. A rejected service POST is classified as a missing capability only when a read-only inventory confirms the service is absent. [Light entity feature flags](https://contributors.home-assistant.io/core/entities/light/) · [Home Assistant REST implementation](https://github.com/home-assistant/core/blob/dev/homeassistant/components/api/__init__.py)
+Capability discovery reads bounded `/api/services` and `/api/states` responses, returns observed light bindings, and expires the snapshot after 60 seconds. A native `flash` constraint requires both `light.turn_on` and the entity's `FLASH` feature flag. It offers Home Assistant's `short` and `long` variants. The setup inventory checks `turn_on` and `turn_off` in the matching domain and projects power, brightness, color, transition and restoration support for the editor. A rejected service POST is classified as a missing capability only when a read-only inventory confirms the service is absent. [Light entity feature flags](https://contributors.home-assistant.io/core/entities/light/) · [Home Assistant REST implementation](https://github.com/home-assistant/core/blob/dev/homeassistant/components/api/__init__.py)
 
 Each action request is bounded to 64 KiB. Status response bodies are bounded to 1 KiB, discovery documents to 1 MiB each, and response headers to 32 entries. Plugin schemas reside in `schemas/plugins/home-assistant` and are embedded as opaque Draft 7 object documents in the common manifest.
+
+## Timed effects
+
+The `led_flash` action accepts `flash` (default), `breathe`, `steady`, `pulse` and `toggle`. See the [editor guide](../../docs/testing/miboxer.md#visual-led-editor) for timings and final states. Composition resolves an optional `rgbByEvent` map against the exact drop name before dispatch. Direct tests use the base `rgb`. The plugin only sends the selected color.
+
+The worker confirms the entity ID, checks current capabilities and captures any requested restoration from one state read. It restores native brightness, white, color temperature, HS, XY, RGB, RGBW or RGBWW values when reported. On/off lights and switches only need power state. Toggle uses an explicit power command based on the initial state. Breathe requires [Home Assistant's transition flag](https://github.com/home-assistant/core/blob/dev/homeassistant/components/light/const.py) and passes the fade duration in seconds to both [light services](https://www.home-assistant.io/integrations/light/). A [switch](https://www.home-assistant.io/integrations/switch/) only receives power commands. The [WLED Solid effect](https://kno.wled.ge/features/effects/) represents a static primary color. Device names influence list ordering only.
+
+The worker reserves half of the remaining I/O budget, capped at one second, for a final command. Cancellation stops scheduling steps, waits for the bounded in-flight write and attempts any required cleanup before acknowledging. A completed fade-out needs no additional off command. A cancelled fade uses zero transition time for cleanup. If a write was ambiguous, successful cleanup leaves delivery unknown. Authentication, rate limits, lost connectivity or shutdown can prevent cleanup.
 
 ## Dependency review
 
