@@ -65,6 +65,7 @@ impl<C: Send + 'static> Application<C> {
             .ok_or(TestActionFault::Mode(ModeFault::IdExhausted))?;
         let now = self.clock.now();
         let event = Arc::new(Event {
+            local_time: None,
             id,
             seq: id.0,
             received_at: now,

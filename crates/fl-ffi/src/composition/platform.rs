@@ -43,10 +43,16 @@ impl Services {
 }
 
 impl<C: Send + 'static> Bootstrap<C> {
+    pub(crate) fn dashboard_port(&self) -> Option<u16> {
+        u16::try_from(self.document["app"]["uiPort"].as_u64()?).ok()
+    }
+
     fn settings(&mut self) -> Result<u64, RpcFault> {
         let doc = &self.document;
         let mut settings = json!({});
-        for key in ["revision", "games", "sources", "filters", "sounds"] {
+        for key in [
+            "revision", "games", "sources", "filters", "sounds", "health",
+        ] {
             settings[key] = doc.get(key).cloned().unwrap_or_else(|| json!({}));
         }
         let bytes = serde_json::to_vec(&settings).map_err(|_| RpcFault::Internal)?;

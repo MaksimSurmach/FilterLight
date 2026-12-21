@@ -1,6 +1,7 @@
 import type { Plugin } from "../generated/contracts";
 
 const pluginActions = {
+  obs: { id: "save_replay", params: {} },
   webhook: { id: "post", params: {} },
   mqtt: {
     id: "publish",
@@ -51,6 +52,8 @@ export function miBoxerAction(plugin: Plugin, action: string) {
 }
 
 export function defaultParams(plugin: Plugin, action: string) {
+  if (plugin === "obs" && action === "source_visibility")
+    return { scene: "", source: "", visible: true, holdMs: 1500 };
   if (plugin === "home-assistant" && action === "call_service")
     return { domain: "light", service: "turn_on", entityId: "light.example" };
   const entry = defaultAction(plugin);

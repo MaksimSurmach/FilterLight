@@ -4,6 +4,7 @@ use fl_domain::{
     pipeline::{Fact, GameContext, RunCtx},
     time::Clock,
 };
+use fl_engine::pipeline::EventKind;
 use serde_json::{Map, Value, json};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -61,10 +62,28 @@ pub(super) fn context(value: &GameContext) -> Value {
     })
 }
 
-pub(super) fn action_event(run: &RunCtx, time: &str) -> Value {
+pub(super) fn event_type(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::Drop => "drop",
+        EventKind::Death => "death",
+        EventKind::ZoneChanged => "zone_changed",
+        EventKind::GameStarted => "game_started",
+        EventKind::GameExited => "game_exited",
+    }
+}
+
+pub(super) fn event_source(kind: EventKind) -> &'static str {
+    if kind == EventKind::Drop {
+        SOUND_SOURCE
+    } else {
+        "game-context"
+    }
+}
+
+pub(super) fn action_event(run: &RunCtx, kind: EventKind, time: &str) -> Value {
     json!({
         "id":run.event_id.0.to_string(),
-        "time":time,"game":game(run.game),"source":SOUND_SOURCE,"type":"drop",
+        "time":time,"game":game(run.game),"source":event_source(kind),"type":event_type(kind),
         "name":run.name.as_ref().map(|name|name.0.as_str()),
         "count":run.count,
         "context":{

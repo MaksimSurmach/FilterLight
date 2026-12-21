@@ -105,6 +105,14 @@ impl Traces {
                 "stageId": step.stage.0,
                 "decision": decision
             });
+            if let Some(cooldown) = &step.cooldown {
+                view["cooldown"] = json!(cooldown);
+            }
+            if !step.count_checks.is_empty() {
+                view["countChecks"]=Value::Array(step.count_checks.iter().map(|check|json!({
+                    "actual":check.actual, "op":check.op, "value":check.value, "matched":check.matched
+                })).collect());
+            }
             if let Some(reason) = reason {
                 view["reason"] = json!(reason);
             }
@@ -236,7 +244,7 @@ impl Trace {
         } = &run.context;
         let mut summary = json!({
             "runId":run_id.0.to_string(), "eventId":event_id.0.to_string(), "eventSeq":scalar(*seq),
-            "game": game(*run_game), "type":"drop", "configRevision":scalar(run.revision.0),
+            "game": game(*run_game), "type":super::projection::event_type(run.kind), "configRevision":scalar(run.revision.0),
             "pipelineId":pipeline.0, "mode":format!("{mode:?}"),
             "startedAt":started_at, "state":"Scheduled", "count":count
         });

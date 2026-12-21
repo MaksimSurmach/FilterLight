@@ -23,6 +23,7 @@ internal static class Program
         if (args is [SyncRootQuery.Argument]) return SyncRootQuery.RunHelperAsync().GetAwaiter().GetResult();
         if (args is [CloudProviderProcess.Argument]) return CloudProviderProcess.RunHelperAsync().GetAwaiter().GetResult();
         if (args is ["--probe", var path]) return Probe.Reader.Open(path);
+        if (args is ["--tray"]) return Desktop.Run(instance => RunAsync(args, instance));
         if (args is not ([] or ["--headless"] or ["--headless", "--profile", _])) return 2;
 
         if (args.Length != 0) return RunAsync(args, null).GetAwaiter().GetResult();
@@ -53,7 +54,7 @@ internal static class Program
 
             if (instance is not null)
             {
-                using var desktop = new Desktop(application, local, stop.Token);
+                using var desktop = new Desktop(application, local, stop.Token, args is ["--tray"]);
                 return await desktop.RunAsync(instance).ConfigureAwait(true);
             }
             await application.StartAsync(stop.Token).ConfigureAwait(false);

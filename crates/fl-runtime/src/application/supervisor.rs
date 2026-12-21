@@ -185,28 +185,34 @@ fn chains(document: &ConfigDocument) -> DependencyIndex {
         document
             .pipelines
             .iter()
-            .filter(|pipeline| {
-                pipeline.enabled.unwrap_or(true)
-                    && matches!(pipeline.trigger.pipeline_trigger_type, EventType::Drop)
-            })
+            .filter(|pipeline| pipeline.enabled.unwrap_or(true))
             .flat_map(|pipeline| {
-                let games: &[Game] = match pipeline.trigger.game {
-                    Some(ConfigGame::Poe1) => &[Game::Poe1],
-                    Some(ConfigGame::Poe2) => &[Game::Poe2],
-                    None => &[Game::Poe1, Game::Poe2],
+                // Lifecycle and log events can still reach a target when the
+                // sound detector is down. Only drops depend on detector health.
+                let detectors: &[Option<Game>] = match (
+                    &pipeline.trigger.pipeline_trigger_type,
+                    &pipeline.trigger.game,
+                ) {
+                    (EventType::Drop, Some(ConfigGame::Poe1)) => &[Some(Game::Poe1)],
+                    (EventType::Drop, Some(ConfigGame::Poe2)) => &[Some(Game::Poe2)],
+                    (EventType::Drop, None) => &[Some(Game::Poe1), Some(Game::Poe2)],
+                    _ => &[None],
                 };
                 pipeline
                     .actions
                     .iter()
                     .filter(|action| configured.contains(action.target.as_str()))
                     .flat_map(move |action| {
-                        games.iter().map(move |game| Chain {
-                            pipeline: PipelineId(pipeline.id.clone()),
-                            dependencies: [
-                                source(*game, Generation(0)).subject,
-                                Subject::Target(TargetId(action.target.clone())),
-                            ]
-                            .into(),
+                        detectors.iter().map(move |detector| {
+                            let mut dependencies =
+                                BTreeSet::from([Subject::Target(TargetId(action.target.clone()))]);
+                            if let Some(game) = detector {
+                                dependencies.insert(source(*game, Generation(0)).subject);
+                            }
+                            Chain {
+                                pipeline: PipelineId(pipeline.id.clone()),
+                                dependencies,
+                            }
                         })
                     })
             }),
@@ -294,6 +300,7 @@ impl<C: Send + 'static> Application<C> {
                     &*self.clock,
                     &mut self.health.jitter,
                 );
+                self.context_event(session, super::EventKind::GameStarted, self.clock.now());
             }
             self.bump();
         }

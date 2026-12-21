@@ -57,6 +57,8 @@ function initialJsonFields(action: string, params: Params) {
   );
 }
 
+import { ObsAction, readyObs } from "./ObsAction";
+
 function stringParam(value: unknown) {
   return typeof value === "string" ? value : "";
 }
@@ -121,7 +123,9 @@ export function PipelineActionEditor({
   const fields = strip
     ? [[strip.key, strip.label] as const]
     : (textFields[action] ?? []);
-  const known = action in textFields || action in jsonFields || Boolean(strip);
+  const obs = target?.plugin === "obs";
+  const known =
+    obs || action in textFields || action in jsonFields || Boolean(strip);
 
   function chooseAction(next: string, selected: TargetConfig) {
     const nextParams: Params = defaultParams(selected.plugin, next);
@@ -219,7 +223,10 @@ export function PipelineActionEditor({
               );
               if (!selected) return;
               setTargetId(selected.id);
-              if (selected.plugin !== target?.plugin) {
+              if (
+                selected.plugin !== target?.plugin ||
+                selected.plugin === "obs"
+              ) {
                 const choices = actionIds(selected, manifests);
                 const preferred = defaultAction(selected.plugin).id;
                 chooseAction(
@@ -264,6 +271,17 @@ export function PipelineActionEditor({
           </select>
         </Field>
       </div>
+      {obs && (
+        <ObsAction
+          key={JSON.stringify([targetId, revision])}
+          actions={actions}
+          targetId={targetId}
+          revision={revision}
+          action={action}
+          params={params}
+          change={setParams}
+        />
+      )}
       {fields.map(([key, label]) => (
         <Field label={label} key={key}>
           <input
@@ -362,7 +380,12 @@ export function PipelineActionEditor({
         <button
           type="button"
           className="primary"
-          disabled={!target || !action || task.busy}
+          disabled={
+            !target ||
+            !action ||
+            task.busy ||
+            (obs && !readyObs(action, params))
+          }
           onClick={apply}
         >
           Apply to pipeline

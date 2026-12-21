@@ -2,11 +2,15 @@
 
 Turn a Path of Exile 1 or 2 loot alert into a smart-home action. Flash a light when a Divine Orb drops, publish a message to MQTT, or send a webhook to your own service.
 
-**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.2.0-preview.1/FilterLight-0.2.0-preview.1-win-x64.exe)** · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.2.0-preview.1) · [Build from source](docs/development.md)
+**[Download the Windows x64 preview](https://github.com/MaksimSurmach/FilterLight/releases/download/v0.4.0-preview.1/FilterLight-0.4.0-preview.1-win-x64.exe)** · [Release notes and checksums](https://github.com/MaksimSurmach/FilterLight/releases/tag/v0.4.0-preview.1) · [Build from source](docs/development.md)
 
 The unsigned preview runs as a standard Windows user. The EXE includes the .NET runtime, Rust core and dashboard. The dashboard opens in WebView2 or falls back to your default browser. Live game detection and physical device behavior still need verification on your setup.
 
-**Development branch** — The lighting library, direct WLED support and shared profiles below are part of 0.3 in development. The download above remains the 0.2 preview.
+**New in 0.4** — Trigger rules on game start, exit, death and zone changes. Use Settings to find devices, tune detection and review recorded activity. [Set up OBS](plugins/obs/README.md) to switch scenes, show a source or save a replay on the same PC.
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+
+FilterLight runs separately from the games. It does not automate input, use the game API or modify game files. Keep automations outside the game and review the [third-party policy](https://www.pathofexile.com/developer/docs) before configuring external actions.
 
 ## How it works
 
@@ -60,7 +64,7 @@ Before connecting a target, open **Status** and choose **Log only**. Use **Set u
 
 ## Changing filters and updating FilterLight
 
-When switching from Strict to Very Strict, open setup and choose the new local original. Saving another source replaces the saved bindings for that game. Stay in the wizard and use **Compare with previous filter** to review identical rules. Re-select changed groups manually with the same event names to retain your pipelines. A hidden branch stays hidden. Review and generate a new copy yourself. FilterLight does not download loot filters or update them in the background.
+When switching from Strict to Very Strict, open setup and choose the new local original. Saving another source replaces the saved bindings for that game. Stay in the wizard and use **Compare with previous filter** to review identical rules. Re-select changed groups manually with the same event names to retain your pipelines. A hidden branch stays hidden. By default, review and generate a new copy yourself. Enable **Automatically rebuild this copy** to recover an existing local setup after a stable source edit or a missing copy. Every binding must still match exactly. An edited, unrecognized destination is never overwritten. Choose another output name or move that file first. Reload the generated filter in the game after recovery. Missing or damaged owned sounds use verified backups unless repair is disabled for that event. FilterLight never downloads or updates third-party loot filters.
 
 For the portable preview, select **Check for updates** in the Windows tray menu. This makes a request to GitHub Releases. Download the new EXE from the release page, exit FilterLight and open the new file. The [Windows installed channel](tools/packaging/README.md) requires a separately signed MSIX and an App Installer feed. The portable EXE does not install updates automatically.
 
@@ -108,34 +112,27 @@ Checked items work in the current code. Items with a version number are approved
 - [x] LED flash editor with preview and state restoration
 - [x] Tray, health checks, recovery and a portable Windows build with a manual update check
 
-### 0.3 on the development branch
+### 0.3 lighting and profiles
 
 - [x] Light effects include breathe, steady, pulse and toggle, including on/off switches
 - [x] A different color for each event name in one pipeline
 - [x] WLED as a direct target, without Home Assistant
 - [x] Profile sharing with local target mapping and a loot color preset
 
-### 0.4: events, filter recovery and a complete dashboard
+### 0.4 preview
 
-- [ ] **Game events:** run pipelines on death, game start, game exit and zone change. The editor already offers these events, but only drops trigger real pipelines.
-- [ ] **Filter self-healing:** when the source filter changes or an owned file goes missing, rebuild the copy, keep the bindings that still match and ask only about the rest. The game still has to reload the filter.
-- [ ] **Settings:** a dashboard screen for general, detector, health and log settings. Every accepted setting must have an effect.
-- [ ] **Pipelines and targets:** show them as lists where each entry can be deleted, duplicated or turned on and off.
-- [ ] **Status:** buttons to recheck or restart the detector, regenerate a filter copy and export diagnostics.
-- [ ] **Preset library:** ready-made effects such as flash, triple flash, addressable and regular LED strip effects, and a timed switch. Each one can be customized and saved.
-- [ ] **Devices:** a screen that lists the smart devices FilterLight can see, shows which are supported and lets you search again.
-- [ ] **UX:** a full pass over setup, wording and navigation, so the first alert takes fewer steps.
-- [ ] **Windows:** optional start with Windows, minimized to the tray.
-- [ ] **Release:** a notice that FilterLight is not affiliated with Grinding Gear Games.
+- Use game start, exit, death and zone events alongside drops. Attaching to a running game counts as a start. Zone and death detection require recognized English log entries.
+- Group events before checking their count. Restrict a rule to a list of zones or active hours. Share a cooldown between rules or reset it on the next visit or session.
+- Enable local filter recovery to rebuild a copy after a stable source change. Review unmatched bindings and reload the copy in the game. FilterLight never downloads third-party filters.
+- Open **Status** to recheck or restart detection, rebuild a filter copy or copy redacted diagnostic details.
+- Find devices, choose an effect preset, and duplicate, disable or remove targets and pipelines. See the [dashboard walkthrough](docs/testing/dashboard-04.md).
+- Adjust [settings and retention](docs/testing/settings-04.md). Use the tray menu for optional startup at sign-in. Windows Startup Apps has the final say.
+- Connect to OBS on this PC. Start the replay buffer in OBS before using Save Replay.
 
-### 0.5: richer rules and more devices
+### Further integrations
 
-- [ ] **Counts:** conditions such as "three or more currency drops in five seconds"
-- [ ] **Cooldowns:** longer than 60 seconds, once per zone, once per session, or shared by several pipelines
-- [ ] **Zones and hours:** match any zone from a list, and limit a pipeline to certain hours
 - [ ] **Philips Hue** through the local bridge
 - [ ] **OpenRGB** for keyboards, cases and other PC lighting
-- [ ] **OBS:** save a replay or switch a scene on a valuable drop
 
 ### 0.6: macOS and Linux
 

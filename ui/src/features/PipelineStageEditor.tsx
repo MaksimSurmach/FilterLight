@@ -1,16 +1,42 @@
+import { useId } from "react";
 import pipelineSchema from "../../../schemas/config/pipeline-config.schema.json";
 import type { PipelineCondition, PipelineStage } from "../generated/contracts";
 import { Field } from "../shared/ui";
+import { LocalClock, weekdays } from "./LocalClock";
 import { eventOptions, gameOptions } from "./pipeline-editor-model";
 
+const knownZones = [
+  "Lioneye's Watch",
+  "The Forest Encampment",
+  "The Sarn Encampment",
+  "Highgate",
+  "Oriath",
+  "Karui Shores",
+  "Clearfell Encampment",
+  "Kingsmarch",
+  "Hideout",
+  "Celestial Hideout",
+  "Shoreline Hideout",
+  "Canal Hideout",
+  "Felled Hideout",
+  "Limestone Hideout",
+  "Shrine Hideout",
+];
 const operators = [
   ["context.isTown", "In town", { "context.isTown": false }],
   ["context.isHideout", "In hideout", { "context.isHideout": false }],
   ["context.zone", "Zone name", { "context.zone": "" }],
+  ["context.zones", "Any of these zones", { "context.zones": [""] }],
+  [
+    "time.local",
+    "Active hours (local)",
+    { "time.local": { startMinute: 1080, endMinute: 1380 } },
+  ],
   ["event.game", "Event game", { "event.game": "poe1" }],
   ["event.type", "Event type", { "event.type": "drop" }],
   ["event.name", "Event name", { "event.name": "" }],
   ["event.test", "Test event", { "event.test": false }],
+  ["event.count", "Event count", { "event.count": { op: "gte", value: 3 } }],
   ["all", "All of these", { all: [{ "context.isTown": false }] }],
   ["any", "Any of these", { any: [{ "context.isTown": false }] }],
   ["not", "Negate", { not: { "context.isTown": true } }],
@@ -20,6 +46,16 @@ const operators = [
   PipelineCondition,
 ])[];
 
+const countLimits =
+  pipelineSchema.definitions.condition.properties["event.count"].properties
+    .value;
+const countComparisons = [
+  ["gte", "At least"],
+  ["gt", "More than"],
+  ["eq", "Exactly"],
+  ["lt", "Less than"],
+  ["lte", "At most"],
+] as const;
 const maxDepth = 8; // Mirrors the core's condition compiler.
 type Operator = (typeof operators)[number][0];
 
@@ -50,10 +86,14 @@ function ConditionEditor({
   change(value: PipelineCondition): void;
   depth?: number;
 }) {
+  const suggestions = useId();
+  const zones = value["context.zones"];
+  const hours = value["time.local"];
   const operator =
     operators.find(([key]) => value[key] !== undefined)?.[0] ??
     "context.isTown";
   const choices = choicesFor(operator);
+  const count = value["event.count"];
   const grouping = operator === "all" || operator === "any";
   const children = grouping ? (value[operator] ?? []) : [];
   return (
@@ -83,6 +123,145 @@ function ConditionEditor({
             ))}
           </select>
         </Field>
+        {(zones || operator === "context.zone") && (
+          <datalist id={suggestions}>
+            {knownZones.map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+        )}
+        {zones && (
+          <div>
+            {zones.map((zone, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Controlled inputs retain focus as zone text changes.
+              <div className="toolbar" key={index}>
+                <Field label={`Zone ${index + 1}`}>
+                  <input
+                    list={suggestions}
+                    value={zone}
+                    required
+                    onChange={(event) =>
+                      change({
+                        "context.zones": zones.map((current, i) =>
+                          i === index ? event.currentTarget.value : current,
+                        ),
+                      })
+                    }
+                  />
+                </Field>
+                {zones.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      change({
+                        "context.zones": zones.filter((_, i) => i !== index),
+                      })
+                    }
+                  >
+                    Remove zone
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={zones.length >= 32}
+              onClick={() => change({ "context.zones": [...zones, ""] })}
+            >
+              Add zone
+            </button>
+          </div>
+        )}
+        {hours && (
+          <div>
+            <div className="toolbar">
+              <LocalClock
+                label="Starts at"
+                minute={hours.startMinute}
+                change={(startMinute) =>
+                  change({ "time.local": { ...hours, startMinute } })
+                }
+              />
+              <LocalClock
+                label="Ends at"
+                minute={hours.endMinute}
+                change={(endMinute) =>
+                  change({ "time.local": { ...hours, endMinute } })
+                }
+              />
+            </div>
+            <p className="muted">
+              Select start days or leave blank for every day. Earlier end times
+              cross midnight. Equal times span 24 hours.
+            </p>
+            <div className="toolbar">
+              {weekdays.map((day, i) => (
+                <label className="check" key={day}>
+                  <input
+                    type="checkbox"
+                    checked={hours.weekdays?.includes(i + 1) ?? false}
+                    onChange={(event) => {
+                      const days = hours.weekdays ?? [];
+                      const picked = event.currentTarget.checked
+                        ? [...days, i + 1]
+                        : days.filter((d) => d !== i + 1);
+                      change({
+                        "time.local": {
+                          ...hours,
+                          weekdays: picked.length ? picked : undefined,
+                        },
+                      });
+                    }}
+                  />
+                  {day}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {count && (
+          <>
+            <Field label="Comparison">
+              <select
+                value={count.op}
+                onChange={(event) => {
+                  const op = countComparisons.find(
+                    ([key]) => key === event.currentTarget.value,
+                  )?.[0];
+                  if (op) change({ "event.count": { ...count, op } });
+                }}
+              >
+                {countComparisons.map(([op, label]) => (
+                  <option key={op} value={op}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Count threshold">
+              <input
+                type="number"
+                step={1}
+                min={countLimits.minimum}
+                max={countLimits.maximum}
+                value={count.value || ""}
+                required
+                onChange={(event) =>
+                  change({
+                    "event.count": {
+                      ...count,
+                      value: event.currentTarget.valueAsNumber || 0,
+                    },
+                  })
+                }
+              />
+            </Field>
+            <p className="muted">
+              Each event starts at 1. To count a group, place this IF after
+              Group events and choose “At the end of the window”.
+            </p>
+          </>
+        )}
         {choices.length > 0 && (
           <Field label="Equals">
             <select
@@ -105,6 +284,7 @@ function ConditionEditor({
         {(operator === "context.zone" || operator === "event.name") && (
           <Field label="Equals">
             <input
+              list={operator === "context.zone" ? suggestions : undefined}
               value={value[operator] ?? ""}
               onChange={(event) =>
                 change({ [operator]: event.currentTarget.value })
@@ -263,23 +443,95 @@ export function PipelineStageEditor({
       );
     case "throttle":
       return (
-        <Field label="Minimum interval between runs (ms)">
-          <input
-            type="number"
-            min={0}
-            max={maxThrottle}
-            step={1}
-            value={stage.throttleMs ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...stage,
-                throttleMs: event.currentTarget.value
-                  ? event.currentTarget.valueAsNumber
-                  : undefined,
-              })
-            }
-          />
-        </Field>
+        <>
+          <Field label="Cooldown scope">
+            <select
+              value={stage.cooldownScope ?? "interval"}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                onChange({
+                  ...stage,
+                  cooldownScope:
+                    value === "zone" || value === "session"
+                      ? value
+                      : "interval",
+                  throttleMs: value === "interval" ? 1000 : 0,
+                  unknownContext: undefined,
+                });
+              }}
+            >
+              <option value="interval">Time interval</option>
+              <option value="zone">Once per zone visit</option>
+              <option value="session">Once per game session</option>
+            </select>
+          </Field>
+          {stage.cooldownScope === "zone" ? (
+            <Field label="When zone is unknown">
+              <select
+                value={stage.unknownContext ?? "skip"}
+                onChange={(event) =>
+                  onChange({
+                    ...stage,
+                    unknownContext:
+                      event.currentTarget.value === "pass" ? "pass" : "skip",
+                  })
+                }
+              >
+                <option value="skip">Skip this run</option>
+                <option value="pass">Continue without a cooldown</option>
+              </select>
+            </Field>
+          ) : (
+            stage.cooldownScope !== "session" && (
+              <Field label="Minimum interval between runs (ms)">
+                <input
+                  type="number"
+                  min={0}
+                  max={maxThrottle}
+                  step={1}
+                  value={stage.throttleMs ?? ""}
+                  onChange={(event) =>
+                    onChange({
+                      ...stage,
+                      throttleMs: event.currentTarget.value
+                        ? event.currentTarget.valueAsNumber
+                        : undefined,
+                    })
+                  }
+                />
+              </Field>
+            )
+          )}
+          <Field label="Shared cooldown name (optional)">
+            <input
+              value={stage.sharedCooldown ?? ""}
+              onChange={(e) =>
+                onChange({
+                  ...stage,
+                  sharedCooldown: e.currentTarget.value || undefined,
+                })
+              }
+            />
+          </Field>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={stage.groupBy === "name"}
+              onChange={(e) =>
+                onChange({
+                  ...stage,
+                  groupBy: e.currentTarget.checked ? "name" : undefined,
+                })
+              }
+            />
+            Separate cooldown per event name
+          </label>
+          <p className="muted">
+            Use the same name, scope and grouping across pipelines to share a
+            cooldown. The first run claims it even if a later action fails.
+            Intervals allow up to 24 hours. Zero disables the interval.
+          </p>
+        </>
       );
     case "require_game_session":
       return null;

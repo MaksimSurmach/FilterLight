@@ -14,6 +14,7 @@ pub(super) type HomeAssistant = Arc<HomeAssistantPlugin<ReqwestHaTransport>>;
 
 pub(super) struct Inventory {
     plugin: Option<HomeAssistant>,
+    obs: Arc<fl_plugin_obs::Obs>,
     executor: Handle,
     active: BTreeMap<OperationId, Lookup>,
 }
@@ -34,16 +35,17 @@ impl Drop for Lookup {
 }
 
 impl Inventory {
-    pub fn new(plugin: Option<HomeAssistant>, executor: Handle) -> Self {
+    pub fn new(
+        plugin: Option<HomeAssistant>,
+        obs: Arc<fl_plugin_obs::Obs>,
+        executor: Handle,
+    ) -> Self {
         Self {
             plugin,
+            obs,
             executor,
             active: BTreeMap::new(),
         }
-    }
-
-    pub fn available(&self) -> bool {
-        self.plugin.is_some()
     }
 
     pub fn disconnect(&mut self, caller: Caller) {
@@ -83,17 +85,27 @@ impl Inventory {
         caller: Caller,
         revision: Revision,
         target: String,
-        settings: ValidateContext,
+        (plugin, settings): (&str, ValidateContext),
         now: MonoTime,
     ) -> Result<Reply, RpcFault> {
         if self.active.len() >= MAX_ACTIVE || self.active.values().any(|job| job.target == target) {
             return Err(RpcFault::Busy);
         }
-        let plugin = self.plugin.clone().ok_or(RpcFault::MethodNotFound)?;
         let deadline = now.after(TIMEOUT);
+        let discover: fl_domain::action::PluginFuture<_> = match plugin {
+            "home-assistant" => {
+                let plugin = self.plugin.clone().ok_or(RpcFault::MethodNotFound)?;
+                Box::pin(async move { plugin.inventory(settings, deadline).await })
+            }
+            "obs" => {
+                let obs = self.obs.clone();
+                Box::pin(async move { obs.inventory(settings, deadline).await })
+            }
+            _ => return Err(RpcFault::invalid("/targetId")),
+        };
         let (sender, response) = oneshot::channel();
         let worker = self.executor.spawn(async move {
-            let result = tokio::time::timeout(TIMEOUT, plugin.inventory(settings, deadline)).await;
+            let result = tokio::time::timeout(TIMEOUT, discover).await;
             let result = match result {
                 Ok(Ok(value)) => Ok(value),
                 Ok(Err(fault)) if fault.kind != FaultKind::Timeout => Err(RpcFault::Plugin(fault)),
@@ -141,12 +153,22 @@ impl<C: Send + 'static> Bootstrap<C> {
                     .iter()
                     .find(|target| target["id"].as_str() == Some(target_id.as_str()))
             })
-            .filter(|target| target["plugin"] == "home-assistant" && target["enabled"] != false)
+            .filter(|target| target["enabled"] != false)
             .ok_or_else(|| RpcFault::invalid("/targetId"))?;
         let settings = fl_runtime::application::validation(target)
             .ok_or_else(|| RpcFault::invalid("/targetId"))?;
-        self.ui
-            .inventory
-            .start(id, caller, revision, target_id, settings, self.clock.now())
+        self.ui.inventory.start(
+            id,
+            caller,
+            revision,
+            target_id,
+            (
+                target["plugin"]
+                    .as_str()
+                    .ok_or_else(|| RpcFault::invalid("/targetId"))?,
+                settings,
+            ),
+            self.clock.now(),
+        )
     }
 }

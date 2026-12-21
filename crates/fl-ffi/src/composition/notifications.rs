@@ -87,7 +87,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .and_then(Value::as_bool)
                 .unwrap_or(true)
         };
-        Ok(self.app.notification_view(
+        let mut view = self.app.notification_view(
             &mut self.notifications,
             NotificationSettings {
                 defer_while_fullscreen: enabled("deferWhileFullscreen"),
@@ -95,7 +95,10 @@ impl<C: Send + 'static> Bootstrap<C> {
             },
             game_fullscreen,
             allow_modal,
-        ))
+        );
+        let app = &self.document["app"];
+        view["history"] = serde_json::json!({"level":app["logLevel"],"days":app["logRetentionDays"],"limitMiB":app["logMaxTotalMiB"]});
+        Ok(view)
     }
 
     pub(super) fn notification_report(&mut self, params: &Value) -> Result<Value> {

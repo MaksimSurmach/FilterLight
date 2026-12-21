@@ -20,17 +20,27 @@ import {
   textValue,
 } from "../shared/ui";
 import { useTask } from "../shared/useTask";
+import { AutomationList } from "./AutomationList";
 import { defaultAction, defaultParams, miBoxerAction } from "./action-defaults";
 import {
   type ConfigActions,
   patchConfig,
   validateConfig,
 } from "./configuration";
+import { DeviceAlert } from "./DeviceAlert";
 import { LedEditor, ledAction } from "./LedEditor";
 import { LightDiscovery, ServerSearch } from "./LightDiscovery";
+import { ObsAction, readyObs } from "./ObsAction";
+import { actionLabel } from "./pipeline-editor-model";
 import { Trace } from "./Trace";
 
-const pluginKeys = ["webhook", "home-assistant", "mqtt", "wled"] as const;
+const pluginKeys = [
+  "webhook",
+  "home-assistant",
+  "mqtt",
+  "wled",
+  "obs",
+] as const;
 function LightSteps({ step }: { step: number }) {
   return (
     <ol className="light-steps" aria-label="Lighting setup">
@@ -44,12 +54,15 @@ function LightSteps({ step }: { step: number }) {
 }
 
 const credential = {
+  obs: { key: "password", label: "OBS WebSocket password" },
   webhook: { key: "url", label: "Private webhook URL" },
   "home-assistant": { key: "token", label: "Access token" },
   mqtt: { key: "password", label: "Password" },
 } as const;
 
 function TargetTest({
+  config,
+  onAlert,
   target,
   guided,
   revision,
@@ -59,6 +72,8 @@ function TargetTest({
 }: {
   target: TargetConfig;
   guided: boolean;
+  config: ConfigDocument;
+  onAlert(): void;
   revision: number;
   mode: ModeEnum | undefined;
   manifest?: PluginManifest;
@@ -80,6 +95,8 @@ function TargetTest({
   }
   const [params, setParams] = useState(() => initialParams(initial));
   const stripParams = strip ? { [strip.key]: params } : undefined;
+  const obs = target.plugin === "obs";
+  const obsParams = obs ? parseJson(params) : undefined;
   const [confirm, setConfirm] = useState(false);
   const [trace, setTrace] = useState<RunTrace>();
   const task = useTask();
@@ -87,7 +104,8 @@ function TargetTest({
     actions.can("plugins.testAction") &&
     !task.busy &&
     !!action &&
-    (!strip || !!params.trim());
+    (!strip || !!params.trim()) &&
+    (!obs || (isRecord(obsParams) && readyObs(action, obsParams)));
 
   function edit(value: string) {
     setParams(value);
@@ -158,23 +176,46 @@ function TargetTest({
                   <option key={`form-${id}`} value={id}>
                     {id === ledAction
                       ? "LED flash"
-                      : (miBoxerAction(target.plugin, id)?.name ?? id)}
+                      : (miBoxerAction(target.plugin, id)?.name ??
+                        (obs ? actionLabel(id) : id))}
                   </option>
                 ))}
               </select>
             </Field>
             {action === ledAction && target.plugin === "home-assistant" ? (
-              <LedEditor
-                key={selection}
-                revision={revision}
-                selectedLight={light}
-                targets={[target]}
-                mode={mode}
-                actions={actions}
-              />
+              guided && light ? (
+                <DeviceAlert
+                  key={selection}
+                  config={config}
+                  mode={mode}
+                  entity={light}
+                  target={target}
+                  actions={actions}
+                  open={onAlert}
+                  close={() => setManual(false)}
+                />
+              ) : (
+                <LedEditor
+                  key={selection}
+                  revision={revision}
+                  selectedLight={light}
+                  targets={[target]}
+                  mode={mode}
+                  actions={actions}
+                />
+              )
             ) : (
               <>
-                {strip ? (
+                {obs && isRecord(obsParams) ? (
+                  <ObsAction
+                    actions={actions}
+                    targetId={target.id}
+                    revision={revision}
+                    action={action}
+                    params={obsParams}
+                    change={(p) => edit(textValue(p))}
+                  />
+                ) : strip ? (
                   <>
                     <Field label={strip.label}>
                       <input
@@ -301,12 +342,14 @@ function TargetForm({
   config,
   lighting,
   original,
+  duplicate,
   health,
   actions,
   onSaved,
 }: {
   config: ConfigDocument;
   original?: TargetConfig;
+  duplicate?: TargetConfig;
   lighting: boolean;
   health?: TargetView["health"];
   actions: ConfigActions;
@@ -317,6 +360,7 @@ function TargetForm({
   const [editing] = useState(!!original);
   const [draft, setDraft] = useState<TargetConfig>(
     original ??
+      duplicate ??
       (lighting
         ? {
             id: config.targets.some((t) => t.id === "ha") ? "" : "ha",
@@ -536,7 +580,7 @@ function TargetForm({
                   setDraft({
                     ...draft,
                     plugin,
-                    config: {},
+                    config: plugin === "obs" ? { port: 4455 } : {},
                     secrets: undefined,
                   });
                   setPrivateUrl(false);
@@ -561,7 +605,35 @@ function TargetForm({
               Store webhook URL as a secret
             </label>
           )}
-          {draft.plugin === "mqtt" ? (
+          {draft.plugin === "obs" ? (
+            <div>
+              <Field label="OBS WebSocket port">
+                <input
+                  type="number"
+                  required
+                  min={1024}
+                  max={65535}
+                  value={draft.config.port ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      config: {
+                        port: event.currentTarget.value
+                          ? event.currentTarget.valueAsNumber
+                          : undefined,
+                      },
+                    })
+                  }
+                />
+              </Field>
+              <small>
+                Enable the OBS WebSocket server with authentication on this PC.
+                Only loopback connections are supported. FilterLight sends
+                commands and reads scene names, never video.
+              </small>
+            </div>
+          ) : draft.plugin === "mqtt" ? (
             <>
               <Field label="Broker host">
                 <input
@@ -785,11 +857,28 @@ export function Targets({
       : config.targets[0]
     )?.id ?? "",
   );
+  const [dirty, setDirty] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [duplicate, setDuplicate] = useState<TargetConfig>();
+  const [alertSaved, setAlertSaved] = useState(false);
   const [newLighting, setNewLighting] = useState(lighting);
   const [savedRevision, setSavedRevision] = useState<number>();
   // A concurrent refresh can delay the saved target's arrival in props.
   const current =
     savedRevision === undefined || config.revision >= savedRevision;
+  function select(next: string, base?: ConfigDocument, copy?: TargetConfig) {
+    if (
+      dirty &&
+      base === config &&
+      !window.confirm("Discard unsaved target edits?")
+    )
+      return;
+    setId(next);
+    setDirty(false);
+    setVersion((old) => old + 1);
+    setDuplicate(copy);
+    setSavedRevision(undefined);
+  }
   const selected = config.targets.find((target) => target.id === id);
   const health = targets.find(
     (target) => target.targetId === selected?.id,
@@ -802,7 +891,7 @@ export function Targets({
           <button
             type="button"
             onClick={() => {
-              setId("");
+              select("", config);
               setNewLighting(false);
               setSavedRevision(undefined);
             }}
@@ -811,29 +900,25 @@ export function Targets({
           </button>
         }
       >
-        {!config.targets.length ? (
+        {!config.targets.length && (
           <p className="empty">No manual targets configured.</p>
-        ) : (
-          <ul className="selection-list">
-            {config.targets.map((target) => (
-              <li key={target.id}>
-                <button
-                  type="button"
-                  aria-pressed={id === target.id}
-                  onClick={() => {
-                    setId(target.id);
-                    setSavedRevision(undefined);
-                  }}
-                >
-                  <strong>{target.name}</strong>
-                  <small>{pluginNames[target.plugin]}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
         )}
+        <AutomationList
+          kind="targets"
+          config={config}
+          actions={actions}
+          current={id}
+          dirty={dirty}
+          choose={select}
+          duplicateTarget={(draft) => select("", undefined, draft)}
+        />
       </Panel>
       <div className="stack">
+        {alertSaved && (
+          <p role="status" className="feedback">
+            Alert saved. Open Pipelines to review or edit the rule.
+          </p>
+        )}
         {savedRevision !== undefined && (
           <p role="status" className="feedback">
             Target saved.
@@ -844,6 +929,8 @@ export function Targets({
             key={`test-${selected.id}-${config.revision}`}
             revision={config.revision}
             guided={newLighting}
+            config={config}
+            onAlert={() => setAlertSaved(true)}
             target={selected}
             mode={mode}
             actions={actions}
@@ -853,18 +940,28 @@ export function Targets({
           />
         )}
         {current && (
-          <TargetForm
-            key={`form-${newLighting}-${id}`}
-            lighting={newLighting}
-            config={config}
-            original={selected}
-            health={health}
-            actions={actions}
-            onSaved={(target, revision) => {
-              setId(target.id);
-              setSavedRevision(revision);
-            }}
-          />
+          <div onChangeCapture={() => setDirty(true)}>
+            {duplicate && (
+              <p>
+                New disabled copy. Enter any required credentials before saving.
+              </p>
+            )}
+            <TargetForm
+              duplicate={duplicate}
+              key={`form-${newLighting}-${id}-${version}`}
+              lighting={newLighting}
+              config={config}
+              original={selected}
+              health={health}
+              actions={actions}
+              onSaved={(target, revision) => {
+                setDirty(false);
+                setDuplicate(undefined);
+                setId(target.id);
+                setSavedRevision(revision);
+              }}
+            />
+          </div>
         )}
       </div>
     </div>

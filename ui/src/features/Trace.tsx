@@ -5,6 +5,14 @@ import { ErrorNotice, Signal } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
 
+const countSymbols: Readonly<Record<string, string>> = {
+  gte: "≥",
+  gt: ">",
+  eq: "=",
+  lt: "<",
+  lte: "≤",
+};
+
 const explanations: Readonly<Record<string, string>> = {
   coalesced: "Combined with other matching events.",
   coalescing: "Waiting for the coalescing window to close.",
@@ -179,6 +187,17 @@ export function Trace({
                   {step.stageId ?? step.phase}
                   {step.decision && ` · ${step.decision}`}
                   {step.reason && ` · ${reasonText(step.reason)}`}
+                  {step.cooldown && <span>Cooldown: {step.cooldown}</span>}
+                  {step.countChecks?.length ? (
+                    <small>
+                      {step.countChecks
+                        .map(
+                          (check) =>
+                            `Count ${check.actual} ${countSymbols[check.op] ?? check.op} ${check.value} (${check.matched ? "true" : "false"})`,
+                        )
+                        .join(" · ")}
+                    </small>
+                  ) : null}
                 </span>
               </li>
             ))}

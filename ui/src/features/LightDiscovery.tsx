@@ -123,7 +123,7 @@ const notes = new Map([
 
 export type LightRoute = "led_flash" | "miboxer_flash" | "miboxer_scene";
 
-function routes(item: DiscoveredEntity): [LightRoute, string][] {
+export function routes(item: DiscoveredEntity): [LightRoute, string][] {
   if (
     !item.available ||
     !notes.has(item.reason) ||

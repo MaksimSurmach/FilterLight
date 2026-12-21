@@ -55,15 +55,24 @@ impl Effect {
         let preset = p.get("preset").map_or(Some("flash"), Value::as_str)?;
         let restore = p.get("restore").map_or(Some(true), Value::as_bool)?;
         let mut active = json!({"on":true,"udpn":{"nn":true},"tt":0});
-        if count > 1 && matches!(preset, "steady" | "toggle") {
+        if (count > 1 && matches!(preset, "steady" | "toggle" | "chase"))
+            || (p.get("speed").is_some() && preset != "chase")
+        {
             return None;
         }
         match preset {
             "pulse" | "toggle" if p.get("rgb").is_none() && p.get("brightness").is_none() => {}
-            "flash" | "steady" | "breathe" => {
+            "flash" | "steady" | "breathe" | "chase" => {
                 let rgb = serde_json::from_value::<[u8; 3]>(p["rgb"].clone()).ok()?;
                 let brightness = p["brightness"].as_u64().filter(|n| (1..=100).contains(n))?;
                 active["seg"] = json!([{"id":0,"fx":0,"col":[rgb]}]);
+                if preset == "chase" {
+                    let speed = p
+                        .get("speed")
+                        .map_or(Some(128), Value::as_u64)
+                        .filter(|n| (1..=255).contains(n))?;
+                    active["seg"][0] = json!({"id":0,"fx":28,"sx":speed,"col":[rgb,[0,0,0]]});
+                }
                 active["bri"] = json!((brightness * 255 + 50) / 100);
             }
             _ => return None,
@@ -108,7 +117,26 @@ impl Wled {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        let previous = snapshot(&self.controller(&url, budget(0)).await?)?;
+        let controller = self.controller(&url, budget(0)).await?;
+        let mut previous = snapshot(&controller)?;
+        if params["preset"] == "chase" {
+            let segment = &controller["state"]["seg"][0];
+            let background = &segment["col"][1];
+            if controller["info"]["fxcount"]
+                .as_u64()
+                .is_none_or(|n| n <= 28)
+                || segment["len"].as_u64().is_none_or(|n| n < 3)
+                || !matches!(segment["sx"].as_u64(), Some(0..=255))
+                || !background.as_array().is_some_and(|c| {
+                    matches!(c.len(), 3 | 4)
+                        && c.iter().all(|v| matches!(v.as_u64(), Some(0..=255)))
+                })
+            {
+                return Err(UNSUPPORTED);
+            }
+            previous["seg"][0]["sx"] = segment["sx"].clone();
+            previous["seg"][0]["col"] = json!([segment["col"][0], background]);
+        }
         if effect.toggle {
             effect.active["on"] = json!(previous["on"] == false);
         }
@@ -134,7 +162,10 @@ impl Wled {
         if *delivery != Delivery::NotSent {
             let finish = if effect.restore {
                 Some(&previous)
-            } else if matches!(params["preset"].as_str(), Some("steady" | "toggle")) {
+            } else if matches!(
+                params["preset"].as_str(),
+                Some("steady" | "toggle" | "chase")
+            ) {
                 None
             } else {
                 Some(&off)

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using FilterLight.Host.Bootstrap;
 using FilterLight.Platform.Audio;
 using FilterLight.Platform.Filters;
 using Xunit;
@@ -38,6 +39,71 @@ public sealed class PublishTests : IDisposable
         Assert.Equal(plan.FilterBytes, File.ReadAllBytes(Destination));
         Assert.Equal("Show", File.ReadAllText(Original));
         return plan;
+    }
+
+    [Fact]
+    public async Task MonitorDetectsChangesWithoutOpeningWatchedAudioAndRespectsEventPolicy()
+    {
+        var publisher = new FilterPublisher(GameId.Poe1, root, Original, Destination, new AudioImporter())
+        {
+            RepairAllowed = name => name != "a",
+        };
+        Assert.False(publisher.HasPublishedCopy());
+        var plan = await Publish();
+        Assert.True(publisher.HasPublishedCopy());
+        Assert.NotNull(await publisher.ReadActiveGenerationAsync(Token));
+        var watched = plan.Sounds[0].OwnedWavPath;
+        using (File.Open(watched, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.False(publisher.AssetsChanged());
+        File.Delete(watched);
+        Assert.True(publisher.AssetsChanged());
+        await Assert.ThrowsAsync<InvalidDataException>(() => publisher.ReadActiveGenerationAsync(Token));
+        Assert.False(File.Exists(watched));
+        Assert.Equal(Integrity.Restored, (await publisher.RestoreSoundAsync("a", Token)).State);
+        Assert.NotNull(await publisher.ReadActiveGenerationAsync(Token));
+        File.AppendAllText(Original, "\n# source edit");
+        Assert.True(publisher.AssetsChanged());
+        Assert.False((await publisher.ReadActiveGenerationAsync(Token))!.FilterCurrent);
+        File.AppendAllText(Destination, "\n# private user edit");
+        Assert.True(publisher.AssetsChanged());
+        Assert.False(publisher.HasPublishedCopy());
+        File.Delete(Destination);
+        Assert.True(publisher.HasPublishedCopy());
+    }
+
+    [Fact]
+    public void RecoveryWaitsForStableSnapshotsAndDoesNotLoopOnRejectedInput()
+    {
+        var watch = new FilterRecovery();
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(0)));
+        File.WriteAllText(Original, "");
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(1)));
+        File.WriteAllText(Original, "Show\n    BaseType");
+        Assert.False(watch.Ready(FilterRecovery.Digest(Original), TimeSpan.FromSeconds(2)));
+        File.AppendAllText(Original, " Orb\n");
+        var final = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(3000)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(5999)));
+        Assert.True(watch.Ready(final, TimeSpan.FromMilliseconds(6000)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(9000)));
+        Assert.False(watch.Ready(null, TimeSpan.FromSeconds(12)));
+        Assert.False(watch.Ready(final, TimeSpan.FromMilliseconds(15000)));
+    }
+
+    [Fact]
+    public void FailedAutomaticPublicationCanRecoverOnTheNextEdit()
+    {
+        var watch = new FilterRecovery();
+        string? digest = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(digest, TimeSpan.Zero));
+        Assert.True(watch.Ready(digest, TimeSpan.FromSeconds(3)));
+        Assert.Equal("filter.source_changed", FilterRecovery.PublicationFault(digest, "filter.publish_failed"));
+        Assert.Equal("filter.publish_failed", FilterRecovery.PublicationFault(null, "filter.publish_failed"));
+        Assert.False(watch.Ready(digest, TimeSpan.FromSeconds(6)));
+        File.AppendAllText(Original, "\n# saved again");
+        digest = FilterRecovery.Digest(Original);
+        Assert.False(watch.Ready(digest, TimeSpan.FromSeconds(9)));
+        Assert.True(watch.Ready(digest, TimeSpan.FromSeconds(12)));
     }
 
     [Fact]

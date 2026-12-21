@@ -143,15 +143,19 @@ export interface PipelineStage {
   windowMs?: number;
   if?: PipelineCondition;
   unknownContext?: UnknownContext;
+  cooldownScope?: CooldownScope;
+  sharedCooldown?: string;
   throttleMs?: number;
 }
+
+export type CooldownScope = "interval" | "zone" | "session";
 
 export type Edge = "leading" | "trailing";
 
 export type GroupBy = "name";
 
 /**
- * Exactly one logical operator or typed equality per node. Missing or unknown context
+ * Exactly one logical operator or typed comparison per node. Missing or unknown context
  * propagates Unknown through logical operators.
  */
 export interface PipelineCondition {
@@ -160,17 +164,39 @@ export interface PipelineCondition {
   "context.isHideout"?: boolean;
   "context.isTown"?: boolean;
   "context.zone"?: string;
+  "context.zones"?: string[];
+  /**
+   * Count entering this stage. Starts at one and includes earlier closed trailing windows.
+   */
+  "event.count"?: EventCountCondition;
   "event.game"?: Game;
   "event.name"?: string;
   "event.test"?: boolean;
   "event.type"?: EventType;
   not?: PipelineCondition;
+  "time.local"?: LocalHours;
 }
+
+/**
+ * Count entering this stage. Starts at one and includes earlier closed trailing windows.
+ */
+export interface EventCountCondition {
+  op: CountOperator;
+  value: number;
+}
+
+export type CountOperator = "gte" | "gt" | "eq" | "lt" | "lte";
 
 export type Game = "poe1" | "poe2";
 
 export type EventType =
   "drop" | "death" | "zone_changed" | "game_started" | "game_exited";
+
+export interface LocalHours {
+  endMinute: number;
+  startMinute: number;
+  weekdays?: number[];
+}
 
 export type UnknownContext = "skip" | "pass";
 
@@ -275,6 +301,7 @@ export interface TargetSettings {
   method?: Method;
   url?: string;
   address?: string;
+  port?: number;
   /**
    * DNS name or IP literal. The port and authentication references are separate fields.
    */
@@ -282,14 +309,13 @@ export interface TargetSettings {
   caPath?: string;
   clientId?: string;
   keepaliveSec?: number;
-  port?: number;
   tls?: boolean;
   username?: string;
 }
 
 export type Method = "POST";
 
-export type Plugin = "webhook" | "home-assistant" | "mqtt" | "wled";
+export type Plugin = "webhook" | "home-assistant" | "mqtt" | "wled" | "obs";
 
 export interface TSecretRefs {
   headers?: { [key: string]: string };
@@ -301,8 +327,24 @@ export interface TSecretRefs {
 }
 
 export interface UIConfig {
+  lightPresets?: LightRecipe[];
   wizardCompleted?: boolean;
 }
+
+export interface LightRecipe {
+  brightness: number;
+  color: string;
+  flashMs: number;
+  name: string;
+  preset: Preset;
+  repeatCount: number;
+  restore: boolean;
+  speed: number;
+  useColor: boolean;
+}
+
+export type Preset =
+  "flash" | "breathe" | "steady" | "pulse" | "toggle" | "chase";
 
 /**
  * A revisioned, presentation-independent projection of core state. Clients can ignore extra
@@ -695,6 +737,11 @@ export type State =
   | "Skipped";
 
 export interface RunTraceStep {
+  cooldown?: string;
+  /**
+   * First eight count comparisons evaluated at this stage, in evaluation order.
+   */
+  countChecks?: CountCheck[];
   decision?: Decision;
   intentId?: string;
   /**
@@ -705,6 +752,14 @@ export interface RunTraceStep {
   reason?: string;
   stageId?: string;
   state?: RunState;
+  [property: string]: unknown;
+}
+
+export interface CountCheck {
+  actual: number;
+  matched: boolean;
+  op: string;
+  value: number;
   [property: string]: unknown;
 }
 
@@ -999,6 +1054,7 @@ export interface LaggedParams {
 
 export interface LightInventory {
   entities: DiscoveredEntity[];
+  obsScenes?: ObsScene[];
   truncated: boolean;
 }
 
@@ -1014,6 +1070,11 @@ export interface DiscoveredEntity {
   reason: string;
   restore: boolean;
   transition?: boolean;
+}
+
+export interface ObsScene {
+  name: string;
+  sources: string[];
 }
 
 export interface RPCNotification {

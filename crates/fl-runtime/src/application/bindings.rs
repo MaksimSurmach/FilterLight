@@ -74,6 +74,7 @@ pub(super) fn plugin_name(plugin: &Plugin) -> &'static str {
         Plugin::HomeAssistant => "home-assistant",
         Plugin::Mqtt => "mqtt",
         Plugin::Wled => "wled",
+        Plugin::Obs => "obs",
     }
 }
 

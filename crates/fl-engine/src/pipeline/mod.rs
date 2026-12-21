@@ -6,7 +6,7 @@ pub use compile::{
     ActionBinding, BindingError, CompileError, CompileFailure, CompileMode, ManifestRegistry,
     PipelineIssue, PipelineSet, compile,
 };
-pub use stage::EventKind;
+pub use stage::{CountCheck, EventKind, LocalTime};
 
 pub use crate::intents::ScheduledIntent as PreparedIntent;
 use fl_domain::action::Intent;
@@ -15,7 +15,7 @@ use fl_domain::ids::{
     EventId, EventName, Game, IdSource, IntentId, PipelineId, Revision, RunId, SessionId, StageId,
 };
 use fl_domain::pipeline::{
-    DropReason, Fact, GameContext, RunCtx, Stage, StageDecision, StageFault, StageState,
+    DropReason, Fact, GameContext, RunCtx, StageDecision, StageFault, StageState,
 };
 use fl_domain::time::MonoTime;
 use stage::{CompiledStage, Edge, StageInvocation, StageKind};
@@ -30,6 +30,7 @@ const MAX_TRACE_STEPS: usize = 32;
 /// A normalized event already verified by the source/core boundary.
 #[derive(Clone, Debug)]
 pub struct Event {
+    pub local_time: Option<LocalTime>,
     pub id: EventId,
     pub seq: u64,
     pub received_at: MonoTime,
@@ -76,6 +77,8 @@ pub struct TraceStep {
     pub stage: StageId,
     pub at: MonoTime,
     pub decision: Result<StageDecision, StageFault>,
+    pub count_checks: Vec<CountCheck>,
+    pub cooldown: Option<String>,
 }
 
 pub enum RunState {
@@ -87,6 +90,7 @@ pub enum RunState {
 }
 
 pub struct RunRecord {
+    pub kind: EventKind,
     pub revision: Revision,
     pub context: RunCtx,
     pub steps: Vec<TraceStep>,
@@ -123,6 +127,7 @@ pub enum InstallError {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct SlotKey {
+    zone_scoped: bool,
     revision: Revision,
     pipeline: PipelineId,
     stage: StageId,
@@ -142,11 +147,12 @@ struct Slot {
 enum Activity {
     Leading { run: RunId, revision: Revision },
     Trailing(Box<PendingRun>),
-    Throttle,
+    Throttle { exit: bool },
 }
 
 #[derive(Clone)]
 struct PendingRun {
+    stale_zone: bool,
     snapshot: Arc<PipelineSet>,
     index: usize,
     next_stage: usize,
@@ -160,6 +166,7 @@ struct PendingRun {
 impl PendingRun {
     fn record(&self, state: RunState) -> RunOutput {
         RunOutput::Run(RunRecord {
+            kind: self.event.kind,
             revision: self.snapshot.revision(),
             context: self.context.clone(),
             steps: self.trace.clone(),
@@ -167,12 +174,25 @@ impl PendingRun {
         })
     }
 
-    fn trace(&mut self, stage: StageId, decision: Result<StageDecision, StageFault>) {
+    fn trace(
+        &mut self,
+        stage: &CompiledStage,
+        decision: Result<StageDecision, StageFault>,
+        count_checks: Vec<CountCheck>,
+    ) {
         if self.trace.len() < MAX_TRACE_STEPS {
             self.trace.push(TraceStep {
-                stage,
+                stage: stage.id.clone(),
+                cooldown: match (&stage.kind, decision) {
+                    (
+                        StageKind::Throttle { shared, .. },
+                        Ok(StageDecision::Drop(DropReason::Throttled)),
+                    ) => Some(shared.clone().unwrap_or_else(|| stage.id.0.clone())),
+                    _ => None,
+                },
                 at: self.context.now,
                 decision,
+                count_checks,
             });
         }
     }
@@ -265,6 +285,19 @@ impl PipelineRuntime {
             ),
         };
         let mut outputs = self.advance(now, ids);
+        if event.kind == EventKind::ZoneChanged && !event.test {
+            self.slots.retain(|key, slot| {
+                if key.session == session_id && key.game == event.game {
+                    if let Activity::Trailing(run) = &mut slot.activity {
+                        run.stale_zone = true;
+                    }
+                    if key.zone_scoped && slot.deadline.0 == Duration::MAX {
+                        return false;
+                    }
+                }
+                true
+            });
+        }
         let snapshot = Arc::clone(&self.current);
         for index in snapshot.matches(event.kind, event.game, event.name.as_ref()) {
             let pipeline = &snapshot.entries[index];
@@ -276,6 +309,7 @@ impl PipelineRuntime {
                 break;
             };
             let run = PendingRun {
+                stale_zone: false,
                 snapshot: Arc::clone(&snapshot),
                 index,
                 event: Arc::clone(&event),
@@ -302,7 +336,34 @@ impl PipelineRuntime {
                 self.run_stages(run, ids, &mut outputs);
             }
         }
+        if event.kind == EventKind::GameExited {
+            self.reclaim_exit_cooldowns();
+        }
         outputs
+    }
+
+    // Exit pipelines start after session cancellation. Keep their cooldowns
+    // through delayed continuations, including groups held by another pipeline.
+    fn reclaim_exit_cooldowns(&mut self) {
+        let pending: BTreeSet<_> = self
+            .slots
+            .iter()
+            .filter_map(|(key, slot)| match &slot.activity {
+                Activity::Trailing(run) if run.event.kind == EventKind::GameExited => {
+                    Some((key.game, key.session))
+                }
+                _ => None,
+            })
+            .collect();
+        self.slots.retain(|key, slot| {
+            if matches!(slot.activity, Activity::Throttle { exit: true })
+                && !pending.contains(&(key.game, key.session))
+            {
+                self.deadlines.remove(&(slot.deadline, key.clone()));
+                return false;
+            }
+            true
+        });
     }
 
     /// Early-timer callbacks and repeated advances are harmless. Due windows are
@@ -332,9 +393,10 @@ impl PipelineRuntime {
             // At a shared deadline, release older runs first, even when their
             // downstream stage ID sorts after a newly resumed upstream stage.
             due.sort_by_key(|(_, slot)| match &slot.activity {
-                Activity::Trailing(run) => Some(run.context.seq),
+                Activity::Trailing(run) => Some((run.context.seq, run.index)),
                 _ => None,
             });
+            let mut resumed_exit = false;
             for (key, slot) in due {
                 let StageState::Window { count, .. } = slot.state else {
                     continue;
@@ -353,14 +415,18 @@ impl PipelineRuntime {
                         }))
                     }
                     Activity::Trailing(mut run) => {
+                        resumed_exit |= run.event.kind == EventKind::GameExited;
                         let delay = slot.deadline.0.saturating_sub(run.context.now.0);
                         run.held_time = run.held_time.saturating_add(delay);
                         run.context.now = slot.deadline;
                         run.context.count = count;
                         self.run_stages(*run, ids, &mut outputs);
                     }
-                    Activity::Throttle => {}
+                    Activity::Throttle { .. } => {}
                 }
+            }
+            if resumed_exit {
+                self.reclaim_exit_cooldowns();
             }
         }
         outputs
@@ -405,6 +471,7 @@ impl PipelineRuntime {
             }
         }
         self.current = Arc::new(new);
+        self.reclaim_exit_cooldowns();
         Ok(outputs)
     }
 
@@ -433,6 +500,7 @@ impl PipelineRuntime {
                 }
             }
         }
+        self.reclaim_exit_cooldowns();
         outputs
     }
 
@@ -479,25 +547,41 @@ impl PipelineRuntime {
             .current
             .pipeline(&original.id)
             .is_some_and(|current| original.compatible_through(current, index));
+        let (pipeline, stage_id) = match &stage.kind {
+            StageKind::Throttle {
+                owner: Some(owner), ..
+            } => owner.clone(),
+            _ => (run.context.pipeline.clone(), stage.id.clone()),
+        };
         SlotKey {
+            zone_scoped: matches!(
+                stage.kind,
+                StageKind::Throttle {
+                    scope: stage::Scope::Zone,
+                    ..
+                }
+            ),
             revision: if shares_current {
                 self.current.revision
             } else {
                 run.snapshot.revision
             },
-            pipeline: run.context.pipeline.clone(),
-            stage: stage.id.clone(),
+            pipeline,
+            stage: stage_id,
             game: run.context.game,
             session: run.context.session,
             name: match stage.kind {
-                StageKind::Coalesce { by_name: true, .. } => run.context.name.clone(),
+                StageKind::Coalesce { by_name: true, .. }
+                | StageKind::Throttle { by_name: true, .. } => run.context.name.clone(),
                 _ => None,
             },
         }
     }
 
     fn insert_slot(&mut self, key: SlotKey, slot: Slot) {
-        self.deadlines.insert((slot.deadline, key.clone()));
+        if slot.deadline.0 != Duration::MAX {
+            self.deadlines.insert((slot.deadline, key.clone()));
+        }
         if matches!(slot.activity, Activity::Trailing(_)) {
             self.held += 1;
         }
@@ -527,20 +611,22 @@ impl PipelineRuntime {
                 stage,
                 event: &run.event,
                 session: &run.session,
+                stale_zone: run.stale_zone,
             };
             let key = self.slot_key(&run, index, stage);
             let slots = self.slots.len();
             let existing = self.slots.get_mut(&key);
             if existing.is_none() && exceeds_limits(stage, slots, self.held) {
-                run.trace(stage.id.clone(), Err(StageFault::Capacity));
+                run.trace(stage, Err(StageFault::Capacity), Vec::new());
                 run.report(PipelineProblem::WindowLimit, outputs);
                 return;
             }
 
             let mut fresh = StageState::Empty;
             let state = existing.map_or(&mut fresh, |slot| &mut slot.state);
-            let decision = invocation.process(&mut run.context, state);
-            run.trace(stage.id.clone(), decision);
+            let mut checks = Vec::new();
+            let decision = invocation.process_traced(&mut run.context, state, &mut checks);
+            run.trace(stage, decision, checks);
             match decision {
                 Ok(StageDecision::Continue) => match fresh {
                     StageState::Empty => {}
@@ -560,7 +646,9 @@ impl PipelineRuntime {
                         Slot {
                             state: fresh,
                             deadline: until,
-                            activity: Activity::Throttle,
+                            activity: Activity::Throttle {
+                                exit: run.event.kind == EventKind::GameExited,
+                            },
                         },
                     ),
                 },
@@ -595,7 +683,7 @@ fn exceeds_limits(stage: &CompiledStage, slots: usize, held: usize) -> bool {
         StageKind::Coalesce { window, edge, .. } if !window.is_zero() => {
             slots >= MAX_WINDOW_KEYS || edge == Edge::Trailing && held >= MAX_HELD_RUNS
         }
-        StageKind::Throttle(window) if !window.is_zero() => slots >= MAX_WINDOW_KEYS,
+        StageKind::Throttle { window, .. } if !window.is_zero() => slots >= MAX_WINDOW_KEYS,
         _ => false,
     }
 }

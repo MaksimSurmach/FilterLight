@@ -162,7 +162,8 @@ impl Actor {
     fn host_request(&mut self, command: Request) -> Result<(), Status> {
         let method = command.packet["method"].as_str().unwrap_or_default();
         if matches!(method, "ui.start" | "ui.launch") {
-            return self.web.manage(command, &self.executor);
+            let preferred = self.app.as_ref().and_then(|app| app.dashboard_port());
+            return self.web.manage(command, &self.executor, preferred);
         }
         let Request { packet, reply } = command;
         let method = packet["method"].as_str().unwrap_or_default();

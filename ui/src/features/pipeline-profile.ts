@@ -87,6 +87,16 @@ function portableParams(plugin: string, action: PipelineAction) {
     (plugin === "home-assistant" || plugin === "wled") &&
     action.action === "led_flash"
   ) {
+    if (plugin === "wled" && params.preset === "chase") {
+      portable.preset = "chase";
+      if (
+        typeof params.speed === "number" &&
+        Number.isInteger(params.speed) &&
+        params.speed >= 1 &&
+        params.speed <= 255
+      )
+        portable.speed = params.speed;
+    }
     if (ledPresets.includes(params.preset)) portable.preset = params.preset;
     if (isRgb(params.rgb)) portable.rgb = params.rgb;
     if (isEventColorMap(params.rgbByEvent))

@@ -9,6 +9,7 @@ import type {
 import { ErrorNotice, Field, gameNames, Notice } from "../shared/ui";
 import { useTask } from "../shared/useTask";
 import type { ConfigActions } from "./configuration";
+import { LocalClock, weekdays } from "./LocalClock";
 import { Trace } from "./Trace";
 
 const eventTypes = [
@@ -35,6 +36,8 @@ export function EventControls({
   const [game, setGame] = useState<Game>(initial.game);
   const [type, setType] = useState<EventType>(initial.type);
   const [name, setName] = useState(initial.name ?? "");
+  const [localDay, setDay] = useState(0);
+  const [localMinute, setMinute] = useState(720);
   const [confirm, setConfirm] = useState(false);
   const [traces, setTraces] = useState<RunTrace[]>();
   const task = useTask();
@@ -53,7 +56,10 @@ export function EventControls({
             ...event,
             confirmed: true,
           })
-        : await actions.client.call("pipeline.dryRun", event);
+        : await actions.client.call(
+            "pipeline.dryRun",
+            localDay ? { ...event, localDay, localMinute } : event,
+          );
       setTraces(result);
       onTraces?.(result);
       return result.length ? undefined : "No pipelines matched the event.";
@@ -113,6 +119,30 @@ export function EventControls({
             }}
           />
         </Field>
+        {dry && (
+          <>
+            <Field label="Simulated local day">
+              <select
+                value={localDay}
+                onChange={(e) => setDay(Number(e.currentTarget.value))}
+              >
+                <option value={0}>Use current host time</option>
+                {weekdays.map((day, i) => (
+                  <option key={day} value={i + 1}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {localDay !== 0 && (
+              <LocalClock
+                label="Simulated local time"
+                minute={localMinute}
+                change={setMinute}
+              />
+            )}
+          </>
+        )}
         <button
           type="button"
           disabled={!available}

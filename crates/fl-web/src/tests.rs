@@ -26,7 +26,32 @@ fn fixture(impact: StartupImpact) -> BindRequest {
 }
 
 #[tokio::test]
-async fn occupied_default_port_uses_next_candidate() {
+async fn preferred_loopback_port_is_used_or_replaced_if_busy() {
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let first = LoopbackServer::new(Arc::new(NoActor::default()));
+    let second = LoopbackServer::new(Arc::new(NoActor::default()));
+    let a = first
+        .start_preferred(fixture(StartupImpact::AutomationContinues), Some(port))
+        .await
+        .unwrap();
+    let b = second
+        .start_preferred(fixture(StartupImpact::AutomationContinues), Some(port))
+        .await
+        .unwrap();
+    assert_eq!(a.address().port(), port);
+    assert_ne!(b.address().port(), port);
+    assert!(b.address().ip().is_loopback());
+    first.stop().await.unwrap();
+    second.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn occupied_port_uses_next_candidate() {
     // Use an OS-assigned fixture port to avoid contending with parallel
     // tests or the user's existing application on 55505.
     let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -45,12 +70,6 @@ async fn occupied_default_port_uses_next_candidate() {
         .unwrap();
     assert_eq!(endpoint.address().ip(), &Ipv4Addr::LOCALHOST);
     assert_eq!(endpoint.address().port(), next);
-    assert_eq!(
-        (FIRST_PORT..=LAST_PORT).chain([0]).collect::<Vec<_>>(),
-        [
-            55505, 55506, 55507, 55508, 55509, 55510, 55511, 55512, 55513, 55514, 55515, 0,
-        ]
-    );
     server.stop().await.unwrap();
 }
 

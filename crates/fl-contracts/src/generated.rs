@@ -286,7 +286,23 @@ pub struct PipelineStage {
     pub unknown_context: Option<UnknownContext>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_scope: Option<CooldownScope>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_cooldown: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub throttle_ms: Option<i64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CooldownScope {
+    Interval,
+
+    Session,
+
+    Zone,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -303,7 +319,7 @@ pub enum GroupBy {
     Name,
 }
 
-/// Exactly one logical operator or typed equality per node. Missing or unknown context
+/// Exactly one logical operator or typed comparison per node. Missing or unknown context
 /// propagates Unknown through logical operators.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PipelineCondition {
@@ -325,6 +341,15 @@ pub struct PipelineCondition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_zone: Option<String>,
 
+    #[serde(rename = "context.zones")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_zones: Option<Vec<String>>,
+
+    /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+    #[serde(rename = "event.count")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_count: Option<EventCountCondition>,
+
     #[serde(rename = "event.game")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_game: Option<Game>,
@@ -343,6 +368,32 @@ pub struct PipelineCondition {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Box<Option<PipelineCondition>>,
+
+    #[serde(rename = "time.local")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_local: Option<LocalHours>,
+}
+
+/// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct EventCountCondition {
+    pub op: CountOperator,
+
+    pub value: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountOperator {
+    Eq,
+
+    Gt,
+
+    Gte,
+
+    Lt,
+
+    Lte,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -368,6 +419,17 @@ pub enum EventType {
 
     #[serde(rename = "zone_changed")]
     ZoneChanged,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalHours {
+    pub end_minute: i64,
+
+    pub start_minute: i64,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekdays: Option<Vec<i64>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -594,6 +656,9 @@ pub struct TargetSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<i64>,
+
     /// DNS name or IP literal. The port and authentication references are separate fields.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub broker: Option<String>,
@@ -606,9 +671,6 @@ pub struct TargetSettings {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keepalive_sec: Option<i64>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub port: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls: Option<bool>,
@@ -630,6 +692,8 @@ pub enum Plugin {
     HomeAssistant,
 
     Mqtt,
+
+    Obs,
 
     Webhook,
 
@@ -659,7 +723,48 @@ pub struct TSecretRefs {
 #[serde(rename_all = "camelCase")]
 pub struct UiConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_presets: Option<Vec<LightRecipe>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub wizard_completed: Option<bool>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightRecipe {
+    pub brightness: i64,
+
+    pub color: String,
+
+    pub flash_ms: i64,
+
+    pub name: String,
+
+    pub preset: Preset,
+
+    pub repeat_count: i64,
+
+    pub restore: bool,
+
+    pub speed: i64,
+
+    pub use_color: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    Breathe,
+
+    Chase,
+
+    Flash,
+
+    Pulse,
+
+    Steady,
+
+    Toggle,
 }
 
 /// A revisioned, presentation-independent projection of core state. Clients can ignore extra
@@ -1370,6 +1475,13 @@ pub enum State {
 #[serde(rename_all = "camelCase")]
 pub struct RunTraceStep {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown: Option<String>,
+
+    /// First eight count comparisons evaluated at this stage, in evaluation order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count_checks: Option<Vec<CountCheck>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1388,6 +1500,17 @@ pub struct RunTraceStep {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<RunState>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CountCheck {
+    pub actual: i64,
+
+    pub matched: bool,
+
+    pub op: String,
+
+    pub value: i64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1989,8 +2112,12 @@ pub struct LaggedParams {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LightInventory {
     pub entities: Vec<DiscoveredEntity>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub obs_scenes: Option<Vec<ObsScene>>,
 
     pub truncated: bool,
 }
@@ -2022,6 +2149,13 @@ pub struct DiscoveredEntity {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transition: Option<bool>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ObsScene {
+    pub name: String,
+
+    pub sources: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

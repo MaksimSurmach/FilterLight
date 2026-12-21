@@ -44,7 +44,7 @@ public abstract record ProcessWatchUpdate
 }
 
 /// <summary>Polls sequentially off the core loop. The recipient owns session decisions.</summary>
-public sealed class ProcessWatcher(IProcessFacts facts)
+public sealed class ProcessWatcher(IProcessFacts facts, Func<TimeSpan>? interval = null)
 {
     public static TimeSpan PollInterval { get; } = TimeSpan.FromSeconds(1);
 
@@ -67,12 +67,13 @@ public sealed class ProcessWatcher(IProcessFacts facts)
     {
         ArgumentNullException.ThrowIfNull(publish);
 
-        using var timer = new PeriodicTimer(PollInterval);
+        using var timer = new PeriodicTimer(interval?.Invoke() ?? PollInterval);
         do
         {
             cancellationToken.ThrowIfCancellationRequested();
             var update = await PollAsync(cancellationToken).ConfigureAwait(false);
             await publish(update, cancellationToken).ConfigureAwait(false);
+            if (interval?.Invoke() is { } period && period != timer.Period) timer.Period = period;
         }
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
     }

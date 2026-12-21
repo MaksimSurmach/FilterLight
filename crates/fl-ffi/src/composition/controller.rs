@@ -38,7 +38,12 @@ pub(super) struct Services {
 }
 
 impl Services {
-    pub fn new(plugins: &[Plugin], executor: Handle, ha: Option<HomeAssistant>) -> Self {
+    pub fn new(
+        plugins: &[Plugin],
+        executor: Handle,
+        ha: Option<HomeAssistant>,
+        obs: Arc<fl_plugin_obs::Obs>,
+    ) -> Self {
         Self {
             platform: false,
             settings_dirty: false,
@@ -47,7 +52,7 @@ impl Services {
             pending: BTreeMap::new(),
             uploads: BTreeMap::new(),
             serial: 0,
-            inventory: Inventory::new(ha, executor.clone()),
+            inventory: Inventory::new(ha, obs, executor.clone()),
             game_discovery: None,
             scan: None,
             scan_after: MonoTime::default(),
@@ -376,7 +381,6 @@ impl<C: Send + 'static> ApplicationPort for Bootstrap<C> {
                 | UiMethod::SecretsSet
                 | UiMethod::SecretsDelete,
             ) => self.ui.platform,
-            Method::Ui(UiMethod::PluginsDiscover) => self.ui.inventory.available(),
             _ => true,
         }
     }

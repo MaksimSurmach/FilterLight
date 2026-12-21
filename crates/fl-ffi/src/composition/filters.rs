@@ -149,6 +149,14 @@ pub(super) fn plan(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<
     }
     let bindings: Vec<FilterBinding> =
         serde_json::from_value(filter["bindings"].clone()).map_err(|_| Fault::Invalid)?;
+    if p["recovery"] == true
+        && (filter["regeneration"] != "automatic"
+            || bindings.is_empty()
+            || p["revision"] != config["revision"]
+            || (!template && !original.ends_with(b"\n")))
+    {
+        return Err(Fault::Invalid);
+    }
     let document = inspect_filter(original).map_err(|_| Fault::Invalid)?;
     let plan =
         plan_generation(&document, &bindings, &sounds, &destination).map_err(|_| Fault::Invalid)?;
@@ -181,6 +189,32 @@ mod tests {
 
     fn config() -> Value {
         json!({"revision":3,"filters":{"poe1":{"source":{"kind":"local"}}}})
+    }
+
+    #[test]
+    fn recovery_requires_permission_complete_input_and_all_unambiguous_bindings() {
+        let strict = b"Show\n  BaseType == \"Divine Orb\"\nShow\n  BaseType == \"Chaos Orb\"\n";
+        let document = inspect_filter(strict).unwrap();
+        let mut settings = config();
+        let rules = &mut settings["filters"]["poe1"];
+        rules["generatedName"] = json!("Owned.filter");
+        rules["bindings"] = json!([
+            {"blockId":document.blocks()[0].id(), "eventName":"gold"},
+            {"blockId":document.blocks()[1].id(), "eventName":"green"}
+        ]);
+        let request = json!({"game":"poe1","revision":3,"originalFilename":"Strict.filter",
+            "recovery":true,"soundDirectory":r"C:\FilterLight\Owned Audio"});
+        assert!(plan(&settings, &request, Some(strict.to_vec())).is_err());
+        settings["filters"]["poe1"]["regeneration"] = json!("automatic");
+        let mut moved = b"# new tier order\n".to_vec();
+        moved.extend_from_slice(strict);
+        assert!(plan(&settings, &request, Some(moved)).is_ok());
+        let partial = strict[..strict.len() - 1].to_vec();
+        assert!(plan(&settings, &request, Some(partial)).is_err());
+        let ambiguous = strict.repeat(2);
+        assert!(plan(&settings, &request, Some(ambiguous)).is_err());
+        let tighter = b"Show\n  BaseType == \"Divine Orb\"\nHide\n  BaseType == \"Chaos Orb\"\n";
+        assert!(plan(&settings, &request, Some(tighter.to_vec())).is_err());
     }
 
     #[test]

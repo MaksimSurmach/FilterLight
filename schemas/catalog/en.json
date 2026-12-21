@@ -26,6 +26,31 @@
       "template": "Home Assistant requested fewer calls. FilterLight will wait before sending new requests. Reduce the action frequency if this keeps happening.",
       "parameters": {}
     },
+    "obs.unavailable": {
+      "defaultSeverity": "Error",
+      "template": "OBS did not confirm the request. Start OBS, enable its WebSocket server and check the local port before retrying.",
+      "parameters": {}
+    },
+    "obs.authentication": {
+      "defaultSeverity": "Error",
+      "template": "OBS authentication failed. Enable WebSocket authentication and update the password on this target.",
+      "parameters": {}
+    },
+    "obs.replay_inactive": {
+      "defaultSeverity": "Error",
+      "template": "OBS cannot save a replay while its replay buffer is stopped. Start Replay Buffer in OBS and try again.",
+      "parameters": {}
+    },
+    "obs.missing_item": {
+      "defaultSeverity": "Error",
+      "template": "The OBS scene or source is missing or ambiguous. Refresh the scene list and select a unique item.",
+      "parameters": {}
+    },
+    "obs.restore_failed": {
+      "defaultSeverity": "Error",
+      "template": "FilterLight could not confirm the previous OBS source visibility. Check the source in OBS and restore it manually.",
+      "parameters": {}
+    },
     "wled.unavailable": {
       "defaultSeverity": "Error",
       "template": "WLED could not confirm the request. Check the controller address and local network before retrying.",
@@ -39,6 +64,16 @@
     "wled.restore_failed": {
       "defaultSeverity": "Error",
       "template": "WLED could not confirm restoration. Check the strip and restore its settings manually.",
+      "parameters": {}
+    },
+    "host.startup_setting_unavailable": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not change startup settings. Check your Windows startup permissions and the location of the EXE.",
+      "parameters": {}
+    },
+    "host.history_unavailable": {
+      "defaultSeverity": "Warning",
+      "template": "FilterLight could not save diagnostic history. Check profile folder permissions and free space. Recording will retry automatically.",
       "parameters": {}
     },
     "ha.unavailable": {

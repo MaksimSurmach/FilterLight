@@ -333,12 +333,20 @@ namespace FilterLight.Contracts.Generated
         public UnknownContext? UnknownContext { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("cooldownScope")]
+        public CooldownScope? CooldownScope { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("sharedCooldown")]
+        public string? SharedCooldown { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("throttleMs")]
         public long? ThrottleMs { get; set; }
     }
 
     /// <summary>
-    /// Exactly one logical operator or typed equality per node. Missing or unknown context
+    /// Exactly one logical operator or typed comparison per node. Missing or unknown context
     /// propagates Unknown through logical operators.
     /// </summary>
     public partial class PipelineCondition
@@ -364,6 +372,17 @@ namespace FilterLight.Contracts.Generated
         public string? ContextZone { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("context.zones")]
+        public string[]? ContextZones { get; set; }
+
+        /// <summary>
+        /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("event.count")]
+        public EventCountCondition? EventCount { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("event.game")]
         public Game? EventGame { get; set; }
 
@@ -382,6 +401,39 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("not")]
         public PipelineCondition? Not { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("time.local")]
+        public LocalHours? TimeLocal { get; set; }
+    }
+
+    /// <summary>
+    /// Count entering this stage. Starts at one and includes earlier closed trailing windows.
+    /// </summary>
+    public partial class EventCountCondition
+    {
+        [JsonRequired]
+        [JsonPropertyName("op")]
+        public required CountOperator Op { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("value")]
+        public required long Value { get; set; }
+    }
+
+    public partial class LocalHours
+    {
+        [JsonRequired]
+        [JsonPropertyName("endMinute")]
+        public required long EndMinute { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("startMinute")]
+        public required long StartMinute { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("weekdays")]
+        public long[]? Weekdays { get; set; }
     }
 
     public partial class PipelineTrigger
@@ -609,6 +661,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("address")]
         public string? Address { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("port")]
+        public long? Port { get; set; }
+
         /// <summary>
         /// DNS name or IP literal. The port and authentication references are separate fields.
         /// </summary>
@@ -627,10 +683,6 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("keepaliveSec")]
         public long? KeepaliveSec { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("port")]
-        public long? Port { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("tls")]
@@ -667,8 +719,51 @@ namespace FilterLight.Contracts.Generated
     public partial class UiConfig
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lightPresets")]
+        public LightRecipe[]? LightPresets { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("wizardCompleted")]
         public bool? WizardCompleted { get; set; }
+    }
+
+    public partial class LightRecipe
+    {
+        [JsonRequired]
+        [JsonPropertyName("brightness")]
+        public required long Brightness { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("color")]
+        public required string Color { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("flashMs")]
+        public required long FlashMs { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("preset")]
+        public required Preset Preset { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("repeatCount")]
+        public required long RepeatCount { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("restore")]
+        public required bool Restore { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("speed")]
+        public required long Speed { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("useColor")]
+        public required bool UseColor { get; set; }
     }
 
     /// <summary>
@@ -1343,6 +1438,17 @@ namespace FilterLight.Contracts.Generated
     public partial class RunTraceStep
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("cooldown")]
+        public string? Cooldown { get; set; }
+
+        /// <summary>
+        /// First eight count comparisons evaluated at this stage, in evaluation order.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("countChecks")]
+        public CountCheck[]? CountChecks { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("decision")]
         public Decision? Decision { get; set; }
 
@@ -1372,6 +1478,25 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("state")]
         public RunState? State { get; set; }
+    }
+
+    public partial class CountCheck
+    {
+        [JsonRequired]
+        [JsonPropertyName("actual")]
+        public required long Actual { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("matched")]
+        public required bool Matched { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("op")]
+        public required string Op { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("value")]
+        public required long Value { get; set; }
     }
 
     /// <summary>
@@ -2042,6 +2167,10 @@ namespace FilterLight.Contracts.Generated
         [JsonPropertyName("entities")]
         public required DiscoveredEntity[] Entities { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("obsScenes")]
+        public ObsScene[]? ObsScenes { get; set; }
+
         [JsonRequired]
         [JsonPropertyName("truncated")]
         public required bool Truncated { get; set; }
@@ -2092,6 +2221,17 @@ namespace FilterLight.Contracts.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("transition")]
         public bool? Transition { get; set; }
+    }
+
+    public partial class ObsScene
+    {
+        [JsonRequired]
+        [JsonPropertyName("name")]
+        public required string Name { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("sources")]
+        public required string[] Sources { get; set; }
     }
 
     public partial class RpcNotification
@@ -2186,9 +2326,13 @@ namespace FilterLight.Contracts.Generated
 
     public enum FilterSourceKind { Local, Template };
 
+    public enum CooldownScope { Interval, Session, Zone };
+
     public enum Edge { Leading, Trailing };
 
     public enum GroupBy { Name };
+
+    public enum CountOperator { Eq, Gt, Gte, Lt, Lte };
 
     public enum Game { Poe1, Poe2 };
 
@@ -2209,7 +2353,9 @@ namespace FilterLight.Contracts.Generated
 
     public enum Method { Post };
 
-    public enum Plugin { HomeAssistant, Mqtt, Webhook, Wled };
+    public enum Plugin { HomeAssistant, Mqtt, Obs, Webhook, Wled };
+
+    public enum Preset { Breathe, Chase, Flash, Pulse, Steady, Toggle };
 
     /// <summary>
     /// Saved successful-load evidence from the user INI.
@@ -2361,8 +2507,10 @@ namespace FilterLight.Contracts.Generated
                 LogLevelConverter.Singleton,
                 RegenerationConverter.Singleton,
                 FilterSourceKindConverter.Singleton,
+                CooldownScopeConverter.Singleton,
                 EdgeConverter.Singleton,
                 GroupByConverter.Singleton,
+                CountOperatorConverter.Singleton,
                 GameConverter.Singleton,
                 EventTypeConverter.Singleton,
                 UnknownContextConverter.Singleton,
@@ -2372,6 +2520,7 @@ namespace FilterLight.Contracts.Generated
                 OnConflictConverter.Singleton,
                 MethodConverter.Singleton,
                 PluginConverter.Singleton,
+                PresetConverter.Singleton,
                 DeliveryConverter.Singleton,
                 SafeMessageParameterConverter.Singleton,
                 FaultKindConverter.Singleton,
@@ -2600,6 +2749,45 @@ namespace FilterLight.Contracts.Generated
         public static readonly FilterSourceKindConverter Singleton = new FilterSourceKindConverter();
     }
 
+    internal class CooldownScopeConverter : JsonConverter<CooldownScope>
+    {
+        public override bool CanConvert(Type t) => t == typeof(CooldownScope);
+
+        public override CooldownScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "interval":
+                    return CooldownScope.Interval;
+                case "session":
+                    return CooldownScope.Session;
+                case "zone":
+                    return CooldownScope.Zone;
+            }
+            throw new Exception("Cannot unmarshal type CooldownScope");
+        }
+
+        public override void Write(Utf8JsonWriter writer, CooldownScope value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case CooldownScope.Interval:
+                    JsonSerializer.Serialize(writer, "interval", options);
+                    return;
+                case CooldownScope.Session:
+                    JsonSerializer.Serialize(writer, "session", options);
+                    return;
+                case CooldownScope.Zone:
+                    JsonSerializer.Serialize(writer, "zone", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type CooldownScope");
+        }
+
+        public static readonly CooldownScopeConverter Singleton = new CooldownScopeConverter();
+    }
+
     internal class EdgeConverter : JsonConverter<Edge>
     {
         public override bool CanConvert(Type t) => t == typeof(Edge);
@@ -2659,6 +2847,55 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly GroupByConverter Singleton = new GroupByConverter();
+    }
+
+    internal class CountOperatorConverter : JsonConverter<CountOperator>
+    {
+        public override bool CanConvert(Type t) => t == typeof(CountOperator);
+
+        public override CountOperator Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "eq":
+                    return CountOperator.Eq;
+                case "gt":
+                    return CountOperator.Gt;
+                case "gte":
+                    return CountOperator.Gte;
+                case "lt":
+                    return CountOperator.Lt;
+                case "lte":
+                    return CountOperator.Lte;
+            }
+            throw new Exception("Cannot unmarshal type CountOperator");
+        }
+
+        public override void Write(Utf8JsonWriter writer, CountOperator value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case CountOperator.Eq:
+                    JsonSerializer.Serialize(writer, "eq", options);
+                    return;
+                case CountOperator.Gt:
+                    JsonSerializer.Serialize(writer, "gt", options);
+                    return;
+                case CountOperator.Gte:
+                    JsonSerializer.Serialize(writer, "gte", options);
+                    return;
+                case CountOperator.Lt:
+                    JsonSerializer.Serialize(writer, "lt", options);
+                    return;
+                case CountOperator.Lte:
+                    JsonSerializer.Serialize(writer, "lte", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type CountOperator");
+        }
+
+        public static readonly CountOperatorConverter Singleton = new CountOperatorConverter();
     }
 
     internal class GameConverter : JsonConverter<Game>
@@ -2972,6 +3209,8 @@ namespace FilterLight.Contracts.Generated
                     return Plugin.HomeAssistant;
                 case "mqtt":
                     return Plugin.Mqtt;
+                case "obs":
+                    return Plugin.Obs;
                 case "webhook":
                     return Plugin.Webhook;
                 case "wled":
@@ -2990,6 +3229,9 @@ namespace FilterLight.Contracts.Generated
                 case Plugin.Mqtt:
                     JsonSerializer.Serialize(writer, "mqtt", options);
                     return;
+                case Plugin.Obs:
+                    JsonSerializer.Serialize(writer, "obs", options);
+                    return;
                 case Plugin.Webhook:
                     JsonSerializer.Serialize(writer, "webhook", options);
                     return;
@@ -3001,6 +3243,60 @@ namespace FilterLight.Contracts.Generated
         }
 
         public static readonly PluginConverter Singleton = new PluginConverter();
+    }
+
+    internal class PresetConverter : JsonConverter<Preset>
+    {
+        public override bool CanConvert(Type t) => t == typeof(Preset);
+
+        public override Preset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "breathe":
+                    return Preset.Breathe;
+                case "chase":
+                    return Preset.Chase;
+                case "flash":
+                    return Preset.Flash;
+                case "pulse":
+                    return Preset.Pulse;
+                case "steady":
+                    return Preset.Steady;
+                case "toggle":
+                    return Preset.Toggle;
+            }
+            throw new Exception("Cannot unmarshal type Preset");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Preset value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Preset.Breathe:
+                    JsonSerializer.Serialize(writer, "breathe", options);
+                    return;
+                case Preset.Chase:
+                    JsonSerializer.Serialize(writer, "chase", options);
+                    return;
+                case Preset.Flash:
+                    JsonSerializer.Serialize(writer, "flash", options);
+                    return;
+                case Preset.Pulse:
+                    JsonSerializer.Serialize(writer, "pulse", options);
+                    return;
+                case Preset.Steady:
+                    JsonSerializer.Serialize(writer, "steady", options);
+                    return;
+                case Preset.Toggle:
+                    JsonSerializer.Serialize(writer, "toggle", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type Preset");
+        }
+
+        public static readonly PresetConverter Singleton = new PresetConverter();
     }
 
     internal class DeliveryConverter : JsonConverter<Delivery>

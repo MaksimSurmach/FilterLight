@@ -40,6 +40,123 @@ function enter(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+test("changing a named drop to a game event clears the incompatible name filter", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Death alert");
+  enter("Custom event name", "other-drop");
+  click("Add name");
+  enter("Event type", "death");
+  expect(screen.queryByLabelText("Custom event name")).toBeNull();
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  const trigger = core.config.pipelines.at(-1)?.trigger;
+  expect(trigger?.type).toBe("death");
+  expect(trigger?.name).toBeUndefined();
+});
+
+test("zone lists and overnight hours save together and can be previewed at a chosen local time", async () => {
+  const core = new MemoryCore(true);
+  const refresh = await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Night drops");
+  click("Add IF");
+  enter("Condition", "context.zones");
+  enter("Zone 1", "Highgate");
+  click("Add zone");
+  enter("Zone 2", "Kingsmarch");
+  click("Add IF");
+  fireEvent.change(screen.getAllByLabelText("Condition")[1], {
+    target: { value: "time.local" },
+  });
+  enter("Starts at", "22:00");
+  enter("Ends at", "02:00");
+  fireEvent.click(screen.getByLabelText("Friday"));
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    { if: { "context.zones": ["Highgate", "Kingsmarch"] } },
+    {
+      if: {
+        "time.local": { startMinute: 1320, endMinute: 120, weekdays: [5] },
+      },
+    },
+  ]);
+  refresh();
+  click("Dry Run");
+  const dry = within(await screen.findByRole("region", { name: "Dry run" }));
+  enter("Simulated local day", "6");
+  enter("Simulated local time", "01:30");
+  fireEvent.click(dry.getByRole("button", { name: "Dry Run" }));
+  await waitFor(() =>
+    expect(core.calls).toContainEqual({
+      method: "pipeline.dryRun",
+      params: expect.objectContaining({ localDay: 6, localMinute: 90 }),
+    }),
+  );
+});
+
+test("a shared zone cooldown keeps its grouping and unknown-zone policy", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "One alert per zone");
+  click("Add throttle");
+  enter("Cooldown scope", "session");
+  expect(
+    screen.queryByLabelText("Minimum interval between runs (ms)"),
+  ).toBeNull();
+  enter("Cooldown scope", "zone");
+  enter("When zone is unknown", "pass");
+  enter("Shared cooldown name (optional)", "room");
+  fireEvent.click(screen.getByLabelText("Separate cooldown per event name"));
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    {
+      use: "throttle",
+      cooldownScope: "zone",
+      throttleMs: 0,
+      unknownContext: "pass",
+      sharedCooldown: "room",
+      groupBy: "name",
+    },
+  ]);
+});
+
+test("a count comparison can follow a fixed trailing group", async () => {
+  const core = new MemoryCore(true);
+  await setup(core);
+  click("Add pipeline");
+  enter("Pipeline name", "Currency streak");
+  click("Group events");
+  enter("Window (ms)", "5000");
+  enter("When to continue", "trailing");
+  click("Add IF");
+  enter("Condition", "event.count");
+  enter("Comparison", "gte");
+  enter("Count threshold", "4");
+  click("Add action");
+  enter("Target", "hook-fixture");
+  click("Apply to pipeline");
+  click("Save pipeline");
+  await screen.findByText("Pipeline saved.");
+  expect(core.config.pipelines.at(-1)?.stages).toMatchObject([
+    { use: "coalesce", windowMs: 5000, edge: "trailing" },
+    { use: "condition", if: { "event.count": { op: "gte", value: 4 } } },
+  ]);
+});
+
 test("visual editor saves multiple configured names, nested conditions and ordered actions", async () => {
   const core = new MemoryCore(true);
   core.config.sounds = {

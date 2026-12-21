@@ -8,7 +8,9 @@ import {
 import type { CoreClient } from "./api/client";
 import { RpcError, type RpcMethod } from "./api/contracts";
 import type { ConfigActions } from "./features/configuration";
+import { Devices } from "./features/Devices";
 import { Pipelines } from "./features/Pipelines";
+import { Preferences } from "./features/Preferences";
 import { Runs } from "./features/Runs";
 import { Setup } from "./features/Setup";
 import { Status } from "./features/Status";
@@ -20,6 +22,13 @@ import type {
 } from "./generated/contracts";
 import { ErrorNotice, Notice, Signal } from "./shared/ui";
 
+const pages = [
+  "Targets",
+  "Devices",
+  "Preferences",
+  "Activity",
+  "Updates",
+] as const;
 const sections = ["Status", "Pipelines", "Settings"] as const;
 type Section = (typeof sections)[number];
 
@@ -63,9 +72,7 @@ export function App({ client }: { client: CoreClient }) {
   );
   const { status, view } = connection;
   const [section, setSection] = useState<Section>("Status");
-  const [settings, setSettings] = useState<"Targets" | "Activity" | "Updates">(
-    "Targets",
-  );
+  const [settings, setSettings] = useState<(typeof pages)[number]>("Targets");
   const [setup, setSetup] = useState(false);
   const [lighting, setLighting] = useState(false);
   const [generatedCopies, setGeneratedCopies] = useState<
@@ -262,6 +269,7 @@ export function App({ client }: { client: CoreClient }) {
               ))}
             {section === "Pipelines" && config && (
               <Pipelines
+                view={view}
                 manifests={manifests}
                 config={config}
                 actions={actions}
@@ -270,7 +278,7 @@ export function App({ client }: { client: CoreClient }) {
             )}
             {section === "Settings" && (
               <nav className="event-controls" aria-label="Settings pages">
-                {(["Targets", "Activity", "Updates"] as const).map((page) => (
+                {pages.map((page) => (
                   <button
                     type="button"
                     className={settings === page ? "primary" : "outline"}
@@ -285,6 +293,22 @@ export function App({ client }: { client: CoreClient }) {
                   </button>
                 ))}
               </nav>
+            )}
+            {section === "Settings" && settings === "Devices" && config && (
+              <>
+                <ErrorNotice error={manifestError} />
+                <Devices
+                  config={config}
+                  view={view}
+                  actions={actions}
+                  manifests={manifests}
+                  openTargets={() => navigate("Settings")}
+                  openPipelines={() => navigate("Pipelines")}
+                />
+              </>
+            )}
+            {section === "Settings" && settings === "Preferences" && config && (
+              <Preferences config={config} actions={actions} />
             )}
             {section === "Settings" && settings === "Updates" && (
               <section className="panel">
@@ -323,7 +347,9 @@ export function App({ client }: { client: CoreClient }) {
               <Runs view={view} config={config} actions={actions} />
             )}
             {(section === "Pipelines" ||
-              (section === "Settings" && settings === "Targets")) &&
+              (section === "Settings" &&
+                settings !== "Updates" &&
+                settings !== "Activity")) &&
               !config && (
                 <p className="empty">
                   {canRead
@@ -333,6 +359,10 @@ export function App({ client }: { client: CoreClient }) {
               )}
           </>
         )}
+        <footer className="muted">
+          This product isn't affiliated with or endorsed by Grinding Gear Games
+          in any way.
+        </footer>
       </main>
     </div>
   );

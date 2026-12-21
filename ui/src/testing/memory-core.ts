@@ -159,6 +159,15 @@ export class MemoryCore implements CoreClient {
   private handle(method: RpcMethod, params: unknown): unknown {
     if (!isRecord(params)) throw new RpcError("rpc.invalid_params");
     switch (method) {
+      case "diagnostics.export":
+        return {
+          revision: 1,
+          configRevision: this.config.revision,
+          mode: "LogOnly",
+          metrics: { droppedSourceObservations: 0 },
+          problems: [],
+          private: "private test chat",
+        };
       case "core.hello":
         return { apiVersion: "1.0.0", capabilities: Object.keys(decoders) };
       case "status.subscribe":
@@ -185,9 +194,18 @@ export class MemoryCore implements CoreClient {
           if (
             !isRecord(operation) ||
             typeof operation.path !== "string" ||
-            !["/games", "/filters", "/targets", "/pipelines", "/ui"].includes(
-              operation.path,
-            )
+            ![
+              "/app",
+              "/notifications",
+              "/health",
+              "/sources",
+              "/games",
+              "/filters",
+              "/sounds",
+              "/targets",
+              "/pipelines",
+              "/ui",
+            ].includes(operation.path)
           )
             throw new RpcError("rpc.invalid_params");
           Object.defineProperty(next, operation.path.slice(1), {

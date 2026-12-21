@@ -1,0 +1,21 @@
+[package]
+name = "fl-plugin-obs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fl-domain = { version = "0.1.0", path = "../../crates/fl-domain" }
+base64 = "0.22.1"
+sha2 = { version = "0.11.3", default-features = false }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
+zeroize = { version = "1.9.2", features = ["alloc"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.54.2", features = ["macros", "time", "net"] }
+
+[dev-dependencies]
+fl-testkit = { version = "0.1.0", path = "../../crates/fl-testkit" }
+tokio = { version = "1.54.2", features = ["io-util", "net", "rt", "sync", "test-util"] }

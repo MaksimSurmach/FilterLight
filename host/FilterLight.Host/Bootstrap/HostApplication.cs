@@ -39,6 +39,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     private readonly CancellationTokenSource callbackLifetime = new();
     private readonly CancellationTokenSource platformLifetime = new();
     private Task? processPump;
+    private Task? recoveryPump;
     private Task? systemPump;
     private Task? callbackPump;
     private Task? platformPump;
@@ -76,7 +77,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
 
     internal async Task WaitForCompletionAsync(CancellationToken ct)
     {
-        var pumps = Task.WhenAny(new[] { processPump, callbackPump, systemPump, platformPump }.OfType<Task>());
+        var pumps = Task.WhenAny(new[] { recoveryPump, processPump, callbackPump, systemPump, platformPump }.OfType<Task>());
         var finished = await pumps.WaitAsync(ct).ConfigureAwait(false);
         try { await finished.ConfigureAwait(false); }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested) { }
@@ -124,12 +125,18 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
                 await InstallActivityAsync(key, game, source, sourceGeneration, activate: false, token).ConfigureAwait(false);
             }
 
-            await rpc.CallAsync("targets.start", [], token).ConfigureAwait(false);
-            var watcher = new ProcessWatcher(new CurrentProcessFacts(() => Volatile.Read(ref processFacts)!));
+            await rpc.CallAsync("targets.start", new Dictionary<string, object>
+            {
+                ["utcOffsetMinutes"] = (int)DateTimeOffset.Now.Offset.TotalMinutes,
+            }, token).ConfigureAwait(false);
+            var watcher = new ProcessWatcher(new CurrentProcessFacts(() => Volatile.Read(ref processFacts)!),
+                () => TimeSpan.FromMilliseconds(Volatile.Read(ref pollMilliseconds)));
             await PublishProcessesAsync(await watcher.PollAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
             foreach (var activity in activities.Values) activity.Start(foreground.Token);
             if (watchSystem is not null) systemPump = watchSystem(PublishSystemAsync, foreground.Token);
             processPump = watcher.RunAsync(PublishProcessesAsync, foreground.Token);
+            if (sources is WindowsGameSources adapter)
+                recoveryPump = WatchFiltersAsync(adapter, foreground.Token);
         }
         finally { transition.Release(); }
     }
@@ -220,11 +227,13 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
     {
         Dictionary<string, object> fields = observation switch
         {
+            SystemObservation.OffsetChanged(var minutes) => new() { ["kind"] = "offsetChanged", ["utcOffsetMinutes"] = minutes },
             SystemObservation.Suspended => new() { ["kind"] = "suspended" },
             SystemObservation.Resumed => new() { ["kind"] = "resumed" },
             SystemObservation.NetworkChanged(var network) => new()
             {
                 ["kind"] = "networkChanged",
+                ["utcOffsetMinutes"] = (int)DateTimeOffset.Now.Offset.TotalMinutes,
                 ["lan"] = ReachabilityName(network.Lan),
                 ["internet"] = ReachabilityName(network.Internet),
             },
@@ -310,7 +319,7 @@ internal sealed partial class HostApplication : IHostApplication, IAsyncDisposab
         var detectorStop = Task.WhenAll(active.Select(activity => activity.DisposeAsync().AsTask()));
         try
         {
-            var pumps = new[] { processPump, systemPump, platformPump, cancellation }.OfType<Task>();
+            var pumps = new[] { recoveryPump, processPump, systemPump, platformPump, cancellation }.OfType<Task>();
             await Task.WhenAll(pumps).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (foreground.IsCancellationRequested || platformLifetime.IsCancellationRequested) { }

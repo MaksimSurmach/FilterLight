@@ -26,6 +26,8 @@ internal sealed class Desktop : IDisposable
     private readonly NotifyIconTray tray = new();
     internal ContextMenuStrip TrayMenu => tray.Menu;
     private readonly NotificationRouter notifications;
+    private readonly DiagnosticHistory history;
+    private bool historyFailed;
     private readonly FocusGuard focus = new(TimeProvider.System);
     private DashboardWindowHost? window;
     private string report = "FilterLight — Starting";
@@ -38,10 +40,12 @@ internal sealed class Desktop : IDisposable
     private HostProblem? bindFailure;
     private bool retryFailed;
 
-    internal Desktop(HostApplication app, string profile, CancellationToken stop)
+    internal Desktop(HostApplication app, string profile, CancellationToken stop, bool minimized = false)
     {
+        open = !minimized;
         this.app = app;
         this.profile = profile;
+        history = new DiagnosticHistory(Path.Combine(profile, "history"), TimeProvider.System);
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         notifications = app.CreateNotificationRouter(new WindowsForegroundWindow(), new WindowsEventSink(), new MessageCatalog());
         tray.ExitRequested += lifetime.Cancel;
@@ -191,6 +195,7 @@ internal sealed class Desktop : IDisposable
         }
         var view = await notifications.PollAsync(!focus.Waiting, ct).ConfigureAwait(true);
         var status = view.Tray;
+        historyFailed = !await history.RecordAsync(status, view.History, ct).ConfigureAwait(true);
         if (!Enum.TryParse<ModeEnum>(status.Mode, true, out var mode)) mode = ModeEnum.Paused;
         var model = new TrayView
         {
@@ -203,6 +208,8 @@ internal sealed class Desktop : IDisposable
         tray.SetContext(string.Join(", ", status.Games), status.LatestEventName ?? string.Empty);
         tray.Apply(model);
         report = $"FilterLight {Application.ProductVersion}\n{NotifyIconTray.StatusText(model)}\n{bindFailure}";
+        if (historyFailed) report += "\n" + new Messages.MessageCatalog().Render("host.history_unavailable", Messages.Severity.Warning,
+        new System.Collections.Generic.Dictionary<string, System.Text.Json.JsonElement>()).Text;
         if (focus.Defer(view.GameFullscreen)) return;
         if (retryFailed && bindFailure == HostProblem.UiSetupUnavailable && view.Critical.Count == 0)
         {

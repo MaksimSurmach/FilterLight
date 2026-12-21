@@ -91,3 +91,43 @@ test("Hue discovery gives bridge setup guidance and leaves the Home Assistant en
     { method: "discovery.scan", params: { service: "hue" } },
   ]);
 });
+
+test("guided setup saves the first bound alert directly without a live command", async () => {
+  const core = new MemoryCore(true);
+  core.config.pipelines = [];
+  render(
+    <Targets
+      lighting
+      config={core.config}
+      mode="Live"
+      targets={[]}
+      manifests={await core.call("plugins.list", {})}
+      actions={{
+        client: core,
+        can: () => true,
+        enabled: true,
+        refresh: async () => core.config,
+      }}
+    />,
+  );
+  click("Find lights");
+  await screen.findByText("MiBoxer Desk");
+  click("Edit LED · MiBoxer Desk");
+  click("Apply to pipeline");
+  click("Save and enable");
+  await screen.findByText(/Alert saved/);
+  expect(core.config.pipelines).toMatchObject([
+    {
+      enabled: true,
+      trigger: { game: "poe1", type: "drop", name: [expect.any(String)] },
+      actions: [
+        {
+          target: "ha-fixture",
+          action: "led_flash",
+          params: { entityId: "light.desk_strip" },
+        },
+      ],
+    },
+  ]);
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});

@@ -147,7 +147,12 @@ impl Web {
         }
     }
 
-    pub(super) fn manage(&mut self, command: Request, executor: &Handle) -> Result<(), Status> {
+    pub(super) fn manage(
+        &mut self,
+        command: Request,
+        executor: &Handle,
+        preferred: Option<u16>,
+    ) -> Result<(), Status> {
         let Request { packet, reply } = command;
         let server = self.server.clone();
         let id = packet["id"].clone();
@@ -174,7 +179,7 @@ impl Web {
                     .and_then(Result::ok)
                     .ok_or(UiJobFault::Start(ServerFault::Bind(impact)))?;
                     let endpoint = server
-                        .start(BindRequest { assets, impact })
+                        .start_preferred(BindRequest { assets, impact }, preferred)
                         .await
                         .map_err(UiJobFault::Start)?;
                     Ok(json!({ "origin": endpoint.origin(), "port": endpoint.address().port() }))

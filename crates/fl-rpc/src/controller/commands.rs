@@ -145,7 +145,11 @@ pub(super) fn prepare(
             }
         }
         UiMethod::PipelineDryRun => {
-            shape(&params, &["game", "type"], &["name"])?;
+            shape(
+                &params,
+                &["game", "type"],
+                &["name", "localDay", "localMinute"],
+            )?;
             Ok(Command::DryRun(event(&params)?))
         }
         UiMethod::PipelineTestEvent => {
@@ -376,7 +380,23 @@ fn event(fields: &Map<String, Value>) -> Result<SyntheticEvent, RpcFault> {
         .get("name")
         .map(|_| identifier(fields, "name").map(|name| EventName(name.to_owned())))
         .transpose()?;
-    Ok(SyntheticEvent { game, kind, name })
+    let local_time = if fields.contains_key("localDay") || fields.contains_key("localMinute") {
+        Some(
+            fl_engine::pipeline::LocalTime::new(
+                field(fields, "localDay")?,
+                field(fields, "localMinute")?,
+            )
+            .ok_or_else(|| RpcFault::invalid("/localMinute"))?,
+        )
+    } else {
+        None
+    };
+    Ok(SyntheticEvent {
+        game,
+        kind,
+        name,
+        local_time,
+    })
 }
 
 fn validate(validator: &impl SchemaValidator, schema: &str, value: &Value) -> Result<(), RpcFault> {

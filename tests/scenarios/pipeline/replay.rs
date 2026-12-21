@@ -106,6 +106,7 @@ fn running(window_ms: u64, edge: &str, by_name: bool) -> PipelineRuntime {
 
 fn event(id: u64, at: u64, game: Game, name: &str) -> Arc<Event> {
     Arc::new(Event {
+        local_time: None,
         id: EventId(id),
         seq: id,
         received_at: ms(at),
@@ -245,6 +246,57 @@ fn trailing_emits_final_count_using_held_context_and_approved_deadline_offset() 
     assert_eq!(intents[0].intent.target.generation, Generation(9));
     assert!(batches(&outputs).is_empty());
     assert_eq!(pipeline.held_runs(), 0);
+}
+
+#[test]
+fn count_threshold_uses_the_closed_name_group_and_cancels_with_its_session() {
+    let count = condition(json!({"event.count":{"op":"gte","value":3}}));
+    let mut pipeline =
+        PipelineRuntime::new(fixture_set(1, vec![window(5000, "trailing", true), count]));
+    let mut ids = Ids::default();
+    for (at, name) in [
+        (0, "chaos"),
+        (100, "divine"),
+        (200, "chaos"),
+        (300, "divine"),
+        (4999, "chaos"),
+    ] {
+        assert!(scheduled(&feed(&mut pipeline, &mut ids, at, name)).is_empty());
+    }
+    let boundary = feed(&mut pipeline, &mut ids, 5000, "chaos");
+    let runs = scheduled(&boundary);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].context.count, 3);
+    assert_eq!(runs[0].context.name, Some(EventName("chaos".into())));
+    let below = pipeline.advance(ms(5100), &mut ids);
+    assert!(
+        matches!(below.as_slice(),[RunOutput::Run(run)] if matches!(run.state,RunState::Dropped(DropReason::ConditionFalse)) && run.context.count==2)
+    );
+    feed(&mut pipeline, &mut ids, 5200, "chaos");
+    feed(&mut pipeline, &mut ids, 5300, "chaos");
+    let SessionSnapshot::Verified { id, .. } = session(Game::Poe1, 7) else {
+        panic!("session")
+    };
+    let cancelled = pipeline.cancel_session(id);
+    assert!(
+        matches!(cancelled.as_slice(),[RunOutput::Run(run)] if matches!(run.state,RunState::Dropped(DropReason::SessionEnded)))
+    );
+    assert!(pipeline.advance(ms(10000), &mut ids).is_empty());
+}
+
+#[test]
+fn count_before_grouping_or_on_the_leading_edge_is_one() {
+    for mut stages in [vec![], vec![window(5000, "leading", false)]] {
+        stages.push(condition(json!({"all":[
+            {"event.count":{"op":"eq","value":1}},
+            {"event.count":{"op":"lt","value":2}},
+            {"event.count":{"op":"lte","value":1}},
+            {"not":{"event.count":{"op":"gt","value":1}}}
+        ]})));
+        let mut pipeline = PipelineRuntime::new(fixture_set(1, stages));
+        let out = feed(&mut pipeline, &mut Ids::default(), 0, "chaos");
+        assert_eq!(scheduled(&out).len(), 1);
+    }
 }
 
 #[test]
@@ -401,6 +453,47 @@ fn real_game_events_require_a_matching_verified_session_before_creating_a_run() 
 }
 
 #[test]
+fn exit_cooldowns_survive_delayed_competitors_then_release_all_slots() {
+    for (scope, interval, expected) in [
+        ("session", 0, 0),
+        ("zone", 0, 0),
+        ("interval", 1000, 0),
+        ("interval", 100, 1),
+    ] {
+        let gate = json!({"stageId":"once","use":"throttle","cooldownScope":scope,"throttleMs":interval,"sharedCooldown":"exit"});
+        let mut pipelines = vec![
+            entry("first", vec![gate.clone()]),
+            entry("second", vec![window(100, "trailing", false), gate]),
+        ];
+        for pipeline in &mut pipelines {
+            pipeline["trigger"]["type"] = json!("game_exited");
+        }
+        let set = compile(
+            &source_config(1, pipelines),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+        .unwrap();
+        let mut runtime = PipelineRuntime::new(set);
+        let mut ids = Ids::default();
+        let mut exit = event(1, 0, Game::Poe1, "");
+        Arc::make_mut(&mut exit).kind = EventKind::GameExited;
+        let output = runtime.process_event(exit, session(Game::Poe1, 7), ms(0), &mut ids);
+        assert_eq!(scheduled(&output).len(), 1);
+        assert_eq!(runtime.next_deadline(), Some(ms(100)));
+        let mut sleeping = runtime.clone();
+        sleeping.discard_expired_after_sleep(ms(100));
+        assert_eq!(sleeping.active_keys(), 0);
+        assert_eq!(
+            scheduled(&runtime.advance(ms(100), &mut ids)).len(),
+            expected
+        );
+        assert_eq!(runtime.active_keys(), 0);
+        assert_eq!(runtime.next_deadline(), None);
+    }
+}
+
+#[test]
 fn verified_lifecycle_events_are_eligible_for_pipeline_matching() {
     for (wire_kind, kind) in [
         ("game_started", EventKind::GameStarted),
@@ -479,6 +572,168 @@ fn throttle_waits_for_the_boundary_and_zero_disables_both_window_stages() {
         3
     );
     assert_eq!(disabled.next_deadline(), None);
+}
+
+#[test]
+fn shared_cooldown_uses_priority_then_id_even_after_a_hold_and_survives_an_unrelated_edit() {
+    let set = |revision| {
+        let mut pipelines = Vec::new();
+        for (name, priority) in [("low", 1), ("z", 70), ("b", 70)] {
+            let mut item = entry(
+                name,
+                vec![
+                    window(100, "trailing", true),
+                    json!({"stageId":"rate","use":"throttle","throttleMs":86400000,"sharedCooldown":"room","groupBy":"name"}),
+                ],
+            );
+            item["priority"] = json!(priority);
+            pipelines.push(item);
+        }
+        if revision > 1 {
+            pipelines.push(entry("extra", vec![]));
+        }
+        compile(
+            &source_config(revision, pipelines),
+            &Registry,
+            CompileMode::LivePatch,
+        )
+        .unwrap()
+    };
+    let mut runtime = PipelineRuntime::new(set(1));
+    let mut ids = Ids::default();
+    feed(&mut runtime, &mut ids, 0, "divine");
+    let runs = runtime.advance(ms(100), &mut ids);
+    assert_eq!(scheduled(&runs).len(), 1);
+    assert_eq!(scheduled(&runs)[0].context.pipeline.0, "b");
+    assert_eq!(runs.iter().filter(|r|matches!(r,RunOutput::Run(record) if record.steps.last().unwrap().cooldown.as_deref()==Some("room"))).count(),2);
+    runtime.install(set(2)).unwrap();
+    feed(&mut runtime, &mut ids, 200, "divine");
+    feed(&mut runtime, &mut ids, 200, "chaos");
+    let later = runtime.advance(ms(300), &mut ids);
+    assert_eq!(scheduled(&later).len(), 1);
+    assert_eq!(
+        scheduled(&later)[0].context.name.as_ref().unwrap().0,
+        "chaos"
+    );
+    feed(&mut runtime, &mut ids, 86_400_000, "divine");
+    assert_eq!(
+        scheduled(&runtime.advance(ms(86_400_100), &mut ids)).len(),
+        1
+    );
+}
+
+#[test]
+fn active_hours_follow_the_host_offset_and_the_start_weekday_across_midnight() {
+    use fl_engine::pipeline::LocalTime;
+    let mut ids = Ids::default();
+    let mut check = |hours: Value, day: u64, minute: u64, offset: i64| {
+        let mut runtime =
+            PipelineRuntime::new(fixture_set(1, vec![condition(json!({"time.local":hours}))]));
+        let mut input = event(1, 0, Game::Poe1, "chaos");
+        Arc::make_mut(&mut input).local_time = LocalTime::from_utc(
+            SystemTime::UNIX_EPOCH + Duration::from_secs((day * 1440 + minute) * 60),
+            offset,
+        );
+        !scheduled(&runtime.process_event(input, session(Game::Poe1, 7), ms(0), &mut ids))
+            .is_empty()
+    };
+    let overnight = json!({"startMinute":1320,"endMinute":120,"weekdays":[7]});
+    // 4 January 1970 was a Sunday.
+    assert!(!check(overnight.clone(), 3, 1319, 0));
+    assert!(check(overnight.clone(), 3, 1320, 0));
+    assert!(check(overnight.clone(), 4, 119, 0));
+    assert!(!check(overnight.clone(), 4, 120, 0));
+    assert!(!check(overnight.clone(), 4, 1320, 0));
+    assert!(check(overnight, 4, 60, -120));
+    let hour = json!({"startMinute":120,"endMinute":180});
+    // Spring forward skips the local hour. Fall back visits it twice.
+    assert!(!check(hour.clone(), 3, 59, 60));
+    assert!(!check(hour.clone(), 3, 60, 120));
+    assert!(check(hour.clone(), 3, 30, 120));
+    assert!(check(hour.clone(), 3, 90, 60));
+    assert!(!check(hour, 3, 90, 841));
+    let all_day = json!({"startMinute":60,"endMinute":60,"weekdays":[7]});
+    assert!(check(all_day.clone(), 4, 59, 0));
+    assert!(!check(all_day, 4, 60, 0));
+}
+
+#[test]
+fn zone_lists_match_exactly_and_unknown_does_not_pass_negation() {
+    let mut ids = Ids::default();
+    for expression in [
+        json!({"context.zone":"First"}),
+        json!({"context.zones":["First","Second"]}),
+    ] {
+        let mut runtime = PipelineRuntime::new(fixture_set(1, vec![condition(expression.clone())]));
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 0, "divine")).len(),
+            1
+        );
+        let mut runtime =
+            PipelineRuntime::new(fixture_set(1, vec![condition(json!({"not":expression}))]));
+        let mut unknown = session(Game::Poe1, 7);
+        if let SessionSnapshot::Verified { context, .. } = &mut unknown {
+            context.zone = Fact::Unknown;
+        }
+        let result =
+            runtime.process_event(event(2, 1, Game::Poe1, "divine"), unknown, ms(1), &mut ids);
+        assert!(result.iter().any(|r|matches!(r,RunOutput::Run(record) if matches!(record.state,RunState::Dropped(DropReason::UnknownContext)))));
+    }
+}
+
+#[test]
+fn lifetime_cooldowns_distinguish_new_visits_new_sessions_and_unknown_context() {
+    for scope in ["zone", "session"] {
+        let throttle =
+            json!({"stageId":"once","use":"throttle","throttleMs":0,"cooldownScope":scope});
+        let mut runtime = PipelineRuntime::new(fixture_set(1, vec![throttle.clone()]));
+        let mut ids = Ids::default();
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 0, "chaos")).len(),
+            1
+        );
+        assert!(scheduled(&feed(&mut runtime, &mut ids, 1, "divine")).is_empty());
+        assert_eq!(runtime.next_deadline(), None);
+        let mut zone = event(20, 2, Game::Poe1, "chaos");
+        Arc::make_mut(&mut zone).kind = EventKind::ZoneChanged;
+        runtime.process_event(zone, session(Game::Poe1, 7), ms(2), &mut ids);
+        assert_eq!(
+            scheduled(&feed(&mut runtime, &mut ids, 3, "chaos")).len(),
+            usize::from(scope == "zone")
+        );
+        assert_eq!(
+            scheduled(&runtime.process_event(
+                event(21, 4, Game::Poe1, "chaos"),
+                session(Game::Poe1, 8),
+                ms(4),
+                &mut ids
+            ))
+            .len(),
+            1
+        );
+        if scope == "zone" {
+            let mut unknown = session(Game::Poe1, 7);
+            if let SessionSnapshot::Verified { context, .. } = &mut unknown {
+                context.zone = Fact::Unknown;
+            }
+            for policy in ["skip", "pass"] {
+                let mut stage = throttle.clone();
+                stage["unknownContext"] = json!(policy);
+                let mut runtime = PipelineRuntime::new(fixture_set(1, vec![stage]));
+                let result = runtime.process_event(
+                    event(23, 5, Game::Poe1, "chaos"),
+                    unknown.clone(),
+                    ms(5),
+                    &mut ids,
+                );
+                assert_eq!(scheduled(&result).len(), usize::from(policy == "pass"));
+                assert_eq!(
+                    scheduled(&feed(&mut runtime, &mut ids, 6, "chaos")).len(),
+                    1
+                );
+            }
+        }
+    }
 }
 
 #[test]

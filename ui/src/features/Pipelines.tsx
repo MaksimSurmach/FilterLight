@@ -1,6 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type EventRequest, RpcError } from "../api/contracts";
 import type {
+  AppView,
   ConfigDocument,
   ModeEnum,
   PipelineAction,
@@ -32,6 +33,7 @@ import {
   starter,
 } from "./pipeline-editor-model";
 import "./pipelines.css";
+import { AutomationList } from "./AutomationList";
 
 function PipelineJson({
   value,
@@ -110,12 +112,14 @@ function PipelineEditor({
   pipeline,
   actions,
   mode,
+  onDirty,
   onSave,
 }: {
   config: ConfigDocument;
   pipeline?: PipelineConfig;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
+  onDirty(value: boolean): void;
   onSave(pipeline: PipelineConfig): void;
   manifests: PluginManifest[];
 }) {
@@ -127,6 +131,12 @@ function PipelineEditor({
   const [suggested, setSuggested] = useState(
     !pipeline && plan.actions.length > 0,
   );
+  const [initial] = useState(plan);
+  const baseline = pipeline ?? initial;
+  const dirty =
+    editing !== undefined ||
+    (json === undefined ? plan !== baseline : json !== textValue(baseline));
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const task = useTask();
   const conflict =
     task.error?.code === "config.revision_conflict" ||
@@ -567,6 +577,7 @@ function PipelineEditor({
 }
 
 export function Pipelines({
+  view,
   manifests,
   config,
   actions,
@@ -576,7 +587,10 @@ export function Pipelines({
   manifests: PluginManifest[];
   actions: ConfigActions;
   mode: ModeEnum | undefined;
+  view?: AppView;
 }) {
+  const [dirty, setDirty] = useState(false);
+  const [version, setVersion] = useState(0);
   const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
   // Retain the original identity if another session removes the open pipeline.
   const [original, setOriginal] = useState(() =>
@@ -586,9 +600,17 @@ export function Pipelines({
   const [profileMode, setProfileMode] = useState<ProfileMode>();
   const [imported, setImported] = useState(false);
 
-  function choosePipeline(id: string) {
-    setId(id);
-    setOriginal(config.pipelines.find((pipeline) => pipeline.id === id));
+  function choosePipeline(next: string, base = config) {
+    if (
+      dirty &&
+      base === config &&
+      !window.confirm("Discard unsaved pipeline edits?")
+    )
+      return;
+    setDirty(false);
+    setVersion((old) => old + 1);
+    setId(next);
+    setOriginal(base.pipelines.find((pipeline) => pipeline.id === next));
     setSaved(false);
     setImported(false);
   }
@@ -600,23 +622,21 @@ export function Pipelines({
 
   return (
     <>
+      {config.pipelines.length > 0 && (
+        <AutomationList
+          kind="pipelines"
+          config={config}
+          view={view}
+          actions={actions}
+          current={id}
+          dirty={dirty}
+          choose={choosePipeline}
+        />
+      )}
       <div className="toolbar picker">
-        <Field label="Pipeline">
-          <select
-            value={id}
-            onChange={(event) => choosePipeline(event.currentTarget.value)}
-          >
-            <option value="">New pipeline</option>
-            {config.pipelines.map((pipeline) => (
-              <option key={pipeline.id} value={pipeline.id}>
-                {pipeline.name}
-              </option>
-            ))}
-            {id && !config.pipelines.some((entry) => entry.id === id) && (
-              <option value={id}>{original?.name ?? id} (removed)</option>
-            )}
-          </select>
-        </Field>
+        {id && !config.pipelines.some((entry) => entry.id === id) && (
+          <span>{original?.name ?? id} (removed)</span>
+        )}
         {id && (
           <button type="button" onClick={() => choosePipeline("")}>
             Add pipeline
@@ -673,13 +693,15 @@ export function Pipelines({
         </p>
       )}
       <PipelineEditor
+        onDirty={setDirty}
         manifests={manifests}
-        key={id}
+        key={`${id}:${version}`}
         config={config}
         pipeline={original}
         actions={actions}
         mode={mode}
         onSave={(next) => {
+          setDirty(false);
           setOriginal(next);
           setId(next.id);
           setSaved(true);

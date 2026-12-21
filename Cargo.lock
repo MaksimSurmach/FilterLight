@@ -380,6 +380,7 @@ dependencies = [
  "fl-engine",
  "fl-plugin-home-assistant",
  "fl-plugin-mqtt",
+ "fl-plugin-obs",
  "fl-plugin-webhook",
  "fl-plugin-wled",
  "fl-rpc",
@@ -424,6 +425,22 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-native-tls",
+]
+
+[[package]]
+name = "fl-plugin-obs"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "fl-domain",
+ "fl-testkit",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-tungstenite",
+ "zeroize",
 ]
 
 [[package]]

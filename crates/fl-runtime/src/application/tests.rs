@@ -355,7 +355,15 @@ fn sound_open_cannot_establish_or_revive_a_game_session() {
         harness.drain().await;
 
         let view = harness.app.snapshot();
-        assert_eq!(view["events"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            view["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|event| event["type"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["game_started", "game_exited", "drop", "game_started"]
+        );
         assert_eq!(view["runTraces"].as_array().unwrap().len(), 1);
         assert_eq!(view["games"][0]["sessions"].as_array().unwrap().len(), 1);
         assert_eq!(harness.calls.lock().unwrap().payloads.len(), 1);
@@ -381,6 +389,149 @@ fn a_session_verified_during_suspend_accepts_observations_after_resume() {
         assert_eq!(
             view["runTraces"][0]["intents"][0]["reason"],
             "runtime.log_only"
+        );
+    });
+}
+
+const ENTER: &str = "2026/01/02 12:00:00 1 ff [INFO Client 42] : You have entered The Coast.";
+const DEATH: &str = "2026/01/02 12:00:01 2 ff [INFO Client 42] : Fixture has been slain.";
+
+fn game_events(log_only: bool) -> Value {
+    let mut config = document(1, log_only, false);
+    let sample = config["pipelines"][0].clone();
+    config["pipelines"]=Value::Array(["game_started","zone_changed","death","game_exited"].into_iter().map(|kind|{
+        let mut rule=sample.clone();
+        rule["id"]=json!(kind);
+        rule["trigger"]=json!({"type":kind});
+        if kind=="death" {
+            rule["stages"].as_array_mut().unwrap().push(json!({"stageId":"where","use":"condition","if":{"context.zone":"The Coast"}}));
+        }
+        rule
+    }).collect());
+    config
+}
+
+#[test]
+fn verified_lifetime_routes_context_in_line_order_in_live_and_log_only() {
+    pause(async {
+        for log_only in [true, false] {
+            let mut h = Harness::new(false);
+            h.configure(&game_events(log_only), 1);
+            h.drain().await;
+            let session = fixture_session();
+            let source = fl_engine::context::ContextSource {
+                game: session.game,
+                session: session.id,
+                generation: Generation(1),
+            };
+            h.app
+                .context_lines(source, &[DEATH], h.clock.utc_now(), h.clock.now());
+            h.app.game_started(session);
+            h.app.game_started(session);
+            h.drain().await;
+            h.app.context_reset(source);
+            h.app.context_lines(
+                source,
+                &[ENTER, ENTER, DEATH],
+                h.clock.utc_now(),
+                h.clock.now(),
+            );
+            h.drain().await;
+            let rotated = fl_engine::context::ContextSource {
+                generation: Generation(2),
+                ..source
+            };
+            h.app.context_reset(rotated);
+            h.app
+                .context_lines(source, &[DEATH], h.clock.utc_now(), h.clock.now());
+            h.app.ended(session);
+            h.app.ended(session);
+            h.drain().await;
+            let view = h.app.snapshot();
+            validate_snapshot(&view);
+            assert_eq!(view["metrics"]["verifiedObservations"], 0);
+            let traces = view["runTraces"].as_array().unwrap();
+            let history = view["events"].as_array().unwrap();
+            let kinds = ["game_started", "zone_changed", "death", "game_exited"];
+            assert_eq!(history.len(), 4);
+            assert_eq!(traces.len(), 4);
+            for (i, kind) in kinds.iter().enumerate() {
+                let event = &history[3 - i];
+                assert_eq!(event["type"], *kind);
+                assert_eq!(event["eventSeq"], i + 1);
+                assert_eq!(event["source"], "game-context");
+                let trace = traces
+                    .iter()
+                    .find(|t| t["summary"]["eventId"] == event["eventId"])
+                    .unwrap();
+                assert_eq!(trace["summary"]["type"], *kind);
+                assert_eq!(trace["sessionId"], event["sessionId"]);
+                if log_only {
+                    assert_eq!(trace["intents"][0]["reason"], "runtime.log_only");
+                }
+            }
+            assert!(!view.to_string().contains("has been slain"));
+            let calls = h.calls.lock().unwrap();
+            if log_only {
+                assert!(calls.payloads.is_empty());
+            } else {
+                assert_eq!(calls.payloads.len(), 4);
+                for (payload, kind) in calls.payloads.iter().zip(kinds) {
+                    assert_eq!(payload["event"]["type"], kind);
+                    assert_eq!(payload["event"]["source"], "game-context");
+                }
+                assert_eq!(calls.payloads[2]["event"]["context"]["zone"], "The Coast");
+                assert!(calls.payloads[3]["event"]["context"]["zone"].is_null());
+            }
+        }
+    });
+}
+
+#[test]
+fn unavailable_target_affects_non_drop_pipelines_even_without_a_sound_open() {
+    pause(async {
+        let mut h = Harness::new(true);
+        h.configure(&game_events(false), 1);
+        h.drain().await;
+        assert!(
+            h.app.snapshot()["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|problem| problem["code"] == "core.no_working_chains")
+        );
+    });
+}
+
+#[test]
+fn trailing_exit_keeps_ended_identity_and_reconfiguration_is_not_an_exit() {
+    pause(async {
+        let mut h = Harness::new(false);
+        let mut config = document(1, false, true);
+        config["pipelines"][0]["trigger"] = json!({"type":"game_exited"});
+        h.configure(&config, 1);
+        h.drain().await;
+        let s = fixture_session();
+        h.app.game_started(s);
+        h.app.retire_session(s);
+        assert!(
+            h.app.snapshot()["recentRuns"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        h.app.game_started(s);
+        h.app.ended(s);
+        assert_eq!(h.app.snapshot()["recentRuns"][0]["state"], "Held");
+        tokio::time::advance(Duration::from_millis(500)).await;
+        h.app.tick();
+        h.drain().await;
+        let view = h.app.snapshot();
+        assert_eq!(view["runTraces"][0]["sessionId"], super::session(&s.id));
+        assert_eq!(view["runTraces"][0]["summary"]["outcome"], "ok");
+        assert_eq!(
+            h.calls.lock().unwrap().payloads[0]["event"]["type"],
+            "game_exited"
         );
     });
 }
@@ -462,7 +613,14 @@ fn shutting_down_cancels_the_held_continuation_and_releases_the_target() {
 fn trailing_burst_delivers_one_action_with_the_frozen_count() {
     pause(async {
         let mut harness = Harness::new(false);
-        harness.configure(&document(2, false, true), 1);
+        let mut doc = document(2, false, true);
+        doc["pipelines"][0]["stages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "stageId":"min_count","use":"condition","if":{"event.count":{"op":"gte","value":2}}
+            }));
+        harness.configure(&doc, 1);
         harness.drain().await;
         harness.app.game_started(fixture_session());
         harness.verified(10);
@@ -475,6 +633,17 @@ fn trailing_burst_delivers_one_action_with_the_frozen_count() {
         let view = harness.app.snapshot();
         validate_snapshot(&view);
         assert_eq!(view["metrics"]["verifiedObservations"], 2);
+        let check = view["runTraces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|run| run["steps"].as_array().unwrap())
+            .find(|step| step["stageId"] == "min_count")
+            .unwrap();
+        assert_eq!(
+            check["countChecks"],
+            json!([{"actual":2,"op":"gte","value":2,"matched":true}])
+        );
         let calls = harness.calls.lock().unwrap();
         assert_eq!(calls.payloads.len(), 1);
         assert_eq!(calls.payloads[0]["event"]["count"], 2);
@@ -1051,6 +1220,7 @@ fn preview_pause_and_confirmed_event_leave_live_event_state_isolated() {
         harness.drain().await;
         let bindings = harness.bindings(Generation(1));
         let event = SyntheticEvent {
+            local_time: None,
             game: Game::Poe1,
             kind: EventKind::Drop,
             name: Some(EventName("divine".into())),

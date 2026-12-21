@@ -39,6 +39,56 @@
       "text": "Home Assistant requested fewer calls. FilterLight will wait before sending new requests. Reduce the action frequency if this keeps happening."
     }
   },
+  "obs.unavailable": {
+    "code": "obs.unavailable",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "obs.unavailable",
+      "severity": "Error",
+      "text": "OBS did not confirm the request. Start OBS, enable its WebSocket server and check the local port before retrying."
+    }
+  },
+  "obs.authentication": {
+    "code": "obs.authentication",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "obs.authentication",
+      "severity": "Error",
+      "text": "OBS authentication failed. Enable WebSocket authentication and update the password on this target."
+    }
+  },
+  "obs.replay_inactive": {
+    "code": "obs.replay_inactive",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "obs.replay_inactive",
+      "severity": "Error",
+      "text": "OBS cannot save a replay while its replay buffer is stopped. Start Replay Buffer in OBS and try again."
+    }
+  },
+  "obs.missing_item": {
+    "code": "obs.missing_item",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "obs.missing_item",
+      "severity": "Error",
+      "text": "The OBS scene or source is missing or ambiguous. Refresh the scene list and select a unique item."
+    }
+  },
+  "obs.restore_failed": {
+    "code": "obs.restore_failed",
+    "severity": "Error",
+    "parameters": {},
+    "expected": {
+      "code": "obs.restore_failed",
+      "severity": "Error",
+      "text": "FilterLight could not confirm the previous OBS source visibility. Check the source in OBS and restore it manually."
+    }
+  },
   "wled.unavailable": {
     "code": "wled.unavailable",
     "severity": "Error",
@@ -67,6 +117,26 @@
       "code": "wled.restore_failed",
       "severity": "Error",
       "text": "WLED could not confirm restoration. Check the strip and restore its settings manually."
+    }
+  },
+  "host.startup_setting_unavailable": {
+    "code": "host.startup_setting_unavailable",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "host.startup_setting_unavailable",
+      "severity": "Warning",
+      "text": "FilterLight could not change startup settings. Check your Windows startup permissions and the location of the EXE."
+    }
+  },
+  "host.history_unavailable": {
+    "code": "host.history_unavailable",
+    "severity": "Warning",
+    "parameters": {},
+    "expected": {
+      "code": "host.history_unavailable",
+      "severity": "Warning",
+      "text": "FilterLight could not save diagnostic history. Check profile folder permissions and free space. Recording will retry automatically."
     }
   },
   "ha.unavailable": {

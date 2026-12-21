@@ -1048,3 +1048,106 @@ textarea.small-code {
     grid-template-columns: 1fr;
   }
 }
+.automation-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+.automation-list ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  max-height: 340px;
+  overflow: auto;
+}
+.automation-list li {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+}
+.automation-list li > button {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 200px;
+  gap: 3px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  justify-content: start;
+}
+.automation-list li > button[aria-pressed="true"] {
+  border-color: #528b73;
+  background: var(--mint-bg);
+}
+.automation-list .toolbar {
+  gap: 4px;
+}
+.automation-list .toolbar button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.automation-list fieldset {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recipe-library fieldset {
+  min-width: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .led-sample-strip [data-effect="chase"] {
+    animation-name: led-chase;
+    background: linear-gradient(
+      to right,
+      transparent 42%,
+      currentColor 43% 57%,
+      transparent 58%
+    );
+    background-size: 190% 100%;
+  }
+  @keyframes led-chase {
+    from {
+      opacity: 1;
+      background-position: 100% 0;
+    }
+    to {
+      opacity: 1;
+      background-position: 0 0;
+    }
+  }
+}
+.device-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.device-list li {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-list li > p {
+  color: var(--muted);
+  margin: 4px 0;
+}
+.device-list fieldset {
+  min-width: 0;
+}
+.device-list .toolbar {
+  margin-top: 8px;
+}

@@ -10,6 +10,17 @@ internal sealed record GameSettings(
     string Key, GameId Id, string[] Executables, string GameDirectory, string Sounds,
     string Mode, string? OriginalFilter, string? GeneratedFilter, GameContextSettings Context, string[] Installations)
 {
+    internal int ProcessPollMs { get; init; } = 1000;
+    internal static int Interval(JsonElement section, string name, int min, int max, int fallback) =>
+        Property(section, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out int n) &&
+        n >= min && n <= max ? n : fallback;
+
+    internal bool Automatic { get; init; }
+    internal string? RecoveryHash { get; init; }
+    internal JsonElement SoundOptions { get; init; }
+    internal bool RestoreMissing(string name) =>
+        Property(Property(SoundOptions, name), "restoreMissing").ValueKind != JsonValueKind.False;
+
     internal static readonly string[] GameKeys = ["poe1", "poe2"];
 
     internal static bool Enabled(JsonElement config, string key) =>
@@ -62,8 +73,14 @@ internal sealed record GameSettings(
             Text(game, "logPath") ?? Path.Combine(install, "logs", "Client.txt"),
             TimeSpan.FromMilliseconds(poll.ValueKind == JsonValueKind.Number ? poll.GetInt32() : 250),
             Property(sources, "checkGameSettings").ValueKind != JsonValueKind.False,
-            Text(game, "iniPath"));
-        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known]);
+            Text(game, "iniPath"), Interval(Property(config, "health"), "gameSettingsIntervalSec", 5, 300, 30));
+        return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known])
+        {
+            ProcessPollMs = Interval(sources, "processPollMs", 250, 5000, 1000),
+            Automatic = Text(filter, "regeneration") == "automatic" && Property(filter, "bindings") is
+            { ValueKind: JsonValueKind.Array } bindings && bindings.GetArrayLength() > 0,
+            SoundOptions = Property(Property(config, "sounds"), key),
+        };
     }
 
     internal static string LocalPath(string path)
@@ -114,4 +131,4 @@ internal sealed record GameSettings(
     }
 }
 
-internal sealed record GameContextSettings(bool LogEnabled, string LogPath, TimeSpan LogPoll, bool IniEnabled, string? IniPath);
+internal sealed record GameContextSettings(bool LogEnabled, string LogPath, TimeSpan LogPoll, bool IniEnabled, string? IniPath, int IniSeconds = 30);

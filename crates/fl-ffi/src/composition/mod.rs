@@ -99,6 +99,7 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
             }
             Some(invocation.to_string().into())
         }
+        "obs" => Some(Arc::clone(params)),
         "mqtt" => {
             fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), params)
                 .ok()
@@ -110,6 +111,7 @@ fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
 
 fn effect_duration(plugin: &str, action: &str, params: &Value) -> Duration {
     match plugin {
+        "obs" => fl_plugin_obs::effect_duration(action, params),
         "wled" => fl_plugin_wled::effect_duration(action, params),
         "home-assistant" => fl_plugin_home_assistant::effect_duration(action, params),
         _ => Duration::ZERO,
@@ -158,13 +160,15 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         };
         plugins.push(fl_plugin_mqtt::registration(clock.clone(), secrets.clone()));
+        let obs = Arc::new(fl_plugin_obs::Obs::new(clock.clone(), secrets.clone()));
+        plugins.push((obs.manifest(), obs.clone() as Arc<dyn ActionPlugin>));
         match fl_plugin_wled::Wled::new(clock.clone()) {
             Ok(plugin) => plugins.push((plugin.manifest(), Arc::new(plugin))),
             Err(_) => {
                 problems.insert("wled.unavailable");
             }
         }
-        let ui = controller::Services::new(&plugins, executor.clone(), ha);
+        let ui = controller::Services::new(&plugins, executor.clone(), ha, obs);
         let RegisteredPlugins {
             registry,
             descriptors,
@@ -327,7 +331,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
         }
     }
-    fn context(&mut self, p: &Value) -> Result<()> {
+    fn context(&mut self, p: &Value, received: MonoTime) -> Result<()> {
         if p["kind"] == "iniObservation" {
             self.app.ini(sources::game(p)?, sources::ini(p)?);
             return Ok(());
@@ -352,7 +356,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .iter()
                 .map(|l| l.as_str().ok_or(Fault::Invalid))
                 .collect::<Result<Vec<_>>>()?;
-            self.app.context_lines(source, &lines, at);
+            self.app.context_lines(source, &lines, at, received);
         }
         self.sources.context_recovered(session.game);
         Ok(())
@@ -366,7 +370,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             p["kind"].as_str(),
             Some("iniObservation" | "logLines" | "contextReset")
         ) {
-            if self.context(p).is_err() {
+            if self.context(p, received).is_err() {
                 self.rejected = self.rejected.saturating_add(1);
             }
             return;
@@ -435,7 +439,12 @@ impl<C: Send + 'static> Bootstrap<C> {
                     "unknown" => Ok(Reachability::Unknown),
                     _ => Err(Fault::Invalid),
                 };
+                let offset = utc_offset(p)?;
                 let observation = match fl_rpc::bootstrap::text(p, "kind")? {
+                    "offsetChanged" => {
+                        self.app.set_utc_offset(offset.ok_or(Fault::Invalid)?);
+                        return Ok(json!({}));
+                    }
                     "suspended" => SystemObservation::Suspended,
                     "resumed" => SystemObservation::Resumed,
                     "networkChanged" => SystemObservation::NetworkChanged(Network {
@@ -444,10 +453,16 @@ impl<C: Send + 'static> Bootstrap<C> {
                     }),
                     _ => return Err(Fault::Invalid),
                 };
+                if let Some(minutes) = offset {
+                    self.app.set_utc_offset(minutes);
+                }
                 self.app.system(observation);
                 Ok(json!({}))
             }
             "targets.start" if self.state.is_some() => {
+                if let Some(minutes) = utc_offset(p)? {
+                    self.app.set_utc_offset(minutes);
+                }
                 if let Some(pipelines) = self.deferred.take() {
                     self.app
                         .configure(&self.document, pipelines, self.generation);
@@ -475,7 +490,13 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             "sources.status" if self.state.is_some() => {
                 let effects = self.sources.status(p, &self.document)?;
-                self.effects(effects);
+                // Removing a configured executable retires its session without reporting a process exit.
+                for effect in effects {
+                    match effect {
+                        SessionEffect::Ended(session) => self.app.retire_session(session),
+                        other => self.effects(vec![other]),
+                    }
+                }
                 Ok(json!({}))
             }
             "process.snapshot" | "process.complete" | "process.failed" if self.state.is_some() => {
@@ -505,6 +526,17 @@ impl<C: Send + 'static> Bootstrap<C> {
             _ => Err(Fault::Unknown),
         }
     }
+}
+
+fn utc_offset(p: &Value) -> Result<Option<i64>> {
+    p.get("utcOffsetMinutes")
+        .map(|value| {
+            value
+                .as_i64()
+                .filter(|minutes| (-840..=840).contains(minutes))
+                .ok_or(Fault::Invalid)
+        })
+        .transpose()
 }
 
 #[cfg(test)]

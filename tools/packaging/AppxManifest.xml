@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
-         IgnorableNamespaces="uap uap10 rescap virtualization">
+         IgnorableNamespaces="desktop uap uap10 rescap virtualization">
   <Identity Name="FilterLight" Publisher="CN=FilterLight Packaging Test" Version="1.0.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>FilterLight</DisplayName>
@@ -27,6 +28,11 @@
       <uap:VisualElements DisplayName="FilterLight" Description="Route Path of Exile alerts to your smart home"
                           Square44x44Logo="PackageImages\Square44x44Logo.png"
                           Square150x150Logo="PackageImages\Square150x150Logo.png" BackgroundColor="transparent" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="FilterLight.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--tray">
+          <desktop:StartupTask TaskId="FilterLightTray" Enabled="false" DisplayName="FilterLight" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>
