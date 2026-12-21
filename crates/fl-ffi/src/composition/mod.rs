@@ -82,7 +82,23 @@ pub(crate) struct Bootstrap<C> {
 
 fn encode(plugin: &str, event: &Value, params: &Arc<str>) -> Option<Arc<str>> {
     match plugin {
-        "home-assistant" => Some(Arc::clone(params)),
+        "home-assistant" | "wled" => {
+            // The compiled params are shared across runs. Resolve one override only
+            // for this invocation and never send the event map to the device.
+            let mut invocation: Value = serde_json::from_str(params).ok()?;
+            let Some(colors) = invocation.as_object_mut()?.remove("rgbByEvent") else {
+                return Some(Arc::clone(params));
+            };
+            // Direct tests carry a synthetic "test-action" name. A named test
+            // event, in contrast, follows the same routing as an observed drop.
+            if event["type"] == "drop"
+                && let Some(name) = event["name"].as_str()
+                && let Some(color) = colors.get(name)
+            {
+                invocation["rgb"] = color.clone();
+            }
+            Some(invocation.to_string().into())
+        }
         "mqtt" => {
             fl_plugin_mqtt::encode_invocation(EventId(event["id"].as_str()?.parse().ok()?), params)
                 .ok()

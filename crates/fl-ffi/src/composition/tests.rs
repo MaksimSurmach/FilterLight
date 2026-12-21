@@ -9,6 +9,57 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn light_colors_match_exact_drop_names_per_invocation_and_direct_tests_use_the_base() {
+    for plugin in ["home-assistant", "wled"] {
+        let mut action = json!({
+            "flashMs":500, "brightness":65, "rgb":[10,20,30],
+            "rgbByEvent":{"Orb.Divine":[255,180,0],"test-action":[1,2,3]}
+        });
+        if plugin == "home-assistant" {
+            action["entityId"] = json!("light.desk");
+        }
+        let params = action.to_string().into();
+        let mut expected = action.clone();
+        expected.as_object_mut().unwrap().remove("rgbByEvent");
+        for (event, color) in [
+            (
+                json!({"type":"drop","name":"Orb.Divine","count":3}),
+                [255, 180, 0],
+            ),
+            (json!({"type":"drop","name":"orb.divine"}), [10, 20, 30]),
+            (
+                json!({"type":"drop","name":"Orb.Divine","test":true,"source":"test"}),
+                [255, 180, 0],
+            ),
+            (
+                json!({"type":"test_action","name":"test-action","test":true}),
+                [10, 20, 30],
+            ),
+            (json!({"type":"drop","name":"test-action"}), [1, 2, 3]),
+            (json!({"type":"drop","name":null}), [10, 20, 30]),
+        ] {
+            let encoded = super::encode(plugin, &event, &params).unwrap();
+            expected["rgb"] = json!(color);
+            assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn ordinary_home_assistant_payloads_are_opaque_even_with_similar_nested_names() {
+    let params = json!({"event":"alert","data":{"rgbByEvent":{"Orb":[1,2,3]}}})
+        .to_string()
+        .into();
+    let encoded = super::encode(
+        "home-assistant",
+        &json!({"type":"drop","name":"Orb"}),
+        &params,
+    )
+    .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&params, &encoded));
+}
+
 extern "C" fn callback(context: *mut c_void, ptr: *mut u8, len: usize) -> i32 {
     // SAFETY: the fixture owns the sender through shutdown. Free every transferred buffer once.
     let result = unsafe {
