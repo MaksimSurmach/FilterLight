@@ -110,6 +110,8 @@ impl HaTransport for ReqwestHaTransport {
             auth.set_sensitive(true);
             drop(token);
 
+            let optional = method == HaMethod::Post;
+            let deadline = tokio::time::Instant::now() + timeout;
             let method = match method {
                 HaMethod::Get => reqwest::Method::GET,
                 HaMethod::Post => reqwest::Method::POST,
@@ -131,21 +133,23 @@ impl HaTransport for ReqwestHaTransport {
                 .and_then(|value| value.to_str().ok())
                 .filter(|value| value.len() <= 128)
                 .map(str::to_owned);
-            let mut evidence = Vec::new();
-            if response_limit > 0 && response.status().is_success() {
-                if response
-                    .content_length()
-                    .is_some_and(|length| length > response_limit as u64)
-                {
-                    return Err(HaTransportFault::InvalidEvidence);
-                }
-                while let Some(chunk) = response.chunk().await.map_err(classify)? {
-                    if chunk.len() > response_limit - evidence.len() {
-                        return Err(HaTransportFault::InvalidEvidence);
-                    }
-                    evidence.extend_from_slice(&chunk);
-                }
-            }
+            let evidence = if response_limit == 0 || !response.status().is_success() {
+                Vec::new()
+            } else if optional {
+                // A 2xx already acknowledges the command. Do not lose the effect hold
+                // to oversized, incomplete or stalled optional change metadata.
+                let spare = deadline.saturating_duration_since(tokio::time::Instant::now());
+                tokio::time::timeout(
+                    (spare / 2).min(Duration::from_millis(100)),
+                    read_evidence(&mut response, response_limit),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+            } else {
+                read_evidence(&mut response, response_limit).await?
+            };
             Ok(HaResponse {
                 status,
                 retry_after,
@@ -153,6 +157,26 @@ impl HaTransport for ReqwestHaTransport {
             })
         })
     }
+}
+
+async fn read_evidence(
+    response: &mut reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, HaTransportFault> {
+    let mut evidence = Vec::new();
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Err(HaTransportFault::InvalidEvidence);
+    }
+    while let Some(chunk) = response.chunk().await.map_err(classify)? {
+        if chunk.len() > limit - evidence.len() {
+            return Err(HaTransportFault::InvalidEvidence);
+        }
+        evidence.extend_from_slice(&chunk);
+    }
+    Ok(evidence)
 }
 
 fn classify(error: reqwest::Error) -> HaTransportFault {

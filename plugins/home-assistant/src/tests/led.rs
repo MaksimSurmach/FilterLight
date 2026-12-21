@@ -731,3 +731,44 @@ async fn unsafe_refresh_after_observing_the_effect_never_posts_a_blind_restore()
     );
     assert_eq!(requests.lock().unwrap().len(), 4);
 }
+
+#[tokio::test]
+async fn incomplete_or_oversized_post_metadata_never_shortens_the_final_hold() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let transport = ReqwestHaTransport::new(Duration::from_secs(2)).unwrap();
+    for length in [65537, 32] {
+        let data = Operation::short_light_flash("light.fixture".into()).unwrap();
+        let mut request = data
+            .request(&url.parse().unwrap(), lease(), Duration::from_secs(2))
+            .unwrap();
+        request.response_limit = 65536;
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            capture(&mut socket).await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n["
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        };
+        let (reply, ()) = tokio::join!(transport.send(request), server);
+        let reply = reply.unwrap();
+        assert!(reply.evidence.is_empty());
+        tokio::time::pause();
+        let (plugin, requests) = plugin(LedTransport::new(
+            rgb_light(),
+            [Ok(reply), status_response(200)],
+        ));
+        let target = setup(&plugin, FIXTURE_URL, 1).await;
+        let mut params = parameters();
+        params["repeatCount"] = json!(1);
+        let result = finished(plugin.execute(led_execution(&target, params)).await);
+        assert_eq!(result.outcome, ExecutionOutcome::Success);
+        assert_eq!(result.delivery, Delivery::Accepted);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        assert!(requests[3].at - requests[2].at >= Duration::from_millis(500));
+        assert_eq!(requests[3].body.as_ref().unwrap()["brightness"], 90);
+        tokio::time::resume();
+    }
+}
