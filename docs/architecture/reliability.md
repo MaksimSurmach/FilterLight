@@ -86,7 +86,8 @@ Acknowledgement or resolution suppresses deferred episodes as applicable.
 Try loopback port 55505, then 55506–55515, then a system-assigned port. Use
 the system browser with a fresh one-time launch code when WebView2 is
 unavailable. If binding fails, an already configured application can keep
-working and offer retry and diagnostics from the tray. A first run with no
+working and offer a retry from the tray. The tray counts local history and
+command failures and keeps their localized details available until recovery. A first run with no
 available setup interface uses the native emergency dialog. The host also
 handles missing or incompatible core binaries and unresponsive core shutdown.
 An independent watchdog stops observation producers and offers recovery.

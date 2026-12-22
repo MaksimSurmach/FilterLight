@@ -8,6 +8,9 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 using FilterLight.Contracts.Generated;
+using FilterLight.Host.Bootstrap;
+using FilterLight.Host.Messages;
+using FilterLight.Interop;
 
 namespace FilterLight.Host.Tray;
 
@@ -29,6 +32,8 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     }
     private readonly ContextMenuStrip menu;
     internal ContextMenuStrip Menu => menu;
+    private readonly ToolStripMenuItem pollIssue = IssueItem();
+    private readonly ToolStripMenuItem historyIssue = IssueItem();
     private readonly ToolStripMenuItem open;
     private readonly ToolStripMenuItem browser;
     private readonly ToolStripMenuItem toggle;
@@ -74,7 +79,7 @@ internal sealed class NotifyIconTray : ITray, IDisposable
         var exit = Item("Exit", () => ExitRequested?.Invoke());
         var separator = new ToolStripSeparator();
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([open, browser, toggle, test, separator, updates, SignIn.Menu(updates.Available, source => language.Text(source)), exit]);
+        menu.Items.AddRange([pollIssue, historyIssue, open, browser, toggle, test, separator, updates, SignIn.Menu(updates.Available, source => language.Text(source)), exit]);
         toggle.Enabled = false;
         test.Enabled = false;
         icon = new NotifyIcon
@@ -122,6 +127,69 @@ internal sealed class NotifyIconTray : ITray, IDisposable
     {
         open.Enabled = available;
         browser.Enabled = available;
+    }
+
+    // Keep details accessible on demand, even during fullscreen play.
+    // Repeated polls update the same menu entries without raising dialogs.
+    private static ToolStripMenuItem IssueItem()
+    {
+        var item = new ToolStripMenuItem { Available = false };
+        item.Click += (_, _) =>
+        {
+            if (item.Tag is RenderedMessage issue)
+                MessageBox.Show(issue.Text, item.Text, MessageBoxButtons.OK,
+                    issue.Severity == Severity.Warning ? MessageBoxIcon.Warning : MessageBoxIcon.Error);
+        };
+        return item;
+    }
+
+    private void SetIssue(ToolStripMenuItem item, RenderedMessage? issue)
+    {
+        if (Equals(item.Tag, issue)) return;
+        item.Tag = issue;
+        item.Available = issue != null;
+        if (issue == null) return;
+        item.Text = $"{language.Text(issue.Severity.ToString())} · {issue.Code}…";
+        item.ToolTipText = issue.Text;
+    }
+
+    internal static RenderedMessage DescribeFailure(IMessageCatalog catalog, Exception error)
+    {
+        string code = error switch
+        {
+            TimeoutException or OperationCanceledException => "rpc.timeout",
+            BootstrapException bootstrap => bootstrap.Code,
+            CoreException core => core.Code,
+            _ => "rpc.internal",
+        };
+        return catalog.Render(code, Severity.Error, new System.Collections.Generic.Dictionary<string, JsonElement>());
+    }
+
+    internal void ReportFailure(Exception error)
+    {
+        SetIssue(pollIssue, DescribeFailure(language.Messages, error));
+        Apply(new TrayView
+        {
+            ActiveProblems = historyIssue.Available ? 2 : 1,
+            Severity = ProblemSeverity.Error,
+            Mode = ModeEnum.Paused,
+            AvailableCommands = [],
+        });
+    }
+
+    internal static RenderedMessage? IncludeHistory(TrayView view, IMessageCatalog catalog, bool failed)
+    {
+        if (!failed) return null;
+        view.ActiveProblems++;
+        view.Severity ??= ProblemSeverity.Warning;
+        return catalog.Render("host.history_unavailable", Severity.Warning, new System.Collections.Generic.Dictionary<string, JsonElement>());
+    }
+
+    internal void ApplyStatus(TrayView view, bool historyFailed)
+    {
+        SetIssue(pollIssue, null);
+        SetIssue(historyIssue, IncludeHistory(view, language.Messages, historyFailed));
+        Apply(view);
     }
 
     public void Apply(TrayView view)

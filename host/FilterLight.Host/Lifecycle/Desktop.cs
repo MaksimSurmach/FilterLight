@@ -175,7 +175,7 @@ internal sealed class Desktop : IDisposable
             catch (Exception ex) when (ex is BootstrapException or CoreException or TimeoutException or OperationCanceledException or IOException)
             {
                 ct.ThrowIfCancellationRequested();
-                tray.Apply(new TrayView { ActiveProblems = 1, Severity = ProblemSeverity.Error, Mode = ModeEnum.Paused, AvailableCommands = [] });
+                tray.ReportFailure(ex);
             }
             await Task.Delay(TimeSpan.FromMilliseconds(350), ct).ConfigureAwait(true);
         }
@@ -197,13 +197,12 @@ internal sealed class Desktop : IDisposable
         {
             Mode = mode,
             ActiveProblems = status.Count,
-            Severity = Enum.TryParse<ProblemSeverity>(status.Severity.ToString(), out var severity) ? severity :
-                historyFailed ? ProblemSeverity.Warning : null,
+            Severity = Enum.TryParse<ProblemSeverity>(status.Severity.ToString(), out var severity) ? severity : null,
             AvailableCommands = mode == ModeEnum.Live ? ["app.pause", "pipeline.testEvent"] :
                 mode == ModeEnum.Paused ? ["app.resume"] : ["app.pause"],
         };
         tray.SetContext(string.Join(", ", status.Games), status.LatestEventName ?? string.Empty);
-        tray.Apply(model);
+        tray.ApplyStatus(model, historyFailed);
         if (focus.Defer(view.GameFullscreen)) return;
         if (retryFailed && bindFailure == HostProblem.UiSetupUnavailable && view.Critical.Count == 0)
         {
