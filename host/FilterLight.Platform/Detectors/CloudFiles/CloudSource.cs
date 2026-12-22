@@ -58,15 +58,17 @@ public sealed class CloudSource : IAsyncDisposable
             if (connection != null) throw new InvalidOperationException("Stop the previous source before starting another generation.");
             return await Task.Run(() =>
             {
-                var ownership = api.Inspect(root);
-                if (ownership == RootState.Foreign) return Set(CloudStatus.ForeignRoot);
-                if (ownership == RootState.Missing) api.Register(root);
-                if (api.Inspect(root) != RootState.Owned) return Set(CloudStatus.RootMissing);
+                if (sounds.Count == 0) return Set(CloudStatus.Unavailable);
                 var files = new Dictionary<long, string>();
                 foreach (var sound in sounds)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    files.Add(api.Prepare(root, sound), sound.Id);
+                    // A disappearing registration during a batch must stop preparation.
+                    var ownership = files.Count == 0 ? root.EnsureRegistered(api) : api.Inspect(root);
+                    if (ownership == RootState.Foreign) return Set(CloudStatus.ForeignRoot);
+                    if (ownership != RootState.Owned) return Set(CloudStatus.RootMissing);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    files.Add(api.PrepareVerified(root, sound), sound.Id);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 Set(CloudStatus.Running);

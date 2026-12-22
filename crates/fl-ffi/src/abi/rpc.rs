@@ -75,7 +75,11 @@ impl Rpc {
     }
 
     pub(super) fn project(&mut self, app: &mut Bootstrap<Control>) -> Result<(), RpcFault> {
-        self.projection.update(app.status(), &mut self.controller)
+        let (view, changed) = app.projection();
+        self.projection
+            .update(view, changed, &mut self.controller)?;
+        app.projected();
+        Ok(())
     }
 
     pub(super) fn ui_notifications(
@@ -150,7 +154,7 @@ impl ApplicationPort for IdlePort<'_> {
 }
 
 #[derive(Default)]
-struct Projection(Option<Value>);
+struct Projection(Option<u64>);
 
 const SECTIONS: &[(&str, &str)] = &[
     ("configRevision", "ConfigRevision"),
@@ -165,16 +169,20 @@ const SECTIONS: &[(&str, &str)] = &[
 ];
 
 impl Projection {
-    fn update(&mut self, snapshot: Value, controller: &mut Controller) -> Result<(), RpcFault> {
+    fn update(
+        &mut self,
+        snapshot: &Value,
+        changed: &BTreeSet<String>,
+        controller: &mut Controller,
+    ) -> Result<(), RpcFault> {
         let revision = snapshot["revision"].as_u64().ok_or(RpcFault::Internal)?;
-        if let Some(previous) = &self.0 {
-            let from = previous["revision"].as_u64().ok_or(RpcFault::Internal)?;
+        if let Some(from) = self.0 {
             if from == revision {
                 return Ok(());
             }
             let changes: Vec<_> = SECTIONS
                 .iter()
-                .filter(|(key, _)| previous[*key] != snapshot[*key])
+                .filter(|(key, _)| changed.contains(*key))
                 .map(|(key, section)| json!({"section":section,"value":snapshot[*key]}))
                 .collect();
             if !changes.is_empty() {
@@ -185,7 +193,7 @@ impl Projection {
                 }))?;
             }
         }
-        self.0 = Some(snapshot);
+        self.0 = Some(revision);
         Ok(())
     }
 }

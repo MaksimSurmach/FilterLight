@@ -10,8 +10,75 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { DiscoveredEntity, TargetConfig } from "../generated/contracts";
 import { MemoryCore } from "../testing/memory-core";
 import { LedEditor } from "./LedEditor";
+import { StudioPresets } from "./StudioPresets";
 
 afterEach(cleanup);
+
+test("the preset editor has its own full row on a clean profile", () => {
+  const core = new MemoryCore();
+  const { container } = render(
+    <StudioPresets config={core.config} actions={actionsFor(core)} />,
+  );
+  const editor = container.querySelector(".studio-presets > .led-editor");
+  expect(editor).toBeTruthy();
+  expect(editor?.closest(".panel-body")).toBeNull();
+  expect(core.calls).toHaveLength(0);
+});
+
+test("the device library saves a color without a target and can reuse only its RGB", async () => {
+  const core = new MemoryCore(true);
+  const actions = actionsFor(core);
+  const { unmount } = render(
+    <StudioPresets config={core.config} actions={actions} />,
+  );
+  expect(screen.queryByText("Preview on light")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Set color"));
+  click(/Chase Moving/);
+  expect(screen.getByLabelText("Color")).toBeDefined();
+  expect(screen.queryByLabelText("Set color")).toBeNull();
+  click("Colors");
+  fireEvent.change(screen.getByLabelText("HEX color"), {
+    target: { value: "146ADA" },
+  });
+  fireEvent.change(screen.getByLabelText("Preset name"), {
+    target: { value: "Azure" },
+  });
+  click("Save preset");
+  await screen.findByRole("option", { name: "Azure" });
+  expect(core.config.ui?.lightPresets?.[0]).toMatchObject({
+    name: "Azure",
+    preset: "steady",
+    color: "#146ada",
+  });
+  unmount();
+  const onApply = vi.fn();
+  render(
+    <LedEditor
+      targets={[ha]}
+      revision={core.config.revision}
+      mode="Live"
+      actions={actions}
+      selectedLight={{ ...light, color: true }}
+      onApply={onApply}
+    />,
+  );
+  click(/Breathe/);
+  click("My presets");
+  fireEvent.change(await screen.findByLabelText("Saved preset"), {
+    target: { value: "Azure" },
+  });
+  click("Use color only");
+  click("Apply to pipeline");
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: expect.objectContaining({
+        preset: "breathe",
+        rgb: [20, 106, 218],
+      }),
+    }),
+  );
+  expect(core.calls.some((c) => c.method === "plugins.testAction")).toBe(false);
+});
 
 const ha: TargetConfig = {
   id: "ha-fixture",

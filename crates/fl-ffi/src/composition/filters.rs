@@ -1,8 +1,29 @@
 use fl_engine::filters::*;
 use fl_rpc::bootstrap::{Fault, Result, encode, number, text};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
-pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
+// One host-verified source (up to 4 MiB), one search, and at most eight
+// encoded pages. A source change drops both the bytes and the search.
+#[derive(Default)]
+pub(super) struct CoverageCache {
+    source: Option<Vec<u8>>,
+    hash: String,
+    search: Option<(String, Option<SelectorKind>, bool)>,
+    pages: BTreeMap<usize, Vec<u8>>,
+}
+
+#[cfg(test)]
+fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Result<Value> {
+    inspect_cached(config, p, local, &mut CoverageCache::default())
+}
+
+pub(super) fn inspect_cached(
+    config: &Value,
+    p: &Value,
+    local: Option<Vec<u8>>,
+    cache: &mut CoverageCache,
+) -> Result<Value> {
     const PAGE: usize = 128;
     let query = match p.get("query") {
         None => "",
@@ -33,13 +54,9 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
     if template == p["originalFilename"].is_string() {
         return Err(Fault::Invalid);
     }
-    let input = if template {
-        DEFAULT_FILTER_TEMPLATE
-    } else {
-        local.as_deref().ok_or(Fault::Invalid)?
-    };
-    let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
     if p.get("coverage").is_some_and(|v| !v.is_boolean())
+        || p.get("includeAppearance")
+            .is_some_and(|v| !v.is_boolean() || p["coverage"] != true)
         || (p.get("coverageOffset").is_some() && p["coverage"] != true)
     {
         return Err(Fault::Invalid);
@@ -50,32 +67,106 @@ pub(super) fn inspect(config: &Value, p: &Value, local: Option<Vec<u8>>) -> Resu
         } else {
             0
         };
-        let (mut rows, mut next) = document.coverage(query, kind, offset);
-        // Keep the inspection response below the host's inline payload limit, including imports.
-        let mut bytes = 0;
-        for (i, row) in rows.iter_mut().enumerate() {
-            let mut size = serde_json::to_vec(row).map_err(|_| Fault::Invalid)?.len();
-            if size > 36_000 {
-                row.reason = "limit".into();
-                row.members.clear();
-                size = serde_json::to_vec(row).map_err(|_| Fault::Invalid)?.len();
+        let appearance = p["includeAppearance"] == true;
+        let search = (query.to_owned(), kind, appearance);
+        let cached = if template {
+            cache.source.is_none() && !cache.hash.is_empty()
+        } else if let Some(hash) = p.get("cacheSha256") {
+            if cache.source.is_none() || hash.as_str() != Some(cache.hash.as_str()) {
+                return Ok(json!({"uploadRequired":true}));
             }
-            if bytes + size > 36_000 {
-                next = Some(offset + i);
-                rows.truncate(i);
+            true
+        } else {
+            false
+        };
+        if cached
+            && cache.search.as_ref() == Some(&search)
+            && let Some(page) = cache.pages.get(&offset)
+        {
+            return serde_json::from_slice(page).map_err(|_| Fault::Invalid);
+        }
+        if !cached {
+            *cache = CoverageCache::default();
+            if !template {
+                cache.source = Some(local.ok_or(Fault::Invalid)?);
+            }
+        }
+        let input = cache.source.as_deref().unwrap_or(DEFAULT_FILTER_TEMPLATE);
+        let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
+        cache.hash = document
+            .checksum()
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        // Pin the first page so confirmation only verifies the digest, even
+        // after a long forward scan has advanced beyond the initial window.
+        if cache.search.as_ref() == Some(&search) && offset > 0 {
+            cache.pages.retain(|start, _| *start == 0);
+        } else {
+            cache.pages.clear();
+        }
+        cache.search = Some(search);
+        let imports = document.import_lines();
+        let mut scan = document.coverage_scan(query, kind, offset);
+        let mut start = offset;
+        let mut requested = None;
+        for _ in cache.pages.len()..8 {
+            let mut bytes = 0;
+            let mut encoding_failed = false;
+            let (rows, next) = scan.page(|row| {
+                if !appearance {
+                    row.appearance = None;
+                }
+                let Ok(mut size) = serde_json::to_vec(row).map(|v| v.len()) else {
+                    encoding_failed = true;
+                    return false;
+                };
+                if size > 36_000 {
+                    row.reason = "limit".into();
+                    row.members.clear();
+                    let Ok(reduced) = serde_json::to_vec(row) else {
+                        encoding_failed = true;
+                        return false;
+                    };
+                    size = reduced.len();
+                }
+                bytes += size;
+                bytes <= 36_000
+            });
+            if encoding_failed || next == Some(start) {
+                if start == offset {
+                    return Err(Fault::Invalid);
+                }
                 break;
             }
-            bytes += size;
+            let mut page = json!({"blocks":[], "coverage":rows,"importLines":&imports[..imports.len().min(PAGE)],
+                "importsTruncated":imports.len()>PAGE, "sourceSha256":cache.hash});
+            if let Some(next) = next {
+                page["nextCoverageOffset"] = json!(next);
+            }
+            cache.pages.insert(
+                start,
+                serde_json::to_vec(&page).map_err(|_| Fault::Invalid)?,
+            );
+            if start == offset {
+                requested = Some(page);
+            }
+            let Some(next) = next else {
+                break;
+            };
+            if !scan.can_prefetch() {
+                break;
+            }
+            start = next;
         }
-        let imports = document.import_lines();
-        let mut page = json!({"blocks":[], "coverage":rows,"importLines":&imports[..imports.len().min(PAGE)],
-            "importsTruncated":imports.len()>PAGE,
-            "sourceSha256":digest(input).iter().map(|b|format!("{b:02X}")).collect::<String>()});
-        if let Some(next) = next {
-            page["nextCoverageOffset"] = json!(next);
-        }
-        return Ok(page);
+        return requested.ok_or(Fault::Invalid);
     }
+    let input = if template {
+        DEFAULT_FILTER_TEMPLATE
+    } else {
+        local.as_deref().ok_or(Fault::Invalid)?
+    };
+    let document = inspect_filter(input).map_err(|_| Fault::Invalid)?;
     let blocks=document.blocks().get(offset..).unwrap_or_default().iter().take(PAGE).map(|b|json!({
         "blockId":b.id(),"line":b.line(),"kind":format!("{:?}",b.kind()),"bindable":b.binding_fault().is_none()
     })).collect::<Vec<_>>();
@@ -310,6 +401,58 @@ mod tests {
     }
 
     #[test]
+    fn coverage_window_reuses_only_verified_content_and_matching_options() {
+        let source = (1..=600)
+            .map(|size| format!("Show\n BaseType == Orb{size}\n SetTextColor 255 0 0\n"))
+            .collect::<String>()
+            .into_bytes();
+        let mut cache = CoverageCache::default();
+        let mut request =
+            json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter","coverage":true});
+        let first = inspect_cached(&config(), &request, Some(source.clone()), &mut cache).unwrap();
+        request["cacheSha256"] = first["sourceSha256"].clone();
+        request["coverageOffset"] = first["nextCoverageOffset"].clone();
+        assert!(cache.pages.contains_key(&64));
+        assert!(cache.pages.len() <= 8);
+        let next = inspect_cached(&config(), &request, None, &mut cache).unwrap();
+        assert_eq!(next["coverage"][0]["line"], 193);
+        assert!(next["coverage"][0].get("appearance").is_none());
+        request["coverageOffset"] = json!(512);
+        inspect_cached(&config(), &request, None, &mut cache).unwrap();
+        assert!(cache.pages.contains_key(&0));
+        assert!(cache.pages.len() <= 8);
+        request["coverageOffset"] = json!(64);
+        request["includeAppearance"] = json!(true);
+        let changed = inspect_cached(&config(), &request, None, &mut cache).unwrap();
+        assert!(changed["coverage"][0]["appearance"].is_string());
+        request["coverageOffset"] = json!(512);
+        let resumed = inspect_cached(&config(), &request, None, &mut cache).unwrap();
+        request.as_object_mut().unwrap().remove("cacheSha256");
+        assert_eq!(resumed, inspect(&config(), &request, Some(source)).unwrap());
+        request["cacheSha256"] = json!("A".repeat(64));
+        assert_eq!(
+            inspect_cached(&config(), &request, None, &mut cache).unwrap(),
+            json!({"uploadRequired":true})
+        );
+    }
+
+    #[test]
+    fn explicit_appearance_is_opt_in_and_does_not_change_the_source_identity() {
+        let src=b"Show\n BaseType \"Chaos Orb\"\n SetTextColor 256 0 0\n SetBackgroundColor 255 255 255\n SetBorderColor 255 0 0 128\n";
+        let mut req =
+            json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter","coverage":true});
+        let before = inspect(&config(), &req, Some(src.to_vec())).unwrap();
+        assert!(before["coverage"][0].get("appearance").is_none());
+        req["includeAppearance"] = json!(true);
+        let after = inspect(&config(), &req, Some(src.to_vec())).unwrap();
+        assert_eq!(before["sourceSha256"], after["sourceSha256"]);
+        assert_eq!(after["coverage"][0]["appearance"], "-/#FFFFFFFF/#FF000080");
+        assert_eq!(
+            before["coverage"][0]["blockId"],
+            after["coverage"][0]["blockId"]
+        );
+    }
+    #[test]
     fn inspection_rejects_malformed_search_fields() {
         for (key, value) in [
             ("query", json!(null)),
@@ -320,6 +463,8 @@ mod tests {
             ("blockOffset", json!(9007199254740992_u64)),
             ("coverage", json!("yes")),
             ("coverageOffset", json!(1)),
+            ("includeAppearance", json!(true)),
+            ("includeAppearance", json!("yes")),
         ] {
             let mut request = json!({"game":"poe1","revision":3,"originalFilename":"Loot.filter"});
             request[key] = value;

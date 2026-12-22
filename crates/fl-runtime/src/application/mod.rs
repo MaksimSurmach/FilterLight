@@ -3,11 +3,17 @@
 mod bindings;
 mod commands;
 mod context;
+pub use context::ContextCommand;
+mod diagnostics;
+pub use diagnostics::{BootstrapProblems, HostProblem};
+mod dashboard;
+pub use dashboard::DashboardCache;
+mod execution;
 mod notifications;
 mod projection;
-use fl_engine::modes::{Execution, ExecutionMode as Mode, Modes};
 mod registration;
 mod supervisor;
+mod targets;
 mod test_action;
 mod traces;
 
@@ -16,46 +22,39 @@ pub use projection::{parse_utc, stamp};
 pub use registration::{RegisteredPlugins, manifest_view, register_plugins};
 pub use test_action::TestActionFault;
 
-use crate::plugins::{
-    EffectDispatch, PluginRuntime, RuntimeEvent, ShutdownProgress, WorkerCommand, WorkerReport,
-};
-use fl_contracts::generated::{ConfigDocument, ExecutionMode, TargetConfig};
+use crate::plugins::{PluginRuntime, ShutdownProgress, WorkerReport};
+use execution::Work;
+use fl_contracts::generated::{ConfigDocument, ExecutionMode};
 use fl_domain::{
-    action::{ExecutionCompletion, FaultKind, PluginFault, TargetHandle},
     diagnostics::{
         CORE_INVARIANT_FAILED, HealthState, ProblemCode, Recovery, Remedy, Severity, Subject,
     },
-    ids::{
-        EventId, EventName, Game, Generation, IdSource, ResourceKey, Revision, RunId, SessionId,
-        SourceId, TargetId,
-    },
+    ids::{EventId, EventName, Game, Generation, Revision, RunId, SessionId, SourceId},
     time::{Clock, MonoTime},
 };
 use fl_engine::{
-    arbiter::{ArbiterState, ExecutionEffect, ResourceLimits, SchedulingContext, TargetStatus},
+    arbiter::ArbiterState,
     intents::{IntentTerminal, SkipReason, TerminalState},
+    modes::{Execution, ExecutionMode as Mode, Modes},
     pipeline::{
-        Event, EventKind, PipelineRuntime, PipelineSet, PreparedIntent, RunOutput, RunState,
-        SessionSnapshot,
+        Event, EventKind, PipelineRuntime, PipelineSet, RunOutput, RunState, SessionSnapshot,
     },
     problems::{Observation, ProblemKey, ProblemRegistry, ResolutionEvidence},
     sessions::VerifiedSession,
     state::MAX_RUNS,
-    targets::{LifecycleResult, PLUGIN_PANICKED, TargetPhase, TargetState},
+    targets::TargetPhase,
 };
-use projection::{SOUND_SOURCE, action_event, game, problem, scalar, session};
+use projection::{SOUND_SOURCE, game, problem, scalar, session};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
 };
 use supervisor::HealthSupervisor;
+use targets::Scheduling;
 use traces::Traces;
 
 type Encoder = fn(&str, &Value, &Arc<str>) -> Option<Arc<str>>;
-const TARGET_UNAVAILABLE: (ProblemCode, Severity) =
-    (ProblemCode("target.unavailable"), Severity::Error);
-
 pub struct Application<C> {
     utc_offset_minutes: Option<i64>,
     plugins: PluginRuntime<Value, C>,
@@ -85,64 +84,6 @@ struct SeenEvent {
     view: Value,
     started_at: String,
     runs: Vec<RunId>,
-}
-
-struct Target {
-    handle: TargetHandle,
-    plugin: &'static str,
-    state: TargetState,
-    enabled: bool,
-    config: TargetConfig,
-    reopen: bool,
-}
-
-struct Scheduling {
-    ids: Option<u64>,
-    targets: BTreeMap<TargetId, Target>,
-    resources: BTreeMap<ResourceKey, ResourceLimits>,
-}
-
-impl Default for Scheduling {
-    fn default() -> Self {
-        Self {
-            ids: Some(1),
-            targets: BTreeMap::new(),
-            resources: BTreeMap::new(),
-        }
-    }
-}
-
-impl IdSource for Scheduling {
-    fn next_id(&mut self) -> Option<u64> {
-        let id = self.ids?;
-        self.ids = id.checked_add(1);
-        Some(id)
-    }
-}
-
-impl SchedulingContext for Scheduling {
-    fn target_status(&self, target: &TargetHandle) -> TargetStatus {
-        self.targets
-            .get(&target.id)
-            .map_or(TargetStatus::Replaced, |entry| {
-                if entry.handle != *target {
-                    TargetStatus::Replaced
-                } else if entry.enabled {
-                    entry.state.status(target)
-                } else {
-                    TargetStatus::Unavailable
-                }
-            })
-    }
-
-    fn limits(&self, resource: &ResourceKey) -> ResourceLimits {
-        self.resources.get(resource).copied().unwrap_or_default()
-    }
-}
-
-enum Work {
-    Effect(ExecutionEffect),
-    Event(RuntimeEvent),
 }
 
 impl<C: Send + 'static> Application<C> {
@@ -239,9 +180,11 @@ impl<C: Send + 'static> Application<C> {
         if (initial || self.log_only != previous_log_only)
             && self.modes.current() != Mode::Paused
             && let Some(live) = &mut self.pipeline
-            && let Ok(effects) = self.modes.set_mode(configured, live, &mut self.arbiter)
         {
-            self.apply_modes(effects);
+            match self.modes.set_mode(configured, live, &mut self.arbiter) {
+                Ok(effects) => self.apply_modes(effects),
+                Err(_) => self.report(CORE_INVARIANT_FAILED, Subject::Core),
+            }
         }
         self.install_health(&document, generation);
         for (code, subject) in issues {
@@ -250,90 +193,6 @@ impl<C: Send + 'static> Application<C> {
         self.install_targets(document.targets, generation);
         self.runs(outputs);
         self.tick();
-    }
-
-    fn install_targets(&mut self, targets: Vec<TargetConfig>, generation: Generation) {
-        let mut old = std::mem::take(&mut self.scheduling.targets);
-        let mut resource_limits = BTreeMap::new();
-        let mut setups = Vec::new();
-        for target in &targets {
-            let handle = bindings::handle(target, generation);
-            let enabled = target.enabled.unwrap_or(true) && !self.log_only;
-            let plugin = bindings::plugin_name(&target.plugin);
-            if enabled && let Ok(resource) = bindings::resource(target) {
-                let (queue, parallel) = bindings::limits(target);
-                resource_limits
-                    .entry(resource)
-                    .and_modify(|limits: &mut (u8, std::num::NonZeroU8)| {
-                        *limits = (limits.0.min(queue), limits.1.min(parallel));
-                    })
-                    .or_insert((queue, parallel));
-            }
-            self.scheduling.targets.insert(
-                handle.id.clone(),
-                Target {
-                    handle: handle.clone(),
-                    plugin,
-                    state: TargetState::new(handle.clone()),
-                    enabled,
-                    config: target.clone(),
-                    reopen: false,
-                },
-            );
-            if enabled {
-                if let Some(setup) = bindings::setup(target, generation) {
-                    setups.push(setup);
-                } else {
-                    self.target_setup_failed(&handle, PluginFault::UNSUPPORTED);
-                }
-            }
-        }
-        self.scheduling.resources = resource_limits
-            .into_iter()
-            .map(|(key, (queue, parallel))| {
-                (
-                    key,
-                    ResourceLimits::new(queue, parallel).unwrap_or_default(),
-                )
-            })
-            .collect();
-        let replacing: BTreeSet<_> = setups.iter().map(|setup| setup.target.id.clone()).collect();
-        old.retain(|id, prior| {
-            self.stop_monitoring(&prior.handle);
-            if replacing.contains(id) {
-                return true;
-            }
-            self.resolve_subject(
-                &Subject::Target(id.clone()),
-                ResolutionEvidence::ComponentRemoved,
-            );
-            self.retire_target(prior.handle.clone());
-            false
-        });
-        for setup in setups {
-            let handle = setup.target.clone();
-            match self.plugins.submit(WorkerCommand::Setup(setup)) {
-                Ok(events) => self.handle(events.into_iter().map(Work::Event)),
-                Err(_) => {
-                    if let Some(prior) = old.remove(&handle.id) {
-                        self.retire_target(prior.handle);
-                    }
-                    self.target_setup_failed(
-                        &handle,
-                        PluginFault {
-                            kind: FaultKind::Rejected,
-                            code: TARGET_UNAVAILABLE.0,
-                        },
-                    );
-                }
-            }
-        }
-    }
-
-    fn retire_target(&mut self, target: TargetHandle) {
-        if let Ok(events) = self.plugins.submit(WorkerCommand::Teardown(target)) {
-            self.handle(events.into_iter().map(Work::Event));
-        }
     }
 
     pub fn verified(
@@ -579,262 +438,10 @@ impl<C: Send + 'static> Application<C> {
         )
     }
 
-    fn runs(&mut self, outputs: Vec<RunOutput>) {
-        self.mode_runs(self.modes.current(), outputs);
-    }
-
-    fn mode_runs(&mut self, mode: Mode, outputs: Vec<RunOutput>) {
-        for output in outputs {
-            match output {
-                RunOutput::Run(record) => {
-                    let event = self.events.iter_mut().rev().find(|event| {
-                        mode != Mode::TestEvent && event.id == record.context.event_id
-                    });
-                    let started_at = if let Some(event) = event {
-                        if event.runs.last() != Some(&record.context.run_id)
-                            && !event.runs.contains(&record.context.run_id)
-                            && event.runs.len() < MAX_RUNS
-                        {
-                            event.runs.push(record.context.run_id);
-                        }
-                        event.started_at.clone()
-                    } else {
-                        stamp(self.clock.utc_now())
-                    };
-                    self.dispatch_run(record, &started_at, mode, false);
-                }
-                RunOutput::Problem { pipeline, problem } => {
-                    self.report(problem.diagnostic(), Subject::Pipeline(pipeline))
-                }
-                RunOutput::BatchEnd(_) => {}
-            }
-        }
-    }
-
-    fn dispatch_run(
-        &mut self,
-        record: fl_engine::pipeline::RunRecord,
-        started_at: &str,
-        mode: Mode,
-        direct_test: bool,
-    ) {
-        let run = record.context.run_id;
-        self.traces.record(&record, started_at, mode);
-        if direct_test {
-            self.traces.mark_direct_test(run);
-        }
-        if let RunState::Scheduled(intents) = record.state {
-            let mut event = action_event(&record.context, record.kind, started_at);
-            if mode == Mode::TestEvent {
-                event["test"] = json!(true);
-                event["source"] = json!("test");
-            }
-            if direct_test {
-                event["type"] = json!("test_action");
-            }
-            self.traces.schedule(run, &intents, self.clock.now());
-            for intent in intents {
-                self.schedule(intent, &event, mode);
-            }
-        }
-    }
-
-    fn schedule(&mut self, mut work: PreparedIntent, event: &Value, mode: Mode) {
-        let now = self.clock.now();
-        let reason =
-            if self.log_only || self.stopping || !matches!(mode, Mode::Live | Mode::TestEvent) {
-                Some("runtime.log_only")
-            } else if let Some(target) = self.scheduling.targets.get(&work.intent.target.id)
-                && target.handle == work.intent.target
-            {
-                if let Some(encoded) = (self.encode)(target.plugin, event, &work.intent.params) {
-                    work.intent.params = encoded;
-                    None
-                } else {
-                    Some("intent.invalid_invocation")
-                }
-            } else {
-                None
-            };
-        if let Some(reason) = reason {
-            self.traces.terminal(
-                IntentTerminal {
-                    intent: work.intent.id,
-                    run: work.intent.run,
-                    state: TerminalState::Skipped(SkipReason::TargetUnavailable),
-                },
-                Some(reason),
-                now,
-            );
-            return;
-        }
-        let effects = self.arbiter.submit(
-            work,
-            now,
-            &mut self.health.manager.scheduling(&mut self.scheduling, now),
-        );
-        self.handle(effects.into_iter().map(Work::Effect));
-    }
-
-    fn handle(&mut self, input: impl IntoIterator<Item = Work>) {
-        let mut queue: VecDeque<_> = input.into_iter().collect();
-        while let Some(work) = queue.pop_front() {
-            let now = self.clock.now();
-            match work {
-                Work::Effect(effect) => {
-                    if let ExecutionEffect::Start {
-                        execution, intent, ..
-                    } = &effect
-                    {
-                        self.health.started(&intent.target, intent.id, *execution);
-                        self.traces
-                            .dispatched(intent.run, intent.id, *execution, now);
-                    }
-                    match self.plugins.dispatch(effect) {
-                        EffectDispatch::Applied(events) => {
-                            queue.extend(events.into_iter().map(Work::Event))
-                        }
-                        EffectDispatch::Forward(ExecutionEffect::Terminal(terminal)) => {
-                            self.health
-                                .terminal(terminal.intent, &terminal.state, &*self.clock);
-                            self.traces.terminal(terminal, None, now);
-                        }
-                        EffectDispatch::Forward(ExecutionEffect::Report { resource, problem }) => {
-                            self.report(problem.diagnostic(), Subject::Resource(resource));
-                        }
-                        EffectDispatch::Forward(ExecutionEffect::Resolve { resource, problem }) => {
-                            self.resolve(
-                                problem.diagnostic().0,
-                                Subject::Resource(resource),
-                                ResolutionEvidence::Recovered,
-                            );
-                        }
-                        EffectDispatch::Forward(_) => {
-                            self.report(CORE_INVARIANT_FAILED, Subject::Core)
-                        }
-                    }
-                }
-                Work::Event(event) => {
-                    let effects = self.apply_event(event, now);
-                    queue.extend(effects.into_iter().map(Work::Effect));
-                }
-            }
-        }
-    }
-
-    fn apply_event(&mut self, event: RuntimeEvent, now: MonoTime) -> Vec<ExecutionEffect> {
-        match event {
-            RuntimeEvent::Completion {
-                resource,
-                completion,
-            } => {
-                let (id, generation) = match &completion {
-                    ExecutionCompletion::Finished(result) => {
-                        (result.execution_id, result.generation)
-                    }
-                    ExecutionCompletion::Cancelled {
-                        execution_id,
-                        generation,
-                        ..
-                    } => (*execution_id, *generation),
-                };
-                self.health
-                    .completed((id, generation), &completion, &*self.clock);
-                self.traces.acknowledged(id, generation, now);
-                self.arbiter.complete(
-                    &resource,
-                    completion,
-                    now,
-                    &mut self.health.manager.scheduling(&mut self.scheduling, now),
-                )
-            }
-            RuntimeEvent::Restored {
-                resource,
-                restore,
-                result,
-            } => self.arbiter.complete_restore(
-                &resource,
-                restore,
-                result,
-                now,
-                &mut self.health.manager.scheduling(&mut self.scheduling, now),
-            ),
-            RuntimeEvent::Deadline => self.arbiter.tick(
-                now,
-                &mut self.health.manager.scheduling(&mut self.scheduling, now),
-            ),
-            RuntimeEvent::ExecutorStopped {
-                resource,
-                operation,
-            } => self.arbiter.executor_stopped(&resource, operation),
-            RuntimeEvent::Lifecycle { target, result } => {
-                self.lifecycle(&target, result);
-                Vec::new()
-            }
-            RuntimeEvent::Panicked { plugin, target } => {
-                if self
-                    .scheduling
-                    .targets
-                    .get(&target.id)
-                    .is_some_and(|entry| entry.handle == target)
-                {
-                    self.report(
-                        (PLUGIN_PANICKED.code, Severity::Error),
-                        Subject::Plugin(plugin),
-                    );
-                }
-                Vec::new()
-            }
-            event @ (RuntimeEvent::Probe { .. } | RuntimeEvent::ProbeInterrupted { .. }) => {
-                self.monitor_probe_event(&event);
-                self.arbiter.tick(
-                    now,
-                    &mut self.health.manager.scheduling(&mut self.scheduling, now),
-                )
-            }
-        }
-    }
-
-    fn target_setup_failed(&mut self, target: &TargetHandle, fault: PluginFault) {
-        self.lifecycle(target, LifecycleResult::Setup(Err(fault)));
-    }
-
-    fn lifecycle(&mut self, target: &TargetHandle, result: LifecycleResult) {
-        let Some(entry) = self.scheduling.targets.get_mut(&target.id) else {
-            return;
-        };
-        if entry.handle != *target {
-            return;
-        }
-        let changed = entry.state.apply_result(target, result);
-        if !changed && matches!(result, LifecycleResult::Setup(_)) {
-            return;
-        }
-        self.monitor_lifecycle(target, result);
-        match result {
-            LifecycleResult::Setup(Err(fault)) | LifecycleResult::Teardown(Err(fault)) => {
-                let diagnostic = match fault.kind {
-                    FaultKind::Timeout | FaultKind::Busy | FaultKind::Unsupported => {
-                        TARGET_UNAVAILABLE
-                    }
-                    _ => (fault.code, Severity::Error),
-                };
-                self.report(diagnostic, Subject::Target(target.id.clone()));
-            }
-            LifecycleResult::Setup(Ok(())) => {
-                self.resolve_subject(
-                    &Subject::Target(target.id.clone()),
-                    ResolutionEvidence::Recovered,
-                );
-            }
-            _ => {}
-        }
-    }
-
     pub fn report(&mut self, diagnostic: (ProblemCode, Severity), subject: Subject) {
         let mut report = Observation::new(diagnostic, subject);
         report.recovery = Recovery::Automatic;
-        report.actions = vec![Remedy::OpenSettings, Remedy::CopyDiagnostics];
+        report.actions = vec![Remedy::OpenSettings];
         let _recorded = self
             .problems
             .raise(report, self.clock.utc_now(), &mut self.scheduling);
@@ -864,137 +471,6 @@ impl<C: Send + 'static> Application<C> {
 
     fn bump(&mut self) {
         self.revision = self.revision.saturating_add(1);
-    }
-
-    pub fn snapshot(&self) -> Value {
-        let mut view = self.dashboard(usize::MAX);
-        view["runTraces"] = Value::Array(self.traces.snapshots());
-        view["events"] = Value::Array(self.event_history());
-        view
-    }
-
-    /// Frequent subscriber updates need only the run summaries. Full traces
-    /// stay on the actor until a client requests one by ID.
-    pub fn dashboard(&self, recent_limit: usize) -> Value {
-        let config_revision = self.config_revision().unwrap_or(Revision(0));
-        let target_view: Vec<_> = self.scheduling.targets.values().map(|target|{
-            let subject = Subject::Target(target.handle.id.clone());
-            let mut health = self.health.manager.health(&subject).map_or_else(
-                || json!({
-                    "subject":projection::subject(&subject),"state":"Disabled","evidence":"Inferred",
-                    "consecutiveFailures":0,"consecutiveSuccesses":0,"problems":[]
-                }),
-                |health|projection::health(&health,&*self.clock),
-            );
-            if !target.enabled {
-                health["state"] = json!("Disabled");
-            } else if target.state.phase()==TargetPhase::SettingUp && health["state"]=="Unknown" {
-                health["state"]=json!("Starting");
-            } else if matches!(target.state.phase(),TargetPhase::Retiring | TargetPhase::Unavailable)
-                && !matches!(health["state"].as_str(),Some("Blocked" | "Unavailable"))
-            {
-                health["state"] = json!("Unavailable");
-                health["evidence"] = json!("Inferred");
-            }
-            health["problems"] = json!(self.problems.active()
-                .filter(|problem|problem.subject == subject)
-                .map(|problem|problem.id.0.to_string()).collect::<Vec<_>>());
-            json!({"targetId":target.handle.id.0,"pluginId":target.plugin,"health":health})
-        }).collect();
-        let sources: Vec<_> = [Game::Poe1,Game::Poe2].into_iter().filter_map(|value| {
-            let subject = Subject::Source(value,SourceId(SOUND_SOURCE.into()));
-            let health = self.health.manager.health(&subject)?;
-            Some(json!({"game":game(value),"source":SOUND_SOURCE,"health":projection::health(&health,&*self.clock)}))
-        }).collect();
-        let games: Vec<_> = [Game::Poe1, Game::Poe2]
-            .into_iter()
-            .map(|value| {
-                let sessions: Vec<_> = self
-                    .sessions
-                    .get(&value)
-                    .into_iter()
-                    .flatten()
-                    .map(
-                        |id| json!({"sessionId":session(id),"context":self.observed.view(value,*id)}),
-                    )
-                    .collect();
-                let mut filter=self.observed.evidence(value);
-                if self.sessions.get(&value).is_some_and(|ids|!ids.is_disjoint(&self.observed_sessions)){filter["observedOurSound"]=json!(true);}
-                json!({"game":game(value),"sessions":sessions,"filter":filter})
-            })
-            .collect();
-        let mut summary = json!({
-            "mode": format!("{:?}",self.modes.current()),
-            "state": self.overall()
-        });
-        if let Some(severity) = self.problems.active().map(|problem| problem.severity).max() {
-            summary["severity"] = json!(format!("{severity:?}"));
-        }
-        json!({
-            "revision":scalar(self.revision), "configRevision":scalar(config_revision.0), "summary":summary,
-            "games":games, "sources":sources, "targets":target_view, "problems":self.problems.active().map(problem).collect::<Vec<_>>(),
-            "metrics":{"droppedSourceObservations":0,"verifiedObservations":scalar(self.observations)},
-            "recentRuns":self.traces.summaries(recent_limit),"capabilities":[]
-        })
-    }
-
-    fn event_history(&self) -> Vec<Value> {
-        self.events
-            .iter()
-            .rev()
-            .map(|event| {
-                let mut view = event.view.clone();
-                view["runIds"] = json!(
-                    event
-                        .runs
-                        .iter()
-                        .map(|id| id.0.to_string())
-                        .collect::<Vec<_>>()
-                );
-                view
-            })
-            .collect()
-    }
-
-    fn overall(&self) -> &'static str {
-        let states: Vec<_> = self
-            .scheduling
-            .targets
-            .values()
-            .filter(|target| target.enabled)
-            .filter_map(|target| {
-                let health = self
-                    .health
-                    .manager
-                    .health(&Subject::Target(target.handle.id.clone()))?;
-                Some(match target.state.phase() {
-                    TargetPhase::Ready => health.state,
-                    TargetPhase::SettingUp => HealthState::Starting,
-                    TargetPhase::Retiring | TargetPhase::Unavailable => HealthState::Unavailable,
-                })
-            })
-            .collect();
-        if self.stopping {
-            "Disabled"
-        } else if self.pipeline.is_none() {
-            "Starting"
-        } else if states.contains(&HealthState::Healthy) {
-            if self.problems.active().len() == 0 {
-                "Healthy"
-            } else {
-                "Degraded"
-            }
-        } else if states.contains(&HealthState::Degraded) {
-            "Degraded"
-        } else if states.contains(&HealthState::Starting) {
-            "Starting"
-        } else if states.contains(&HealthState::Unknown) {
-            "Unknown"
-        } else if states.is_empty() {
-            "Waiting"
-        } else {
-            "Unavailable"
-        }
     }
 }
 

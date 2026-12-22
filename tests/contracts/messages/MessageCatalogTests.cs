@@ -73,10 +73,10 @@ public sealed class MessageCatalogTests
 
     [Theory]
     [InlineData("core.startup_failed", "FilterLight could not start its core library. Restart FilterLight. If the problem persists, reinstall the application.")]
-    [InlineData("core.faulted", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
-    [InlineData("core.invariant_failed", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
-    [InlineData("core.unresponsive", "FilterLight stopped processing events. Restart FilterLight and copy the diagnostic report if the error recurs.")]
-    [InlineData("ui.setup_unavailable", "FilterLight setup is unavailable. Retry setup or copy the diagnostic report.")]
+    [InlineData("core.faulted", "FilterLight stopped processing events. Restart FilterLight.")]
+    [InlineData("core.invariant_failed", "FilterLight stopped processing events. Restart FilterLight.")]
+    [InlineData("core.unresponsive", "FilterLight stopped processing events. Restart FilterLight.")]
+    [InlineData("ui.setup_unavailable", "FilterLight setup is unavailable. Retry setup.")]
     public void MissingCatalogPreservesEachCriticalEmergencyMessage(string code, string expectedText)
     {
         var catalog = MessageCatalog.FromResource(() => null);
@@ -95,7 +95,7 @@ public sealed class MessageCatalogTests
 
         Assert.Equal("unknown.error", message.Code);
         Assert.Equal(Severity.Unknown, message.Severity);
-        Assert.Equal("FilterLight could not display details for this error (unknown.error). Copy the diagnostic report.", message.Text);
+        Assert.Equal("FilterLight could not display details for this error (unknown.error). Restart FilterLight.", message.Text);
     }
 
     private static T Load<T>(string name) where T : notnull

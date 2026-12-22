@@ -11,6 +11,7 @@ import {
   patchConfig,
   validateConfig,
 } from "./configuration";
+import { folderUnavailable, reloadFolder, SoundFolder } from "./SoundFolder";
 
 const { app, health, sources } = configSchema.definitions;
 const targetFields = targetSchema.properties;
@@ -51,8 +52,12 @@ function Numeric({
 const supportsParallelism = (plugin: string) =>
   !["mqtt", "wled", "obs"].includes(plugin);
 
-type Props = { config: ConfigDocument; actions: ConfigActions };
-export function Preferences({ config, actions }: Props) {
+type Props = {
+  group?: "general" | "health" | "diagnostics";
+  config: ConfigDocument;
+  actions: ConfigActions;
+};
+export function Preferences({ config, actions, group }: Props) {
   const tr = useTranslate();
 
   const [base, setBase] = useState(config);
@@ -153,6 +158,27 @@ export function Preferences({ config, actions }: Props) {
           });
           setInvalid("");
           void task.run(async () => {
+            let moved = false;
+            for (const game of ["poe1", "poe2"] as const) {
+              const source = sourceSettings[game];
+              if (!source || !base.games[game]?.enabled) continue;
+              const path = String(data.get(`${game}.folder`) ?? "").trim();
+              if (path === (source.soundsDir ?? "")) continue;
+              const result = await actions.client.call("sounds.folders", {
+                game,
+                ...(path ? { path } : {}),
+              });
+              if (path) {
+                const option = result.folders.find((f) => f.path === path);
+                if (!option || option.status === "unavailable") {
+                  setInvalid(tr(folderUnavailable));
+                  return undefined;
+                }
+                source.soundsDir = path;
+              } else delete source.soundsDir;
+              if (result.active) source.previousSoundsDir = result.active;
+              moved = true;
+            }
             const candidate = {
               ...base,
               app: {
@@ -192,13 +218,17 @@ export function Preferences({ config, actions }: Props) {
             setBase(saved);
             setDefaults(false);
             setEpoch(epoch + 1);
+            if (moved) return tr(reloadFolder);
             return tr(
               "Preferences saved. Restart FilterLight for port changes.",
             );
           });
         }}
       >
-        <fieldset disabled={task.busy || !actions.enabled}>
+        <fieldset
+          hidden={group !== undefined && group !== "general"}
+          disabled={task.busy || !actions.enabled}
+        >
           <legend>{tr("General")}</legend>
           <p>
             {tr(
@@ -240,8 +270,17 @@ export function Preferences({ config, actions }: Props) {
         {(["poe1", "poe2"] as const).map(
           (game) =>
             base.games[game]?.enabled && (
-              <fieldset key={game}>
+              <fieldset
+                hidden={group !== undefined && group !== "general"}
+                key={game}
+                disabled={task.busy || !actions.enabled}
+              >
                 <legend>{gameNames[game]}</legend>
+                <SoundFolder
+                  game={game}
+                  actions={actions}
+                  initial={current?.sources?.[game]?.soundsDir}
+                />
                 <div className="form-grid">
                   <Field label={tr("Sound detector")}>
                     <select
@@ -292,7 +331,7 @@ export function Preferences({ config, actions }: Props) {
               </fieldset>
             ),
         )}
-        <fieldset>
+        <fieldset hidden={group !== undefined && group !== "health"}>
           <legend>{tr("Health and notifications")}</legend>
           <div className="form-grid">
             <Numeric
@@ -374,7 +413,7 @@ export function Preferences({ config, actions }: Props) {
             )}
           </p>
         </fieldset>
-        <fieldset>
+        <fieldset hidden={group !== undefined && group !== "diagnostics"}>
           <legend>{tr("Local diagnostic history")}</legend>
           <div className="form-grid">
             <Field label={tr("Detail level")}>
@@ -404,7 +443,10 @@ export function Preferences({ config, actions }: Props) {
         {base.targets.map((target, i) => {
           const saved = current?.targets[i];
           return (
-            <fieldset key={target.id}>
+            <fieldset
+              hidden={group !== undefined && group !== "health"}
+              key={target.id}
+            >
               <legend>{target.name}</legend>
               <div className="form-grid">
                 <Numeric

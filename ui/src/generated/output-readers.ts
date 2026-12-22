@@ -251,7 +251,6 @@ export const outputReaderMetadata: OutputReaderMetadata = {
         "RegenerateFilter",
         "ReplaceSecret",
         "Restart",
-        "CopyDiagnostics",
       ],
     },
     "domain/app-view#/properties/recentRuns": {

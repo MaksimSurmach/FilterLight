@@ -87,7 +87,13 @@ impl<C: Send + 'static> Application<C> {
                 let now = record.context.now;
                 preview.record(&record, &started_at, Mode::DryRun);
                 if let RunState::Scheduled(intents) = record.state {
-                    preview.schedule(record.context.run_id, &intents, now);
+                    if preview
+                        .schedule(record.context.run_id, &intents, now)
+                        .is_err()
+                    {
+                        // Preview keeps the dropped trace without changing live health.
+                        continue;
+                    }
                     for work in intents {
                         preview.terminal(
                             IntentTerminal {

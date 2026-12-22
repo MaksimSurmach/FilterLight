@@ -423,7 +423,12 @@ fn late_storage_reply_cannot_abort_readback_or_activate_a_revision() {
         )
         .unwrap();
     assert_eq!(reply["ignored"], true);
-    assert!(actor.problems.contains("storage.commit_unknown"));
+    assert!(
+        actor
+            .problems
+            .codes()
+            .any(|code| code == "storage.commit_unknown")
+    );
     actor
         .request(
             "storage.complete",
@@ -451,7 +456,12 @@ fn late_storage_reply_cannot_abort_readback_or_activate_a_revision() {
             &json!({"operationId":actor.operation,"primary":"found"}),
         )
         .unwrap();
-    assert!(!actor.problems.contains("storage.commit_unknown"));
+    assert!(
+        !actor
+            .problems
+            .codes()
+            .any(|code| code == "storage.commit_unknown")
+    );
     assert_eq!(actor.request("config.get", &json!({})).unwrap(), config());
     assert_eq!(
         actor.request("status.snapshot", &json!({})).unwrap()["lateStorageReplies"],

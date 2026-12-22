@@ -30,31 +30,28 @@ import {
 import { ErrorNotice, Notice, Signal } from "./shared/ui";
 import { useTask } from "./shared/useTask";
 
-const pages = ["Targets", "Preferences", "Activity", "Updates"] as const;
-const sections = [
-  "Status",
-  "Filters",
-  "Pipelines",
-  "Devices",
-  "Settings",
+import { Appearance, useAppearance } from "./Appearance";
+import { StudioPresets } from "./features/StudioPresets";
+const pages = [
+  "General and games",
+  "Notifications and timeouts",
+  "Diagnostics and activity",
 ] as const;
+const sections = ["Overview", "Scenarios", "Devices", "Settings"] as const;
 type Section = (typeof sections)[number];
 
 const icons: Record<Section, string> = {
-  Filters: "M3 5h18l-7 8v6l-4 2v-8z",
   Devices: "M8 16h8m-7 4h6M8 13a6 6 0 1 1 8 0l-1 3H9z",
-  Status: "M3 11l9-8 9 8M6 9v12h4v-6h4v6h4V9",
-  Pipelines: "M3 8l9-5 9 5-9 5-9-5zm0 4 9 5 9-5M3 16l9 5 9-5",
+  Overview: "M3 11l9-8 9 8M6 9v12h4v-6h4v6h4V9",
+  Scenarios: "M3 8l9-5 9 5-9 5-9-5zm0 4 9 5 9-5M3 16l9 5 9-5",
   Settings: "M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z",
 };
 
 const descriptions: Record<Section, string> = {
-  Filters: "Review filter rules and generate a separate copy for each game.",
   Devices: "Find devices and check which effects they support.",
-  Status: "Game sessions, detector readiness, and integration health.",
-  Pipelines: "Edit the rules that connect game events to target actions.",
-  Settings:
-    "Manage connections, review activity and check for software updates.",
+  Overview: "Game sessions, detector readiness, and integration health.",
+  Scenarios: "Choose a scenario to edit or switch it on or off in the list.",
+  Settings: "Manage games, filters, notifications and diagnostics.",
 };
 
 function NavigationIcon({ section }: { section: Section }) {
@@ -85,8 +82,13 @@ export function App({ client }: { client: CoreClient }) {
     client.getConnection,
   );
   const { status, view } = connection;
-  const [section, setSection] = useState<Section>("Status");
-  const [settings, setSettings] = useState<(typeof pages)[number]>("Targets");
+  const [section, setSection] = useState<Section>("Overview");
+  const [settings, setSettings] = useState<(typeof pages)[number]>(pages[0]);
+  const appearance = useAppearance();
+  const [scenario, setScenario] = useState<string>();
+  const [visit, setVisit] = useState(0);
+  const editing = useRef(false);
+  const [connections, setConnections] = useState(false);
 
   const [reconnectId, setReconnectId] = useState<string>();
   const [lighting, setLighting] = useState(false);
@@ -161,40 +163,59 @@ export function App({ client }: { client: CoreClient }) {
     can: (method: RpcMethod) => ready && capabilities.includes(method),
   };
 
-  function openLighting() {
-    setLighting(true);
-    setSection("Settings");
-    setSettings("Targets");
-  }
-  function navigate(next: Section) {
-    setReconnectId(undefined);
+  function navigate(next: Section, id?: string) {
     if (
-      next === "Devices" &&
-      config &&
-      !config.targets.some(
-        (t) =>
-          t.enabled !== false &&
-          ["home-assistant", "wled", "obs"].includes(t.plugin),
-      )
-    ) {
-      setSection(next);
-      setLighting(true);
+      editing.current &&
+      !window.confirm(tr("Discard unsaved scenario changes?"))
+    )
       return;
-    }
+    editing.current = false;
+    setVisit((v) => v + 1);
+    setScenario(id);
     setLighting(false);
-    if (next === "Settings") setSettings("Targets");
+    setConnections(false);
+    setReconnectId(undefined);
+    setSettings(pages[0]);
     setSection(next);
   }
-
+  function openTargets() {
+    navigate("Devices");
+    setConnections(true);
+  }
+  function openLighting() {
+    openTargets();
+    setLighting(true);
+  }
+  const targets = config && view && (
+    <Targets
+      key={String(lighting)}
+      reconnectId={reconnectId}
+      startNew={lighting && section === "Devices"}
+      lighting={lighting}
+      config={config}
+      actions={actions}
+      mode={view.summary.mode}
+      targets={view.targets}
+      manifests={manifests}
+    />
+  );
   return (
     <LanguageContext.Provider value={locale}>
-      <div className="shell">
+      <div className="shell" data-theme={appearance.theme}>
         <a className="skip" href="#content">
           {tr("Skip to content")}
         </a>
         <aside className="rail" aria-label={tr("FilterLight application")}>
           <div className="brand">
-            FilterLight <span aria-hidden="true">/</span>
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
+              <path
+                d="M1 14h5L10 3l6 20 4-10h5"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="2.2"
+              />
+            </svg>{" "}
+            FilterLight
           </div>
           <nav aria-label={tr("Main navigation")}>
             {sections.map((entry) => (
@@ -306,50 +327,11 @@ export function App({ client }: { client: CoreClient }) {
             </section>
           ) : (
             <>
-              {section === "Filters" && config && (
-                <Setup
-                  openLighting={openLighting}
-                  generatedCopies={generatedCopies}
-                  onGenerated={(game, copy) =>
-                    setGeneratedCopies((previous) => ({
-                      ...previous,
-                      [game]: copy,
-                    }))
-                  }
-                  config={config}
-                  actions={actions}
-                  openTargets={() => navigate("Settings")}
-                  openPipelines={() => navigate("Pipelines")}
-                  close={() => navigate("Status")}
-                />
-              )}
-              {section === "Status" && (
-                <Status
-                  config={config}
-                  actions={actions}
-                  view={view}
-                  openSetup={() => navigate("Filters")}
-                  openTargets={() => navigate("Settings")}
-                />
-              )}
-              {section === "Pipelines" && config && (
-                <Pipelines
-                  view={view}
-                  manifests={manifests}
-                  config={config}
-                  actions={actions}
-                  mode={view.summary.mode}
-                />
-              )}
               {section === "Settings" && (
-                <nav
-                  className="event-controls"
-                  aria-label={tr("Settings pages")}
-                >
+                <nav className="studio-tabs" aria-label={tr("Settings pages")}>
                   {pages.map((page) => (
                     <button
                       type="button"
-                      className={settings === page ? "primary" : "outline"}
                       key={page}
                       aria-pressed={settings === page}
                       onClick={() => {
@@ -362,10 +344,61 @@ export function App({ client }: { client: CoreClient }) {
                   ))}
                 </nav>
               )}
-              {section === "Devices" && !lighting && config && (
+              {section === "Settings" && settings === pages[0] && (
+                <Appearance value={appearance} />
+              )}
+              {section === "Settings" && settings === pages[0] && config && (
+                <Setup
+                  openLighting={openLighting}
+                  generatedCopies={generatedCopies}
+                  onGenerated={(game, copy) =>
+                    setGeneratedCopies((previous) => ({
+                      ...previous,
+                      [game]: copy,
+                    }))
+                  }
+                  config={config}
+                  actions={actions}
+                  openTargets={openTargets}
+                  openPipelines={() => navigate("Scenarios")}
+                  close={() => navigate("Overview")}
+                />
+              )}
+              {section === "Overview" && (
+                <Status
+                  config={config}
+                  actions={actions}
+                  view={view}
+                  openSetup={() => navigate("Settings")}
+                  openScenarios={(id) => navigate("Scenarios", id)}
+                  openNewScenario={() => navigate("Scenarios", "")}
+                  openDevices={() => navigate("Devices")}
+                  openTargets={openTargets}
+                />
+              )}
+              {section === "Scenarios" && config && (
+                <Pipelines
+                  key={visit}
+                  initialId={scenario}
+                  onDirtyChange={(dirty) => {
+                    editing.current = dirty;
+                  }}
+                  view={view}
+                  manifests={manifests}
+                  config={config}
+                  actions={actions}
+                  mode={view.summary.mode}
+                />
+              )}
+
+              {section === "Devices" && !lighting && !connections && config && (
                 <>
                   <ErrorNotice error={manifestError} />
                   <Devices
+                    plugins={targets}
+                    presets={
+                      <StudioPresets config={config} actions={actions} />
+                    }
                     connect={(id) => {
                       setReconnectId(id);
                       setLighting(true);
@@ -374,15 +407,25 @@ export function App({ client }: { client: CoreClient }) {
                     view={view}
                     actions={actions}
                     manifests={manifests}
-                    openTargets={() => navigate("Settings")}
-                    openPipelines={() => navigate("Pipelines")}
+                    openTargets={openTargets}
+                    openPipelines={(id) => navigate("Scenarios", id)}
                   />
                 </>
               )}
-              {section === "Settings" &&
-                settings === "Preferences" &&
-                config && <Preferences config={config} actions={actions} />}
-              {section === "Settings" && settings === "Updates" && (
+              {section === "Settings" && config && (
+                <Preferences
+                  group={
+                    settings === pages[0]
+                      ? "general"
+                      : settings === pages[1]
+                        ? "health"
+                        : "diagnostics"
+                  }
+                  config={config}
+                  actions={actions}
+                />
+              )}
+              {section === "Settings" && settings === pages[2] && (
                 <section className="panel">
                   <div className="panel-body">
                     <h2>{tr("Software updates")}</h2>
@@ -404,44 +447,31 @@ export function App({ client }: { client: CoreClient }) {
                   </div>
                 </section>
               )}
-              {((section === "Settings" && settings === "Targets") ||
-                (section === "Devices" && lighting)) &&
-                config && (
-                  <>
-                    <ErrorNotice error={manifestError} />
-                    <Targets
-                      key={String(lighting)}
-                      reconnectId={
-                        section === "Devices" ? reconnectId : undefined
-                      }
-                      startNew={section === "Devices"}
-                      lighting={lighting}
-                      config={config}
-                      actions={actions}
-                      mode={view.summary.mode}
-                      targets={view.targets}
-                      manifests={manifests}
-                    />
-                  </>
-                )}
-              {section === "Settings" && settings === "Activity" && (
+              {section === "Devices" && (lighting || connections) && (
+                <>
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={() => navigate("Devices")}
+                  >
+                    {tr("Back to devices")}
+                  </button>
+                  <ErrorNotice error={manifestError} />
+                  {targets}
+                </>
+              )}
+              {section === "Settings" && settings === pages[2] && (
                 <Runs view={view} config={config} actions={actions} />
               )}
-              {(section === "Filters" ||
-                section === "Devices" ||
-                section === "Pipelines" ||
-                (section === "Settings" &&
-                  settings !== "Updates" &&
-                  settings !== "Activity")) &&
-                !config && (
-                  <p className="empty">
-                    {canRead
-                      ? tr("Waiting for configuration…")
-                      : tr(
-                          "This connection does not provide configuration editing.",
-                        )}
-                  </p>
-                )}
+              {section !== "Overview" && !config && (
+                <p className="empty">
+                  {canRead
+                    ? tr("Waiting for configuration…")
+                    : tr(
+                        "This connection does not provide configuration editing.",
+                      )}
+                </p>
+              )}
             </>
           )}
           <footer className="muted">

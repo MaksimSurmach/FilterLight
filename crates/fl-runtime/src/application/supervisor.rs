@@ -401,6 +401,10 @@ impl<C: Send + 'static> Application<C> {
         self.reconcile_health();
     }
 
+    pub(super) fn project_problems(&self) -> fl_engine::projection::AppProblemView {
+        self.health.dependencies.project(&self.problems)
+    }
+
     pub(super) fn reconcile_health(&mut self) {
         if self
             .health

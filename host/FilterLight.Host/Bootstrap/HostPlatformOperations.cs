@@ -112,7 +112,7 @@ internal sealed partial class HostApplication
             return new { urls = await scan(timeout.Token).ConfigureAwait(false) };
         }
         if (method is not ("settings.changed" or "filters.inspect" or "filters.generate" or "filters.regenerate" or
-            "sources.restart" or "sources.recheck" or "sounds.import" or "sounds.restore" or "sounds.preview" or "sounds.upload.finish"))
+            "sources.restart" or "sources.recheck" or "sounds.folders" or "sounds.import" or "sounds.restore" or "sounds.preview" or "sounds.upload.finish"))
             throw new BootstrapException("rpc.method_not_found");
         var adapter = sources as IPlatformGameAssets ?? throw new BootstrapException("host.capability_missing");
         await transition.WaitAsync(ct).ConfigureAwait(false);
@@ -123,7 +123,15 @@ internal sealed partial class HostApplication
             if (method == "settings.changed") return new { };
             var key = GameSettings.RequiredText(fields, "game");
             if (!GameSettings.GameKeys.Contains(key, StringComparer.Ordinal)) throw new BootstrapException("rpc.invalid_params");
-            var game = GameSettings.Read(committed, key, assets);
+            var game = GameSettings.Read(committed, key, assets, folderSurvey: method == "sounds.folders");
+            if (method == "sounds.folders")
+            {
+                if (adapter is not WindowsGameSources windows) throw new BootstrapException("host.capability_missing");
+                var source = GameSettings.Property(GameSettings.Property(committed, "sources"), key);
+                var configured = GameSettings.Text(source, "soundsDir");
+                if (configured != null) game = game with { Sounds = configured, ManualSounds = true };
+                return await windows.FoldersAsync(game, GameSettings.Text(fields, "path"), ct).ConfigureAwait(false);
+            }
             if (method == "filters.inspect")
             {
                 var path = GameSettings.RequiredText(fields, "path");

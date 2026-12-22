@@ -35,6 +35,7 @@ import {
 } from "./pipeline-editor-model";
 import "./pipelines.css";
 import { AutomationList } from "./AutomationList";
+import { ScenarioFlow } from "./ScenarioFlow";
 
 function PipelineJson({
   value,
@@ -112,6 +113,7 @@ interface EditingAction {
 }
 
 function PipelineEditor({
+  view,
   manifests,
   config,
   pipeline,
@@ -120,18 +122,22 @@ function PipelineEditor({
   onDirty,
   saved,
   onSave,
+  onBack,
 }: {
   config: ConfigDocument;
   pipeline?: PipelineConfig;
+  view?: AppView;
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   onDirty(value: boolean): void;
   saved: boolean;
+  onBack(): void;
   onSave(pipeline: PipelineConfig, updated: ConfigDocument): void;
   manifests: PluginManifest[];
 }) {
   const tr = useTranslate();
 
+  const [step, setStep] = useState<"event" | "action">("event");
   const [base, setBase] = useState(config);
   const [plan, setPlan] = useState(() => pipeline ?? starter(config));
   const [json, setJson] = useState<string>();
@@ -261,9 +267,9 @@ function PipelineEditor({
         title={pipeline ? pipeline.name : tr("New pipeline")}
         tools={
           <div className="toolbar pipeline-panel-tools">
-            <span className="muted">
-              {tr("Revision")} {base.revision}
-            </span>
+            <button type="button" disabled={task.busy} onClick={onBack}>
+              {tr("All scenarios")}
+            </button>
             <button
               type="button"
               disabled={busy || !!editing}
@@ -300,133 +306,187 @@ function PipelineEditor({
                   {tr("Enabled")}
                 </label>
               </div>
-              <PipelineTriggerEditor
-                value={plan.trigger}
+              <ScenarioFlow
+                plan={plan}
                 config={base}
-                onChange={(trigger) => setPlan({ ...plan, trigger })}
+                step={step}
+                onStep={setStep}
               />
-              <div className="pipeline-stages">
-                {visibleStages.map(({ stage, index, use }, position) => {
-                  const before = visibleStages[position - 1];
-                  const after = visibleStages[position + 1];
-                  const label = stageLabels[use];
-                  return (
-                    <div className="pipeline-section" key={stage.stageId}>
-                      <div className="pipeline-section-head">
-                        <h3>{label}</h3>
-                        <EntryButtons
-                          label={label}
-                          up={
-                            before
-                              ? () =>
+              {step === "event" && (
+                <>
+                  <PipelineTriggerEditor
+                    actions={actions}
+                    view={view}
+                    stale={conflict}
+                    value={plan.trigger}
+                    config={base}
+                    onChange={(trigger) =>
+                      setPlan((current) =>
+                        current.trigger === plan.trigger
+                          ? { ...current, trigger }
+                          : current,
+                      )
+                    }
+                  />
+                  <details className="scenario-advanced">
+                    <summary>
+                      {tr("Advanced rules")}{" "}
+                      {visibleStages.length || plan.branchIf
+                        ? "· " +
+                          (visibleStages.length + Number(!!plan.branchIf))
+                        : ""}
+                    </summary>
+                    <div className="pipeline-stages">
+                      {visibleStages.map(({ stage, index, use }, position) => {
+                        const before = visibleStages[position - 1];
+                        const after = visibleStages[position + 1];
+                        const label = stageLabels[use];
+                        return (
+                          <div className="pipeline-section" key={stage.stageId}>
+                            <div className="pipeline-section-head">
+                              <h3>{label}</h3>
+                              <EntryButtons
+                                label={label}
+                                up={
+                                  before
+                                    ? () =>
+                                        setStages(
+                                          moveEntry(
+                                            plan.stages,
+                                            index,
+                                            before.index,
+                                          ),
+                                        )
+                                    : undefined
+                                }
+                                down={
+                                  after
+                                    ? () =>
+                                        setStages(
+                                          moveEntry(
+                                            plan.stages,
+                                            index,
+                                            after.index,
+                                          ),
+                                        )
+                                    : undefined
+                                }
+                                remove={() =>
                                   setStages(
-                                    moveEntry(plan.stages, index, before.index),
+                                    plan.stages.filter((_, i) => i !== index),
                                   )
-                              : undefined
+                                }
+                              />
+                            </div>
+                            <PipelineStageEditor
+                              stage={stage}
+                              onChange={(next) =>
+                                setStages(
+                                  plan.stages.map((item, i) =>
+                                    i === index ? next : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                      <div className="pipeline-add-stage toolbar">
+                        <span className="muted">{tr("Optional stages")}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStages([
+                              ...plan.stages,
+                              newStage(plan.stages, "condition"),
+                            ])
                           }
-                          down={
-                            after
-                              ? () =>
-                                  setStages(
-                                    moveEntry(plan.stages, index, after.index),
-                                  )
-                              : undefined
+                        >
+                          {tr("Add IF")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStages([
+                              ...plan.stages,
+                              newStage(plan.stages, "coalesce"),
+                            ])
                           }
-                          remove={() =>
-                            setStages(plan.stages.filter((_, i) => i !== index))
+                        >
+                          {tr("Group events")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStages([
+                              ...plan.stages,
+                              newStage(plan.stages, "throttle"),
+                            ])
                           }
-                        />
+                        >
+                          {tr("Add throttle")}
+                        </button>
                       </div>
-                      <PipelineStageEditor
-                        stage={stage}
-                        onChange={(next) =>
-                          setStages(
-                            plan.stages.map((item, i) =>
-                              i === index ? next : item,
-                            ),
-                          )
-                        }
-                      />
                     </div>
-                  );
-                })}
-                <div className="pipeline-add-stage toolbar">
-                  <span className="muted">{tr("Optional stages")}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStages([
-                        ...plan.stages,
-                        newStage(plan.stages, "condition"),
-                      ])
-                    }
-                  >
-                    {tr("Add IF")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStages([
-                        ...plan.stages,
-                        newStage(plan.stages, "coalesce"),
-                      ])
-                    }
-                  >
-                    {tr("Group events")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStages([
-                        ...plan.stages,
-                        newStage(plan.stages, "throttle"),
-                      ])
-                    }
-                  >
-                    {tr("Add throttle")}
-                  </button>
-                </div>
-              </div>
-              <div className="pipeline-section">
-                {plan.branchIf ? (
-                  <>
-                    <div className="pipeline-section-head">
-                      <h3>{tr("IF / ELSE")}</h3>
-                      <button
-                        type="button"
-                        disabled={plan.actions.some((action) => action.onElse)}
-                        onClick={() =>
-                          setPlan({ ...plan, branchIf: undefined })
-                        }
-                      >
-                        {tr("Remove IF / ELSE")}
-                      </button>
-                    </div>
-                    <ConditionEditor
-                      value={plan.branchIf}
-                      change={(branchIf) => setPlan({ ...plan, branchIf })}
-                    />
-                    <p className="muted">
-                      {tr(
-                        "Assign at least one action to each path. Unknown context skips both. To remove the branch, first move or remove its ELSE actions.",
+                    <div className="pipeline-section">
+                      {plan.branchIf ? (
+                        <>
+                          <div className="pipeline-section-head">
+                            <h3>{tr("IF / ELSE")}</h3>
+                            <button
+                              type="button"
+                              disabled={plan.actions.some(
+                                (action) => action.onElse,
+                              )}
+                              onClick={() =>
+                                setPlan({ ...plan, branchIf: undefined })
+                              }
+                            >
+                              {tr("Remove IF / ELSE")}
+                            </button>
+                          </div>
+                          <ConditionEditor
+                            value={plan.branchIf}
+                            change={(branchIf) =>
+                              setPlan({ ...plan, branchIf })
+                            }
+                          />
+                          <p className="muted">
+                            {tr(
+                              "Assign at least one action to each path. Unknown context skips both. To remove the branch, first move or remove its ELSE actions.",
+                            )}
+                          </p>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlan({
+                              ...plan,
+                              branchIf: { "context.isTown": false },
+                            })
+                          }
+                        >
+                          {tr("Add IF / ELSE")}
+                        </button>
                       )}
-                    </p>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPlan({
-                        ...plan,
-                        branchIf: { "context.isTown": false },
-                      })
-                    }
-                  >
-                    {tr("Add IF / ELSE")}
-                  </button>
-                )}
-              </div>
-              <div className="pipeline-section pipeline-actions">
+                    </div>
+                  </details>
+                  <div className="scenario-next">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => setStep("action")}
+                    >
+                      {tr("Continue to action")} →
+                    </button>
+                  </div>
+                </>
+              )}
+              <div
+                className="pipeline-section pipeline-actions"
+                hidden={step !== "action"}
+              >
                 <div className="pipeline-section-head">
                   <h3>
                     {plan.branchIf
@@ -689,6 +749,8 @@ export function Pipelines({
   view,
   manifests,
   config: incoming,
+  initialId,
+  onDirtyChange,
   actions,
   mode,
 }: {
@@ -697,6 +759,8 @@ export function Pipelines({
   actions: ConfigActions;
   mode: ModeEnum | undefined;
   view?: AppView;
+  initialId?: string;
+  onDirtyChange?(dirty: boolean): void;
 }) {
   const tr = useTranslate();
 
@@ -706,8 +770,13 @@ export function Pipelines({
   const config =
     committed && committed.revision > incoming.revision ? committed : incoming;
   const [dirty, setDirty] = useState(false);
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   const [version, setVersion] = useState(0);
-  const [id, setId] = useState(() => config.pipelines[0]?.id ?? "");
+  const [id, setId] = useState<string | undefined>(() =>
+    initialId === "" || config.pipelines.some((p) => p.id === initialId)
+      ? initialId
+      : undefined,
+  );
   // Retain the original identity if another session removes the open pipeline.
   const [original, setOriginal] = useState(() =>
     config.pipelines.find((pipeline) => pipeline.id === id),
@@ -716,13 +785,14 @@ export function Pipelines({
   const [profileMode, setProfileMode] = useState<ProfileMode>();
   const [imported, setImported] = useState(false);
 
-  function choosePipeline(next: string, base = config) {
+  function choosePipeline(next: string | undefined, base = config) {
     if (
       dirty &&
       base === config &&
-      !window.confirm(tr("Discard unsaved pipeline edits?"))
+      !window.confirm(tr("Discard unsaved scenario changes?"))
     )
       return;
+    setProfileMode(undefined);
     setDirty(false);
     setVersion((old) => old + 1);
     setId(next);
@@ -738,91 +808,107 @@ export function Pipelines({
 
   return (
     <>
-      {config.pipelines.length > 0 && (
-        <AutomationList
-          kind="pipelines"
-          config={config}
-          view={view}
-          actions={actions}
-          current={id}
-          dirty={dirty}
-          choose={choosePipeline}
-        />
+      {id === undefined ? (
+        <>
+          <div className="toolbar picker scenario-create">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => choosePipeline("")}
+            >
+              <span aria-hidden="true">+</span>{" "}
+              <span>{tr("Add pipeline")}</span>
+            </button>
+            <details className="scenario-profile">
+              <summary>{tr("Profiles")}</summary>
+              <div className="toolbar">
+                <button
+                  type="button"
+                  disabled={!config.pipelines.length}
+                  aria-expanded={profileMode === "share"}
+                  onClick={() => showProfile("share")}
+                >
+                  {tr("Share profile")}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={profileMode === "import"}
+                  onClick={() => showProfile("import")}
+                >
+                  {tr("Import profile")}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={profileMode === "preset"}
+                  onClick={() => showProfile("preset")}
+                >
+                  {tr("Loot color preset")}
+                </button>
+              </div>
+            </details>
+          </div>
+          {profileMode && (
+            <PipelineProfiles
+              key={profileMode}
+              mode={profileMode}
+              config={config}
+              selected={config.pipelines[0]?.id ?? ""}
+              manifests={manifests}
+              actions={actions}
+              onImported={(pipeline) => {
+                setOriginal(pipeline);
+                setId(pipeline.id);
+                setProfileMode(undefined);
+                setSaved(false);
+                setImported(true);
+              }}
+            />
+          )}
+          <AutomationList
+            kind="pipelines"
+            config={config}
+            view={view}
+            actions={actions}
+            current=""
+            dirty={false}
+            choose={choosePipeline}
+            onCommitted={setCommitted}
+          />
+        </>
+      ) : (
+        <>
+          {id && !config.pipelines.some((entry) => entry.id === id) && (
+            <span>
+              {original?.name ?? id} {tr("(removed)")}
+            </span>
+          )}
+          {imported && (
+            <p className="feedback" role="status">
+              {tr("Profile imported. Its pipelines are disabled.")}
+            </p>
+          )}
+          <PipelineEditor
+            view={view}
+            onBack={() => choosePipeline(undefined)}
+            saved={saved && committed?.revision === config.revision}
+            onDirty={setDirty}
+            manifests={manifests}
+            key={`${id}:${version}`}
+            config={config}
+            pipeline={original}
+            actions={actions}
+            mode={mode}
+            onSave={(next, updated) => {
+              setCommitted(updated);
+              setDirty(false);
+              setOriginal(next);
+              setId(next.id);
+              setSaved(true);
+              setImported(false);
+            }}
+          />
+        </>
       )}
-      <div className="toolbar picker">
-        {id && !config.pipelines.some((entry) => entry.id === id) && (
-          <span>
-            {original?.name ?? id} {tr("(removed)")}
-          </span>
-        )}
-        {id && (
-          <button type="button" onClick={() => choosePipeline("")}>
-            {tr("Add pipeline")}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={!config.pipelines.length}
-          aria-expanded={profileMode === "share"}
-          onClick={() => showProfile("share")}
-        >
-          {tr("Share profile")}
-        </button>
-        <button
-          type="button"
-          aria-expanded={profileMode === "import"}
-          onClick={() => showProfile("import")}
-        >
-          {tr("Import profile")}
-        </button>
-        <button
-          type="button"
-          aria-expanded={profileMode === "preset"}
-          onClick={() => showProfile("preset")}
-        >
-          {tr("Loot color preset")}
-        </button>
-      </div>
-      {profileMode && (
-        <PipelineProfiles
-          key={profileMode}
-          mode={profileMode}
-          config={config}
-          selected={id}
-          manifests={manifests}
-          actions={actions}
-          onImported={(pipeline) => {
-            setOriginal(pipeline);
-            setId(pipeline.id);
-            setProfileMode(undefined);
-            setSaved(false);
-            setImported(true);
-          }}
-        />
-      )}
-      {imported && (
-        <p className="feedback" role="status">
-          {tr("Profile imported. Its pipelines are disabled.")}
-        </p>
-      )}
-      <PipelineEditor
-        saved={saved && committed?.revision === config.revision}
-        onDirty={setDirty}
-        manifests={manifests}
-        key={`${id}:${version}`}
-        config={config}
-        pipeline={original}
-        actions={actions}
-        mode={mode}
-        onSave={(next, updated) => {
-          setCommitted(updated);
-          setDirty(false);
-          setOriginal(next);
-          setId(next.id);
-          setSaved(true);
-          setImported(false);
-        }}
-      />
     </>
   );
 }

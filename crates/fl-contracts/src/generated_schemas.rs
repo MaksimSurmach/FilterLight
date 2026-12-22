@@ -110,6 +110,10 @@ pub(super) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../schemas/rpc/response.schema.json"),
     ),
     (
+        "https://filterlight.local/schemas/rpc/sound-folders.schema.json",
+        include_str!("../../../schemas/rpc/sound-folders.schema.json"),
+    ),
+    (
         "https://filterlight.local/schemas/rpc/ui-method.schema.json",
         include_str!("../../../schemas/rpc/ui-method.schema.json"),
     ),

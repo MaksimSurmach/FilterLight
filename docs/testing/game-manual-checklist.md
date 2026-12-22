@@ -330,8 +330,8 @@ complete its cleanup before the next test.
   control.
 - **Operation.** Exercise validation, normal diagnostics and a controlled
   request failure using the local fixture. If the application rejects an
-  unsafe input, record that rejection. Export diagnostics. Inspect the
-  generated bundle and working configuration locally for each sensitive
+  unsafe input, record that rejection. Inspect local history and the
+  working configuration locally for each sensitive
   marker and inspect stored references. Verify chat content is absent even
   when context diagnostics are present.
 - **Evidence and verdict.** Record only category, present/absent result and

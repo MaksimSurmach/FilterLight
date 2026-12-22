@@ -6,6 +6,7 @@ mod generation;
 mod paths;
 mod suggestions;
 
+pub use coverage::CoverageScan;
 pub use document::{BlockKind, FilterBlock, FilterDocument, inspect_filter};
 pub use fl_contracts::generated::FilterBinding;
 pub use generation::{

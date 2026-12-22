@@ -25,6 +25,7 @@
     "games.discover",
     "filters.generate",
     "filters.regenerate",
+    "sounds.folders",
     "sounds.import",
     "sounds.upload.begin",
     "sounds.upload.chunk",
@@ -43,7 +44,6 @@
     "runs.get",
     "tests.feedback",
     "secrets.set",
-    "secrets.delete",
-    "diagnostics.export"
+    "secrets.delete"
   ]
 }

@@ -293,8 +293,7 @@ internal static class OutputReaderData
                 "SelectFolder",
                 "RegenerateFilter",
                 "ReplaceSecret",
-                "Restart",
-                "CopyDiagnostics"
+                "Restart"
               ]
             },
             "domain/app-view#/properties/recentRuns": {

@@ -22,7 +22,13 @@ use tokio_tungstenite::{
     tungstenite::{
         Message,
         client::IntoClientRequest,
-        protocol::{CloseFrame, frame::coding::CloseCode},
+        protocol::{
+            CloseFrame,
+            frame::{
+                Frame,
+                coding::{CloseCode, Data, OpCode},
+            },
+        },
     },
 };
 
@@ -374,12 +380,43 @@ async fn oversize_and_rate_limit_are_enforced() {
         .send(Message::Text("x".repeat(MAX_RPC_BYTES + 1).into()))
         .await
         .unwrap();
-    assert!(matches!(
-        timeout(Duration::from_secs(5), excess.next())
+    let reply = timeout(Duration::from_secs(5), excess.next())
+        .await
+        .unwrap();
+    // The frame limit rejects the header before consuming the payload. On
+    // Windows unread TCP bytes can reset the socket before Close arrives.
+    match reply {
+        Some(Ok(Message::Close(Some(frame)))) => assert_eq!(u16::from(frame.code), 1009),
+        #[cfg(windows)]
+        Some(Err(tokio_tungstenite::tungstenite::Error::Io(error)))
+            if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+        other => panic!("expected oversized frame rejection, received {other:?}"),
+    }
+
+    // Exercise the message limit independently. Both frames fit, so the
+    // entire payload is consumed and the close code must reach the client.
+    let token = new_token(&client, endpoint, &server).await;
+    let mut fragmented = connect_ip(endpoint).await;
+    authenticate(&mut fragmented, &token).await;
+    for (kind, size, last) in [
+        (Data::Text, MAX_RPC_BYTES, false),
+        (Data::Continue, 1, true),
+    ] {
+        fragmented
+            .send(Message::Frame(Frame::message(
+                vec![b'x'; size],
+                OpCode::Data(kind),
+                last,
+            )))
             .await
-            .unwrap(),
-        Some(Ok(Message::Close(_)))
-    ));
+            .unwrap();
+    }
+    let reply = timeout(Duration::from_secs(5), fragmented.next())
+        .await
+        .unwrap();
+    assert!(
+        matches!(reply, Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 1009)
+    );
 
     let token = new_token(&client, endpoint, &server).await;
     let mut burst = connect_ip(endpoint).await;

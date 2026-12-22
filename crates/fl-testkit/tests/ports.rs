@@ -110,11 +110,10 @@ fn busy_host_rejects_before_assigning_an_id() {
         command: HostCommand::InspectEnvironment(Game::Poe1),
         deadline: MonoTime(Duration::from_secs(2)),
     };
-    let port: &dyn HostPort = &host;
-    assert_eq!(port.submit(request()), Ok(OperationId(1)));
-    assert_eq!(port.submit(request()), Err(SubmitFault::Busy));
+    assert_eq!(host.submit(request()), Ok(OperationId(1)));
+    assert_eq!(host.submit(request()), Err(SubmitFault::Busy));
     assert_eq!(host.drain().unwrap().len(), 1);
-    assert_eq!(port.submit(request()), Ok(OperationId(2)));
+    assert_eq!(host.submit(request()), Ok(OperationId(2)));
 }
 
 fn plugin(plan: ExecutionPlan) -> RecordingPlugin {

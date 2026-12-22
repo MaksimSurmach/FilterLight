@@ -1,7 +1,7 @@
 use crate::SequentialIds;
 use fl_domain::{
     action::*,
-    host::{HostPort, HostRequest, SubmitFault},
+    host::{HostRequest, SubmitFault},
     ids::*,
 };
 use std::sync::{Arc, Mutex};
@@ -43,10 +43,8 @@ impl RecordingHost {
         let mut pending = self.pending.lock().map_err(|_| SubmitFault::Unavailable)?;
         Ok(std::mem::take(&mut pending.1))
     }
-}
 
-impl HostPort for RecordingHost {
-    fn submit(&self, request: HostRequest) -> Result<OperationId, SubmitFault> {
+    pub fn submit(&self, request: HostRequest) -> Result<OperationId, SubmitFault> {
         let mut pending = self.pending.try_lock().map_err(|err| match err {
             std::sync::TryLockError::WouldBlock => SubmitFault::Busy,
             std::sync::TryLockError::Poisoned(_) => SubmitFault::Unavailable,

@@ -50,7 +50,7 @@ fn network_outage_groups_impacts() {
             .unwrap();
     }
     let health = index.assess(&components);
-    let view = index.project(&health, &registry);
+    let view = index.project(&registry);
     assert_eq!(view.problems.len(), 6);
     let cause = view
         .problems
@@ -72,7 +72,7 @@ fn network_outage_groups_impacts() {
         assert_eq!(child.impact, [pipeline(affected)]);
     }
     assert_eq!(health.pipelines()[&pipeline(5)], HealthState::Healthy);
-    assert_eq!(view.state, HealthState::Degraded);
+    assert_eq!(health.overall(), HealthState::Degraded);
 }
 
 #[test]
@@ -92,15 +92,15 @@ fn partial_target_failure_is_not_global_critical() {
         .reconcile_no_working_chains(&mut registry, time.utc_now(), &mut ids)
         .unwrap();
 
-    let view = index.project(&health, &registry);
-    assert_eq!(view.state, HealthState::Degraded);
+    let view = index.project(&registry);
+    assert_eq!(health.overall(), HealthState::Degraded);
     assert_eq!(view.problems.len(), 1);
     assert_eq!(view.problems[0].impact, [pipeline(0), pipeline(1)]);
     assert_eq!(health.pipelines()[&pipeline(0)], HealthState::Unavailable);
     assert_eq!(health.pipelines()[&pipeline(1)], HealthState::Unavailable);
     assert_eq!(health.pipelines()[&pipeline(2)], HealthState::Healthy);
     assert_eq!(
-        view.tray(),
+        TrayProblemView::from_registry(&registry),
         TrayProblemView {
             severity: Some(Severity::Error),
             active_problems: 1
@@ -128,7 +128,7 @@ fn all_working_chains_problem_requires_confirmed_outage_and_recovery() {
         .unwrap();
     down.reconcile_no_working_chains(&mut registry, time.utc_now(), &mut ids)
         .unwrap();
-    let view = index.project(&down, &registry);
+    let view = index.project(&registry);
     assert_eq!(view.problems.len(), 1);
     let failure = &view.problems[0];
     let first_id = failure.id;

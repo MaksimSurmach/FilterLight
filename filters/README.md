@@ -31,6 +31,14 @@ from inline `$type->` and `$tier->` comments. Only executable predicates control
 The unique preset shows possible bases with a unique rarity restriction. Neither a
 specific unique identity nor market value can be inferred from those bases.
 
+For local sources, the Windows host reads the file again before reusing a snapshot.
+The core keeps one source and up to eight encoded pages for the current search.
+A forward scan shares its ordered index within that window. The first page stays
+available for checking the complete source digest when confirming a selection.
+The scenario editor accepts up to 32 MiB of serialized coverage across pages and
+discards incomplete results if the digest changes or the cursor skips a row.
+A scan paces page requests to leave room for other calls within the socket rate limit.
+
 Stack and area examples subtract earlier terminal matches, partitioned by exact class.
 Other conditions can prevent an example from reaching the selected line. The wizard
 lists up to 16 earlier lines. It preserves preceding style-only `Continue` rules and

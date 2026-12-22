@@ -506,6 +506,59 @@ impl Index {
     }
 }
 
+/// A forward scan indexes each earlier rule once, even across wire page boundaries.
+pub struct CoverageScan<'a> {
+    document: &'a FilterDocument<'a>,
+    query: String,
+    kind: Option<SelectorKind>,
+    exact: bool,
+    index: Index,
+    position: usize,
+    matched: usize,
+    offset: usize,
+    remaining: usize,
+}
+
+impl CoverageScan<'_> {
+    /// Stop speculative reads when a page consumes substantial analysis work.
+    pub fn can_prefetch(&self) -> bool {
+        self.remaining >= 450_000
+    }
+
+    pub fn page(
+        &mut self,
+        mut accept: impl FnMut(&mut CoverageBranch) -> bool,
+    ) -> (Vec<CoverageBranch>, Option<usize>) {
+        let mut rows = Vec::new();
+        self.remaining = 500_000;
+        while let Some(block) = self.document.blocks.get(self.position) {
+            if matches_query(block, &self.query, self.kind, self.exact) {
+                if self.matched >= self.offset {
+                    if rows.len() == 64 {
+                        return (rows, Some(self.matched));
+                    }
+                    let mut row = self.document.branch(
+                        &self.index,
+                        block,
+                        &self.query,
+                        self.kind,
+                        self.exact,
+                        &mut self.remaining,
+                    );
+                    if !accept(&mut row) {
+                        return (rows, Some(self.matched));
+                    }
+                    rows.push(row);
+                }
+                self.matched += 1;
+            }
+            self.index.insert(self.position, block);
+            self.position += 1;
+        }
+        (rows, None)
+    }
+}
+
 impl FilterDocument<'_> {
     /// A matching block hash is insufficient when earlier rules changed.
     /// Apply the wizard's ordered coverage checks to the saved scope before
@@ -545,12 +598,22 @@ impl FilterDocument<'_> {
     }
 
     /// Offset counts matching blocks, independent of the legacy suggestion shortlist.
-    pub fn coverage(
+    #[cfg(test)]
+    pub(super) fn coverage(
         &self,
         query: &str,
         kind: Option<SelectorKind>,
         offset: usize,
     ) -> (Vec<CoverageBranch>, Option<usize>) {
+        self.coverage_scan(query, kind, offset).page(|_| true)
+    }
+
+    pub fn coverage_scan(
+        &self,
+        query: &str,
+        kind: Option<SelectorKind>,
+        offset: usize,
+    ) -> CoverageScan<'_> {
         let query = query.trim().to_lowercase();
         let exact = kind == Some(SelectorKind::Item)
             && !query.is_empty()
@@ -558,23 +621,17 @@ impl FilterDocument<'_> {
                 .blocks
                 .iter()
                 .any(|b| matches_query(b, &query, kind, true));
-        let mut rows = Vec::new();
-        let mut index = Index::default();
-        let mut matched = 0;
-        let mut budget = 500_000;
-        for (i, block) in self.blocks.iter().enumerate() {
-            if matches_query(block, &query, kind, exact) {
-                if matched >= offset {
-                    if rows.len() == 64 {
-                        return (rows, Some(matched));
-                    }
-                    rows.push(self.branch(&index, block, &query, kind, exact, &mut budget));
-                }
-                matched += 1;
-            }
-            index.insert(i, block);
+        CoverageScan {
+            document: self,
+            query,
+            kind,
+            exact,
+            index: Index::default(),
+            position: 0,
+            matched: 0,
+            offset,
+            remaining: 500_000,
         }
-        (rows, None)
     }
 
     fn branch(
@@ -657,7 +714,17 @@ impl FilterDocument<'_> {
                 });
             }
         }
+        let appearance = block.colors.iter().any(Option::is_some).then(|| {
+            block
+                .colors
+                .map(|color| match color {
+                    Some([r, g, b, a]) => format!("#{r:02X}{g:02X}{b:02X}{a:02X}"),
+                    None => "-".to_owned(),
+                })
+                .join("/")
+        });
         CoverageBranch {
+            appearance,
             block_id: block.id().into(),
             line: block.line() as i64,
             kind: format!("{:?}", block.kind()),

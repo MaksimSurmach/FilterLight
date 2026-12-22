@@ -64,6 +64,15 @@ diagnostics, and tests inject a clock and deterministic identifiers.
   keys at 1024 and steps per run trace at 32. Report observable overflow or `lagged`
   notifications and resynchronize without letting a slow reader stall the actor.
 
+The driver checks the event ID expiry deadline before and after each batch. Pipeline,
+arbiter and health deadlines remain with their owners. The application actor holds a
+single bounded trace store for run history, summaries and intent feedback.
+
+The host adapter decodes context commands and platform evidence. The detector policy
+applies the configured mode to that evidence. Runtime reconciles typed storage, session
+and host problems, retaining the original severity and subject. Target lifecycle and
+execution feedback remain separate responsibilities on the same actor.
+
 ## From observation to event
 
 An observation is an immutable host fact. `EventEnvelope` is the normalized core-owned record
@@ -278,7 +287,7 @@ clearing the Problem. Escalation can permit a new modal for the same episode. Re
 messages from the shared catalog and supply fallbacks for unfamiliar codes. Report `Critical`
 through a modal, with fullscreen deferral and a native emergency fallback. Report only `Error`
 and `Critical` to the Windows Event Log. The tray reflects projection state independently of the
-notification list. Export only sanitized diagnostic facts.
+notification list. Keep sanitized diagnostic facts local. There is no dashboard or clipboard export.
 [Reliability and notification policy](reliability.md) ·
 [Message catalog](../../schemas/catalog/README.md)
 
@@ -299,6 +308,12 @@ outputs retain backward compatibility within an API major. At documented output 
 readers map new enum values to `Unknown` without gaining authority or interpreting success.
 [Loopback transport](../../crates/fl-web/README.md) ·
 [RPC schemas and methods](../../schemas/README.md)
+
+The actor builds the initial UI snapshot on demand and skips background dashboard
+projection without subscribers. Each refresh reuses unchanged device rows and run
+summaries. The controller tracks changed sections across intermediate reads until
+publication succeeds. The RPC layer retains the published revision and emits those
+sections together. Native health and notification processing continues independently.
 
 ## Native ABI and shutdown
 

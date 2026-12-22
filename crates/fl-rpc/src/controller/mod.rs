@@ -1,19 +1,16 @@
 //! Transport-independent, actor-owned controller for FilterLight's v1 RPC.
 mod commands;
-mod diagnostics;
 mod fault;
 mod operations;
 
 pub use commands::Command;
-pub use diagnostics::DiagnosticFacts;
 pub use fault::RpcFault;
 pub use operations::MAX_OPERATIONS;
 
 use crate::authorization::{Caller, HostMethod, Method, UI_METHODS, resolve};
 use crate::subscriptions::{CAPACITY, Subscriptions};
 use fl_contracts::generated::{
-    AppView, HelloResult, Jsonrpc, RpcRequest, RpcRequestId, RpcResponse, RpcResponseId,
-    StateDelta, UiMethod,
+    AppView, HelloResult, Jsonrpc, RpcRequest, RpcRequestId, RpcResponse, RpcResponseId, UiMethod,
 };
 use fl_contracts::{ContractValidator, SchemaSetupError, SchemaValidator, decode};
 use fl_domain::{ids::OperationId, time::MonoTime};
@@ -40,7 +37,6 @@ pub struct ApplicationRequest {
 pub enum ApplicationReply {
     Immediate(Value),
     Pending,
-    Diagnostics(DiagnosticFacts),
 }
 
 /// The port runs on the authoritative actor. It validates domain references
@@ -166,6 +162,10 @@ impl Controller {
         Ok(response)
     }
 
+    pub fn has_subscribers(&self) -> bool {
+        !self.subscriptions.is_empty()
+    }
+
     pub fn next_deadline(&self) -> Option<MonoTime> {
         self.operations.next_deadline()
     }
@@ -181,10 +181,6 @@ impl Controller {
         result: Result<Value, RpcFault>,
     ) -> bool {
         self.operations.complete(operation, result, &self.validator)
-    }
-
-    pub fn publish_delta(&mut self, delta: StateDelta) -> Result<(), RpcFault> {
-        self.publish_delta_value(wire(delta)?)
     }
 
     /// The producer can keep the schema's section-specific projection as
@@ -331,10 +327,6 @@ impl Controller {
             self.operations.forget(operation);
         }
         match (method, answer?) {
-            (Method::Ui(UiMethod::DiagnosticsExport), ApplicationReply::Diagnostics(facts)) => {
-                Ok(facts.export())
-            }
-            (Method::Ui(UiMethod::DiagnosticsExport), _) => Err(RpcFault::Internal),
             (method, ApplicationReply::Immediate(value)) => {
                 safe_output(&method, value, &self.validator)
             }

@@ -26,6 +26,10 @@ struct Lag {
 }
 
 impl Subscriptions {
+    pub fn is_empty(&self) -> bool {
+        self.subscribers.is_empty()
+    }
+
     pub fn subscribe(&mut self, caller: Caller, revision: u64) -> Result<(), RpcFault> {
         if self.subscribers.contains_key(&caller) {
             return self.resynchronize(caller, revision);

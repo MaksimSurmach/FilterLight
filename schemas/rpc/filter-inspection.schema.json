@@ -128,6 +128,11 @@
         "title": "CoverageBranch",
         "type": "object",
         "properties": {
+          "appearance": {
+            "type": "string",
+            "pattern": "^(?:-|#[0-9A-F]{8})/(?:-|#[0-9A-F]{8})/(?:-|#[0-9A-F]{8})$",
+            "maxLength": 29
+          },
           "blockId": {
             "type": "string",
             "maxLength": 128

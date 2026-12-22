@@ -52,6 +52,22 @@ public sealed partial class FilterPublisher : IFilterPublisher
     // Metadata only. Opening a watched WAV would itself trigger an oplock break.
     public bool AssetsChanged() => observed.Any(pair => Stamp.Read(pair.Key) != pair.Value);
 
+    // Only a previously approved root can authorize replacing an existing copy.
+    // The destination digest and the generation's separate marker must both match.
+    internal FilterPublisher? PreviousPublisher { get; init; }
+
+    internal bool OwnsCurrentCopy()
+    {
+        if (!File.Exists(destination) || !Directory.Exists(owned)) return false;
+        try
+        {
+            LocalFiles.Validate(owned);
+            _ = ReadCandidate(Journal(DigestFile(destination)));
+            return true;
+        }
+        catch (Exception ex) when (Recoverable(ex)) { return false; }
+    }
+
     public bool HasPublishedCopy()
     {
         try
@@ -214,7 +230,12 @@ public sealed partial class FilterPublisher : IFilterPublisher
             if (!string.Equals(sourceHash, plan.SourceSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
             bool overwrite = File.Exists(destination);
-            Guid? previous = overwrite ? ReadCandidate(Journal(DigestFile(destination))).Generation : null;
+            var prior = PreviousPublisher;
+            if (prior != null && (prior.game != game || prior.destination != destination))
+                throw new InvalidDataException("Mismatched publication destination.");
+            using var priorLease = overwrite ? prior?.Acquire() : null;
+            var owner = prior ?? this;
+            Guid? previous = overwrite ? owner.ReadCandidate(owner.Journal(DigestFile(destination))).Generation : null;
             var journal = Journal(Digest(plan.FilterBytes));
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new Manifest(plan.Generation, sourceHash, hashes, previous, verifyPlaceholder != null, Path.GetFileName(journal)));
             WriteNew(Path.Combine(backup, ".manifest"), SHA256.HashData(bytes));

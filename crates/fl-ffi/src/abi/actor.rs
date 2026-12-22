@@ -81,7 +81,7 @@ impl Actor {
                     // A timed-out or disconnected caller has released its receipt.
                     self.rpc.controller.complete_operation(id, result);
                 }
-                if self.rpc.project(app).is_err() {
+                if self.rpc.controller.has_subscribers() && self.rpc.project(app).is_err() {
                     // Close affected subscriptions when a projection cannot
                     // satisfy the contract. Native automation remains active.
                     self.web.bridge.drop_all();
@@ -155,7 +155,6 @@ impl Actor {
                 }
             }
             Effect::SequenceExhausted => self.health.fault.store(true, Ordering::Release),
-            Effect::Timer(_) => {}
         }
     }
 
@@ -168,15 +167,22 @@ impl Actor {
         let Request { packet, reply } = command;
         let method = packet["method"].as_str().unwrap_or_default();
         if method == "core.init" && self.app.is_none() {
-            self.app = Bootstrap::new(
+            let bootstrap = Bootstrap::new(
                 self.clock.clone(),
                 self.out.clone(),
                 self.inbox.clone(),
                 |report| Control::Worker(Box::new(report)),
                 self.executor.clone(),
                 self.secrets.clone(),
-            )
-            .ok();
+            );
+            match bootstrap {
+                Ok(app) => self.app = Some(app),
+                Err(fault) => {
+                    return reply
+                        .send(answer(&packet["id"], Err(fault))?)
+                        .map_err(Status::from);
+                }
+            }
         }
 
         // Keep the native bootstrap's version probe, chunked snapshots,

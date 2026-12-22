@@ -28,40 +28,17 @@ impl<D, C> Driver<D, C> {
         mut emit: impl FnMut(Effect<D, C>),
     ) -> Result<usize, Refusal> {
         let mut processed = 0;
-        for effect in self.core.advance(clock.now()) {
-            emit(effect);
-        }
+        self.core.advance(clock.now());
         for _ in 0..BATCH {
             let Some(message) = self.inbox.pop()? else {
                 break;
             };
-            for effect in self.core.step(clock.now(), message) {
+            if let Some(effect) = self.core.step(clock.now(), message) {
                 emit(effect);
             }
             processed += 1;
         }
-        for effect in self.core.advance(clock.now()) {
-            emit(effect);
-        }
+        self.core.advance(clock.now());
         Ok(processed)
-    }
-
-    /// The supervisor owns the shutdown deadline and cancels this future on expiry.
-    pub async fn run(
-        &mut self,
-        clock: &dyn Clock,
-        mut emit: impl FnMut(Effect<D, C>),
-    ) -> Result<(), Refusal> {
-        loop {
-            match self.batch(clock, &mut emit) {
-                Err(Refusal::Stopping) => return Ok(()),
-                Err(err) => return Err(err),
-                Ok(0) => {
-                    let delay = self.core.next_deadline().0.saturating_sub(clock.now().0);
-                    self.inbox.wait(delay).await;
-                }
-                Ok(_) => tokio::task::yield_now().await,
-            }
-        }
     }
 }

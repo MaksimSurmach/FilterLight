@@ -6,12 +6,12 @@ use super::{
 use fl_contracts::generated::UiMethod;
 use fl_domain::{
     action::PluginManifest,
-    ids::{IntentId, OperationId, ProblemId, Revision, RunId},
+    ids::{IntentId, OperationId, ProblemId, RunId},
 };
 use fl_engine::modes::ExecutionMode;
 use fl_rpc::{
     ApplicationPort, ApplicationReply as Reply, ApplicationRequest, Caller, Command, Method,
-    RpcFault, controller::DiagnosticFacts,
+    RpcFault,
 };
 use tokio::sync::oneshot;
 
@@ -33,6 +33,8 @@ pub(super) struct Services {
     plugins: BTreeMap<String, Plugin>,
     executor: Handle,
     validations: BTreeMap<OperationId, oneshot::Receiver<Outcome>>,
+    dashboard: fl_runtime::application::DashboardCache,
+    changed: std::collections::BTreeSet<String>,
     last: Value,
     revision: u64,
 }
@@ -63,7 +65,9 @@ impl Services {
                 .collect(),
             executor,
             validations: BTreeMap::new(),
-            last: Value::Null,
+            dashboard: Default::default(),
+            changed: Default::default(),
+            last: json!({}),
             revision: 0,
         }
     }
@@ -147,20 +151,36 @@ impl<C: Send + 'static> Bootstrap<C> {
         self.ui.uploads.remove(&caller);
         self.ui.inventory.disconnect(caller);
     }
-    pub(crate) fn status(&mut self) -> Value {
+    pub(crate) fn status(&mut self) -> &Value {
         self.reconcile();
-        let mut view = self.app.dashboard(50);
-        self.sources.project(&mut view, &self.document);
-        if let Some(fields) = view.as_object_mut() {
-            fields.remove("revision");
+        let mut changes = self
+            .app
+            .dashboard_changes(50, &mut self.ui.dashboard, &self.ui.last);
+        self.sources.project(&mut changes, &self.document);
+        let mut changed = false;
+        if let Value::Object(fields) = changes {
+            for (key, value) in fields {
+                if self.ui.last.get(&key) != Some(&value) {
+                    self.ui.last[&key] = value;
+                    self.ui.changed.insert(key);
+                    changed = true;
+                }
+            }
         }
-        if view != self.ui.last {
+        if changed {
             self.ui.revision = self.ui.revision.saturating_add(1);
-            self.ui.last = view.clone();
+            self.ui.last["revision"] = json!(self.ui.revision);
         }
-        view["revision"] = json!(self.ui.revision);
-        view
+        &self.ui.last
     }
+    pub(crate) fn projection(&mut self) -> (&Value, &std::collections::BTreeSet<String>) {
+        self.status();
+        (&self.ui.last, &self.ui.changed)
+    }
+    pub(crate) fn projected(&mut self) {
+        self.ui.changed.clear();
+    }
+
     fn scan(&mut self, id: OperationId, params: Value) -> Result<Reply, RpcFault> {
         let now = self.clock.now();
         if now < self.ui.scan_after
@@ -204,7 +224,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 Fault::Unknown => RpcFault::MethodNotFound,
                 _ => RpcFault::Internal,
             })?,
-            Command::StatusSnapshot => self.status(),
+            Command::StatusSnapshot => self.status().clone(),
             Command::ConfigGet => self
                 .state
                 .as_ref()
@@ -294,23 +314,11 @@ impl<C: Send + 'static> Bootstrap<C> {
                     false,
                 );
             }
-            Command::ExportDiagnostics => {
-                let status = self.status();
-                return Ok(Reply::Diagnostics(DiagnosticFacts::new(
-                    Revision(self.ui.revision),
-                    Revision(status["configRevision"].as_u64().unwrap_or_default()),
-                    self.app.mode(),
-                    status["metrics"]["droppedSourceObservations"]
-                        .as_u64()
-                        .unwrap_or_default(),
-                    self.app.problems(),
-                )));
-            }
             Command::Service { method, params } => match method {
                 DiscoveryScan => return self.scan(operation()?, params),
                 HaLogin => return self.dispatch(operation()?, name, params, false),
                 GamesDiscover => return self.discover_games(operation()?, params),
-                ProblemsList => self.status()["problems"].take(),
+                ProblemsList => self.status()["problems"].clone(),
                 ProblemsAck => {
                     if !self
                         .app
@@ -353,7 +361,8 @@ impl<C: Send + 'static> Bootstrap<C> {
                     return self.upload(request.caller, method, params, request.operation);
                 }
                 SourcesRecheck | SourcesRestart | FiltersInspect | FiltersGenerate
-                | FiltersRegenerate | SoundsImport | SoundsPreview | SoundsRestore => {
+                | FiltersRegenerate | SoundsFolders | SoundsImport | SoundsPreview
+                | SoundsRestore => {
                     return self.dispatch(operation()?, name, params, true);
                 }
                 _ => return Err(RpcFault::MethodNotFound),
@@ -377,6 +386,7 @@ impl<C: Send + 'static> ApplicationPort for Bootstrap<C> {
                 | UiMethod::FiltersInspect
                 | UiMethod::FiltersGenerate
                 | UiMethod::FiltersRegenerate
+                | UiMethod::SoundsFolders
                 | UiMethod::SoundsImport
                 | UiMethod::SoundsPreview
                 | UiMethod::SoundsRestore

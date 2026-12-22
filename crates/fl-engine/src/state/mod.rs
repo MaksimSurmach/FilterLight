@@ -1,9 +1,6 @@
 use crate::metrics::Metrics;
-use fl_domain::{
-    ids::{EventId, RunId},
-    time::MonoTime,
-};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use fl_domain::{ids::EventId, time::MonoTime};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 pub const MAX_IDS: usize = 4096;
@@ -11,37 +8,11 @@ pub const TTL: Duration = Duration::from_secs(10);
 pub const MAX_RUNS: usize = 1000;
 pub const MAX_STEPS: usize = 32;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecentRun {
-    pub id: RunId,
-    steps: Vec<&'static str>,
-}
-
-impl RecentRun {
-    pub fn new(id: RunId) -> Self {
-        Self {
-            id,
-            steps: Vec::new(),
-        }
-    }
-    pub fn record(&mut self, code: &'static str) -> bool {
-        if self.steps.len() == MAX_STEPS {
-            return false;
-        }
-        self.steps.push(code);
-        true
-    }
-    pub fn steps(&self) -> &[&'static str] {
-        &self.steps
-    }
-}
-
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct AppState {
     pub(crate) metrics: Metrics,
     by_id: BTreeMap<EventId, (MonoTime, u64)>,
     by_access: BTreeSet<(MonoTime, u64, EventId)>,
-    recent: VecDeque<RecentRun>,
 }
 
 impl AppState {
@@ -51,16 +22,6 @@ impl AppState {
     pub fn retained_ids(&self) -> usize {
         self.by_id.len()
     }
-    pub fn recent(&self) -> &VecDeque<RecentRun> {
-        &self.recent
-    }
-    pub(crate) fn retain_run(&mut self, run: RecentRun) {
-        if self.recent.len() == MAX_RUNS {
-            self.recent.pop_front();
-        }
-        self.recent.push_back(run);
-    }
-
     pub(crate) fn expire(&mut self, now: MonoTime) {
         while let Some(&(time, _, id)) = self.by_access.first() {
             if now.0.saturating_sub(time.0) < TTL {

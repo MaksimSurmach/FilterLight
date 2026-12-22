@@ -109,26 +109,26 @@ fn ingress_control_reservation_precedes_effect() {
     }
     let mut driver = Driver::new(CoreLoop::default(), rx);
     let mut completions = vec![];
-    tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap()
-        .block_on(driver.run(&VirtualClock::new(UNIX_EPOCH), |effect| {
-            completions.push(effect)
-        }))
-        .unwrap();
+    let clock = VirtualClock::new(UNIX_EPOCH);
+    loop {
+        match driver.batch(&clock, |effect| completions.push(effect)) {
+            Ok(n) if n > 0 => continue,
+            Err(Refusal::Stopping) => break,
+            other => panic!("unexpected batch outcome {other:?}"),
+        }
+    }
     assert_eq!(completions.len(), CONTROL);
     assert_eq!(tx.stats().unwrap().reserved, 0);
 }
 
 #[test]
-fn ingress_timer_runs_during_continuous_ingress() {
+fn ingress_cleanup_deadline_advances_during_continuous_ingress() {
     use std::sync::atomic::{AtomicU64, Ordering};
     struct AutoClock(AtomicU64);
     impl Clock for AutoClock {
         fn now(&self) -> MonoTime {
             MonoTime(Duration::from_millis(
-                self.0.fetch_add(1, Ordering::Relaxed),
+                self.0.fetch_add(20, Ordering::Relaxed),
             ))
         }
         fn utc_now(&self) -> std::time::SystemTime {
@@ -139,11 +139,7 @@ fn ingress_timer_runs_during_continuous_ingress() {
     for id in 0..DATA {
         tx.try_push_data(fact(id as u64), 1).unwrap();
     }
-    let mut core = CoreLoop::default();
-    core.timers()
-        .schedule(OperationId(11), MonoTime(Duration::from_millis(3)))
-        .unwrap();
-    let mut driver = Driver::new(core, rx);
+    let mut driver = Driver::new(CoreLoop::default(), rx);
     let mut effects = vec![];
     assert_eq!(
         driver
@@ -151,7 +147,8 @@ fn ingress_timer_runs_during_continuous_ingress() {
             .unwrap(),
         BATCH
     );
-    assert_eq!(effects[BATCH], Effect::Timer(OperationId(11)));
+    assert_eq!(effects.len(), BATCH);
+    assert!(driver.core().next_deadline() > MonoTime(Duration::from_secs(2)));
     assert_eq!(tx.stats().unwrap().data, DATA - BATCH);
 }
 

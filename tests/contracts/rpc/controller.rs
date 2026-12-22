@@ -1,22 +1,18 @@
-use fl_contracts::{ContractValidator, SchemaValidator, generated::StateDelta};
+use fl_contracts::{ContractValidator, SchemaValidator};
 use fl_domain::{
-    diagnostics::{ProblemCode, SafeParam, Severity, Subject},
-    ids::{OperationId, Revision, TargetId},
+    ids::{OperationId, Revision},
     time::MonoTime,
 };
-use fl_engine::{
-    modes::ExecutionMode,
-    problems::{Observation, ProblemRegistry},
-};
+use fl_engine::modes::ExecutionMode;
 use fl_rpc::{
     ApplicationPort, ApplicationReply, ApplicationRequest, Caller, Command, Controller, HostMethod,
     Method, RpcFault, UiSessionId,
     authorization::UI_METHODS,
-    controller::{DiagnosticFacts, MAX_OPERATIONS},
+    controller::MAX_OPERATIONS,
     subscriptions::{CAPACITY, MAX_SUBSCRIBERS},
 };
 use serde_json::{Value, json};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 const REPLY_SCHEMA: &str = "https://filterlight.local/schemas/rpc/response.schema.json";
 const NOTIFICATION_SCHEMA: &str = "https://filterlight.local/schemas/rpc/notification.schema.json";
@@ -46,7 +42,6 @@ impl ApplicationPort for App {
                 | "problems.ack"
                 | "events.push"
                 | "core.init"
-                | "diagnostics.export"
                 | "secrets.set"
                 | "discovery.scan"
                 | "plugins.discover"
@@ -85,31 +80,6 @@ impl ApplicationPort for App {
                 method: HostMethod::CoreInit,
                 ..
             } => Ok(ApplicationReply::Immediate(json!({"ready":true}))),
-            Command::ExportDiagnostics => {
-                let mut registry = ProblemRegistry::default();
-                let mut ids = fl_test_ids();
-                let mut observed = Observation::new(
-                    (ProblemCode("target.unavailable"), Severity::Error),
-                    Subject::Target(TargetId("synthetic-private-device".into())),
-                );
-                observed
-                    .details
-                    .insert("authorization".into(), SafeParam::Text(PRIVATE.into()));
-                observed.details.insert(
-                    "chat".into(),
-                    SafeParam::Text("synthetic-private-game-chat".into()),
-                );
-                registry
-                    .raise(observed, SystemTime::UNIX_EPOCH, &mut ids)
-                    .unwrap();
-                Ok(ApplicationReply::Diagnostics(DiagnosticFacts::new(
-                    Revision(self.revision),
-                    Revision(1),
-                    self.mode,
-                    2,
-                    registry.active(),
-                )))
-            }
             Command::SetSecret { id, value } => {
                 assert_eq!(id, "targets/fixture/url");
                 assert_eq!(value.expose(), PRIVATE.as_bytes());
@@ -133,17 +103,6 @@ impl ApplicationPort for App {
     }
 }
 
-fn fl_test_ids() -> impl fl_domain::ids::IdSource {
-    struct Ids(u64);
-    impl fl_domain::ids::IdSource for Ids {
-        fn next_id(&mut self) -> Option<u64> {
-            self.0 = self.0.checked_add(1)?;
-            Some(self.0)
-        }
-    }
-    Ids(0)
-}
-
 fn ui(id: u64) -> Caller {
     Caller::AuthenticatedUi(UiSessionId(id))
 }
@@ -159,14 +118,14 @@ fn call(
     controller.receive(caller, &serde_json::to_vec(&packet).unwrap(), app)
 }
 
-fn delta(from: u64, to: u64) -> StateDelta {
+fn delta(from: u64, to: u64) -> Value {
     let mut value: Value = serde_json::from_str(include_str!(
         "../fixtures/domain/state-delta/valid/changed-summary-and-problems.json"
     ))
     .unwrap();
     value["fromRevision"] = json!(from);
     value["toRevision"] = json!(to);
-    serde_json::from_value(value).unwrap()
+    value
 }
 
 #[test]
@@ -468,7 +427,9 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
         assert_eq!(initial["result"]["revision"], 0);
     }
     for from in 0..=CAPACITY as u64 {
-        controller.publish_delta(delta(from, from + 1)).unwrap();
+        controller
+            .publish_delta_value(delta(from, from + 1))
+            .unwrap();
         let fast = controller.drain_notifications(ui(2), 8);
         assert_eq!(fast[0]["params"]["toRevision"], from + 1);
     }
@@ -476,7 +437,7 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
     assert_eq!(lagged.len(), 1);
     assert_eq!(lagged[0]["method"], "lagged");
     assert_eq!(lagged[0]["params"]["missed"], CAPACITY + 1);
-    controller.publish_delta(delta(257, 258)).unwrap();
+    controller.publish_delta_value(delta(257, 258)).unwrap();
     assert!(controller.drain_notifications(ui(1), 8).is_empty());
     let stale = call(
         &mut controller,
@@ -495,7 +456,7 @@ fn slow_subscriber_receives_lagged_then_requires_snapshot() {
         json!({}),
     );
     assert_eq!(snapshot["result"]["revision"], 258);
-    controller.publish_delta(delta(258, 259)).unwrap();
+    controller.publish_delta_value(delta(258, 259)).unwrap();
     assert_eq!(
         controller.drain_notifications(ui(1), 8)[0]["params"]["toRevision"],
         259
@@ -533,7 +494,7 @@ fn subscription_enrollment_is_bounded_and_disconnect_releases_capacity() {
         json!({}),
     );
     assert!(subscribed.get("result").is_some());
-    controller.publish_delta(delta(5, 6)).unwrap();
+    controller.publish_delta_value(delta(5, 6)).unwrap();
     assert_eq!(
         controller.drain_notifications(ui(20), 8)[0]["method"],
         "lagged"
@@ -541,7 +502,7 @@ fn subscription_enrollment_is_bounded_and_disconnect_releases_capacity() {
 }
 
 #[test]
-fn diagnostic_export_removes_sensitive_values_and_secret_write_never_echoes() {
+fn diagnostic_export_is_unavailable_and_secret_write_never_echoes() {
     let mut controller = Controller::new().unwrap();
     let mut app = App::default();
     let export = call(
@@ -551,22 +512,7 @@ fn diagnostic_export_removes_sensitive_values_and_secret_write_never_echoes() {
         "diagnostics.export",
         json!({}),
     );
-    assert_eq!(
-        export["result"]["problems"][0],
-        json!({
-            "code":"target.unavailable","severity":"Error","occurrences":1,
-        })
-    );
-    let body = export.to_string();
-    for marker in [
-        PRIVATE,
-        "synthetic-private-device",
-        "synthetic-private-game-chat",
-        "authorization",
-        "chat",
-    ] {
-        assert!(!body.contains(marker));
-    }
+    assert_eq!(export["error"]["data"]["code"], "rpc.forbidden");
     let secret = call(
         &mut controller,
         &mut app,

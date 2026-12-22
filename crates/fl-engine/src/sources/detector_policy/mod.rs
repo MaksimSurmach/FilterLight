@@ -16,6 +16,7 @@ pub struct EnvironmentFacts {
     pub driver_running: bool,
     pub driver_disabled: bool,
     pub ntfs: bool,
+    pub cloud_volume_unsupported: bool,
     pub outside_sync_roots: bool,
     pub sound_access: bool,
     pub game_access: bool,
@@ -46,13 +47,34 @@ impl DetectorDecision {
     }
 }
 
+/// Apply a configured detector constraint before evaluating the platform evidence.
+/// A deliberately selected oplock is not an automatic fallback.
+pub fn configured_detector(
+    mode: &fl_contracts::generated::FilterSoundMode,
+    mut facts: EnvironmentFacts,
+) -> (DetectorDecision, Option<&'static str>) {
+    use fl_contracts::generated::FilterSoundMode;
+    match mode {
+        FilterSoundMode::Off => return (DetectorDecision::Unavailable, None),
+        FilterSoundMode::Oplock => facts.cloud = Probe::Failed,
+        FilterSoundMode::Cloudfiles => facts.oplock = Probe::Failed,
+        FilterSoundMode::Auto => {}
+    }
+    let choice = select_detector(&facts);
+    let problem = match (mode, choice) {
+        (FilterSoundMode::Oplock, DetectorDecision::Oplock { .. }) => None,
+        _ => choice.problem(),
+    };
+    (choice, problem)
+}
+
 pub fn select_detector(f: &EnvironmentFacts) -> DetectorDecision {
     use DetectorDecision::*;
     if !f.sound_access {
         return Unavailable;
     }
     // A read-only game folder prevents publication, not observation of an existing filter.
-    let (reason, remedy) = if !f.ntfs {
+    let (reason, remedy) = if !f.ntfs || f.cloud_volume_unsupported {
         ("unsupported_volume", "choose_folder")
     } else if !f.windows_supported || !f.cloud_library || !f.driver_running || f.driver_disabled {
         ("service_unavailable", "recheck")
@@ -166,3 +188,33 @@ impl<T> ProbeClassifier<T> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod configured_tests {
+    use super::*;
+    use fl_contracts::generated::FilterSoundMode;
+
+    #[test]
+    fn only_automatic_oplock_is_a_fallback() {
+        let facts = EnvironmentFacts {
+            sound_access: true,
+            oplock: Probe::Detected,
+            ..Default::default()
+        };
+        let (auto, issue) = configured_detector(&FilterSoundMode::Auto, facts);
+        assert!(matches!(auto, DetectorDecision::Oplock { .. }));
+        assert_eq!(issue, Some("source.fallback_oplock"));
+        assert_eq!(
+            configured_detector(&FilterSoundMode::Oplock, facts),
+            (auto, None)
+        );
+        assert_eq!(
+            configured_detector(&FilterSoundMode::Off, facts),
+            (DetectorDecision::Unavailable, None)
+        );
+        assert_eq!(
+            configured_detector(&FilterSoundMode::Cloudfiles, facts),
+            (DetectorDecision::Unavailable, Some("source.no_detector"))
+        );
+    }
+}

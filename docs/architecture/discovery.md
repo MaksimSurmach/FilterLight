@@ -122,7 +122,7 @@ All candidates require dependency review and audits. Windows Home Assistant disc
   target bindings, deliberate ignores and versioned secret references.
   Keep transient observations in memory and discard raw packets after
   normalization. Exclude credentials, private advertisements and full
-  network identifiers from diagnostic exports.
+  network identifiers from local diagnostic history.
 - Keep the dashboard loopback-only and separate from discovery. Explicitly
   configured cloud connections follow their own endpoint and trust policy.
   A cloud-only plugin must not start LAN discovery.

@@ -7,10 +7,11 @@ use fl_contracts::{ContractValidator, SchemaValidator};
 use fl_domain::{
     action::{
         ActionDescriptor, ActionPlugin, ActionResult, Connection, Delivery, Execution,
-        ExecutionKind, ExecutionOutcome, PluginFuture, PluginManifest, Probe, ProbeResult,
-        SchemaDocument, SetupContext, ValidateContext, Validation,
+        ExecutionCompletion, ExecutionKind, ExecutionOutcome, FaultKind, PluginFault, PluginFuture,
+        PluginManifest, Probe, ProbeResult, SchemaDocument, SetupContext, TargetHandle,
+        ValidateContext, Validation,
     },
-    ids::{ActionId, PluginId, SessionId},
+    ids::{ActionId, PluginId, SessionId, TargetId},
 };
 use fl_engine::{
     core_loop::Message,
@@ -1424,4 +1425,78 @@ fn manifest_and_validation_views_reuse_registered_contracts_and_secret_reference
     let mut invalid = target;
     invalid["secrets"]["token"] = json!("plaintext rejected");
     assert!(validation(&invalid).is_none());
+}
+
+#[test]
+fn invalid_scheduled_batch_drops_the_run_and_reports_the_invariant() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        let run = traces::fixture_run(RunState::Scheduled(vec![]));
+        let id = run.context.run_id;
+        harness
+            .app
+            .dispatch_run(run, &stamp(harness.clock.utc_now()), Mode::Live, false);
+        let trace = harness.app.run(id).unwrap();
+        assert_eq!(trace["summary"]["state"], "Dropped");
+        assert_eq!(trace["steps"][2]["reason"], "core.invariant_failed");
+        assert_eq!(trace["intents"], json!([]));
+        assert!(
+            harness
+                .app
+                .problems()
+                .any(|issue| (issue.code, issue.severity) == CORE_INVARIANT_FAILED)
+        );
+    });
+}
+
+#[test]
+fn unexpected_worker_shutdown_during_retirement_reports_an_invariant() {
+    pause(async {
+        let mut harness = Harness::new(false);
+        harness.configure(&document(1, false, false), 1);
+        harness.drain().await;
+        let target = harness.app.scheduling.targets[&TargetId("fixture".into())]
+            .handle
+            .clone();
+        // Simulate the worker shutting down ahead of its owning actor.
+        let events = harness.app.plugins.begin_shutdown();
+        harness.app.handle(events.into_iter().map(Work::Event));
+        harness.app.retire_target(target);
+        assert!(
+            harness
+                .app
+                .problems()
+                .any(|issue| (issue.code, issue.severity) == CORE_INVARIANT_FAILED)
+        );
+    });
+}
+
+#[test]
+fn unchanged_targets_refresh_after_a_wall_clock_step() {
+    struct WallClock(u64);
+    impl Clock for WallClock {
+        fn now(&self) -> MonoTime {
+            MonoTime::default()
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + Duration::from_secs(self.0)
+        }
+    }
+
+    pause(async {
+        let mut h = Harness::new(false);
+        h.configure(&document(7, false, false), 3);
+        h.drain().await;
+        let mut cache = DashboardCache::default();
+        h.app.clock = Arc::new(WallClock(3600));
+        let initial = h.app.dashboard_changes(50, &mut cache, &Value::Null);
+        let unchanged = h.app.dashboard_changes(50, &mut cache, &initial);
+        assert!(unchanged.get("targets").is_none());
+        for seconds in [7200, 3600] {
+            h.app.clock = Arc::new(WallClock(seconds));
+            let changed = h.app.dashboard_changes(50, &mut cache, &initial);
+            assert!(changed["targets"].is_array());
+            assert_eq!(changed["targets"], h.app.snapshot()["targets"]);
+        }
+    });
 }

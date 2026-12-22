@@ -39,14 +39,26 @@ public sealed class CloudSourceTests : IDisposable
         internal int Registers;
         internal bool Fail;
         internal bool RejectDisconnect;
-        public RootState Inspect(CloudRoot root) => State;
+        internal int Inspections;
+        internal int Prepared;
+        internal RootState AfterRegistration = RootState.Owned;
+        internal RootState AfterPreparation = RootState.Owned;
+        public RootState Inspect(CloudRoot root)
+        {
+            Inspections++;
+            return State;
+        }
         public void Register(CloudRoot root)
         {
             Registers++;
             if (Fail) throw new IOException();
-            State = RootState.Owned;
+            State = AfterRegistration;
         }
-        public long Prepare(CloudRoot root, CloudSound sound) => 21;
+        public long PrepareVerified(CloudRoot root, CloudSound sound)
+        {
+            State = AfterPreparation;
+            return 21 + Prepared++;
+        }
         public IDisposable Connect(CloudRoot root, Action<CloudNotification> receive, Action failure)
         {
             Emit = receive;
@@ -60,6 +72,52 @@ public sealed class CloudSourceTests : IDisposable
                 owner.Emit = null;
             }
         }
+    }
+
+    [Fact]
+    public async Task EmptySoundSetCannotConnectWithoutOwnershipCheck()
+    {
+        var api = new Fake();
+        await using var source = new CloudSource(Root(), _ => Assert.Fail(), api);
+        Assert.Equal(CloudStatus.Unavailable, await source.StartAsync([], 1, TestContext.Current.CancellationToken));
+        Assert.Null(api.Emit);
+    }
+
+    [Theory]
+    [InlineData(RootState.Owned, 1, 0)]
+    [InlineData(RootState.Missing, 2, 1)]
+    public async Task SingleProbeChecksOwnershipAgainOnlyAfterRegistration(RootState state, int inspections, int registrations)
+    {
+        var api = new Fake { State = state };
+        await using var source = new CloudSource(Root(), _ => Assert.Fail(), api);
+        Assert.Equal(CloudStatus.Running, await source.StartAsync(Sounds, 1, TestContext.Current.CancellationToken));
+        Assert.Equal(inspections, api.Inspections);
+        Assert.Equal(registrations, api.Registers);
+        Assert.Equal(1, api.Prepared);
+    }
+
+    [Fact]
+    public async Task UnconfirmedRegistrationNeverPreparesOrConnects()
+    {
+        var api = new Fake { State = RootState.Missing, AfterRegistration = RootState.Foreign };
+        await using var source = new CloudSource(Root(), _ => Assert.Fail(), api);
+        Assert.Equal(CloudStatus.ForeignRoot, await source.StartAsync(Sounds, 1, TestContext.Current.CancellationToken));
+        Assert.Equal(0, api.Prepared);
+        Assert.Null(api.Emit);
+    }
+
+    [Theory]
+    [InlineData(RootState.Foreign, CloudStatus.ForeignRoot)]
+    [InlineData(RootState.Missing, CloudStatus.RootMissing)]
+    public async Task OwnershipLossBetweenSoundsStopsPreparation(RootState state, CloudStatus expected)
+    {
+        var api = new Fake { AfterPreparation = state };
+        await using var source = new CloudSource(Root(), _ => Assert.Fail(), api);
+        CloudSound[] sounds = [Sounds[0], new("second.wav", "second")];
+        Assert.Equal(expected, await source.StartAsync(sounds, 1, TestContext.Current.CancellationToken));
+        Assert.Equal(0, api.Registers);
+        Assert.Equal(1, api.Prepared);
+        Assert.Null(api.Emit);
     }
 
     [Fact]

@@ -1,14 +1,7 @@
 // @vitest-environment happy-dom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "../App";
-import { decodeResult } from "../api/contracts";
 import { MemoryCore } from "../testing/memory-core";
 
 afterEach(cleanup);
@@ -22,7 +15,7 @@ test("preferences reject invalid health thresholds and preserve unrelated config
   const original = structuredClone(core.config);
   render(<App client={core} />);
   click("Settings");
-  click("Preferences");
+  click("Notifications and timeouts");
   await screen.findByLabelText("Preferred dashboard port");
   change("Degraded after failures", "10");
   change("Unavailable after failures", "3");
@@ -30,7 +23,9 @@ test("preferences reject invalid health thresholds and preserve unrelated config
   await screen.findByText(/Unavailable must be at least/);
   expect(core.config).toEqual(original);
   change("Unavailable after failures", "12");
+  click("General and games");
   change("Preferred dashboard port", "55541");
+  click("Diagnostics and activity");
   change("Detail level", "warn");
   click("Save preferences");
   await screen.findByText(/Preferences saved/);
@@ -66,38 +61,33 @@ test("status scopes detector commands to the game and requires confirmation for 
     method: "filters.regenerate",
     params: { game: "poe1" },
   });
-  click("Export diagnostics");
-  await waitFor(() =>
-    expect(
-      screen.getByLabelText<HTMLTextAreaElement>("Redacted diagnostics").value,
-    ).not.toContain("private test chat"),
-  );
+  expect(
+    screen.queryByRole("button", { name: "Export diagnostics" }),
+  ).toBeNull();
 });
-test("diagnostics exclude unknown fields, event content, paths, usernames and credential-shaped codes", () => {
-  const exported = decodeResult("diagnostics.export", {
-    revision: 3,
-    configRevision: 4,
-    mode: "Live",
-    metrics: { droppedSourceObservations: 7 },
-    problems: [
-      {
-        code: "secret://targets/device",
-        severity: "Error",
-        occurrences: 2,
-        details: {
-          token: "fixture",
-          name: "PrivateName",
-          chat: "private message",
-        },
-      },
-    ],
-    path: "C:/Users/PrivateName",
+
+test("sound folder can be pinned and reset to automatic without losing the published root", async () => {
+  const core = new MemoryCore(true);
+  render(<App client={core} />);
+  click("Settings");
+  await screen.findByLabelText("Sound folder");
+  const previous = core.config.sources?.poe1?.soundsDir;
+  change("Sound folder", "relative");
+  click("Save preferences");
+  await screen.findByText(/Choose a writable local folder/);
+  expect(core.config.sources?.poe1?.soundsDir).toBe(previous);
+  click("Find folders");
+  fireEvent.click(await screen.findByText("D:\\Sounds"));
+  click("Save preferences");
+  await screen.findByText(/Regenerate the filter copy/);
+  expect(core.config.sources?.poe1).toMatchObject({
+    soundsDir: "D:\\Sounds",
+    previousSoundsDir: "C:\\Old",
+    filterSound: { mode: "auto" },
   });
-  expect(JSON.parse(exported)).toEqual({
-    revision: 3,
-    configRevision: 4,
-    mode: "Live",
-    droppedSourceObservations: 7,
-    problems: [{ code: "Unknown", severity: "Error", occurrences: 2 }],
-  });
+  click("Automatic");
+  click("Save preferences");
+  await screen.findByText(/Regenerate the filter copy/);
+  expect(core.config.sources?.poe1?.soundsDir).toBeUndefined();
+  expect(core.config.sources?.poe1?.previousSoundsDir).toBe("C:\\Old");
 });

@@ -24,6 +24,10 @@ pub struct FilterDocument<'input> {
 }
 
 impl<'input> FilterDocument<'input> {
+    pub fn checksum(&self) -> [u8; 32] {
+        self.checksum
+    }
+
     pub fn blocks(&self) -> &[FilterBlock<'input>] {
         &self.blocks
     }
@@ -42,6 +46,7 @@ pub struct FilterBlock<'input> {
     pub(super) ambiguous: bool,
     pub(super) start: usize,
     pub(super) selectors: [Option<Selector<'input>>; 2],
+    pub(super) colors: [Option<[u8; 4]>; 3],
     pub(super) condition_count: usize,
     pub(super) criteria: Criteria<'input>,
     kind: BlockKind,
@@ -114,6 +119,7 @@ impl<'input> BlockBuilder<'input> {
                 ambiguous: false,
                 start,
                 selectors: [None, None],
+                colors: [None; 3],
                 condition_count: 0,
                 criteria: Criteria::default(),
                 kind,
@@ -142,6 +148,16 @@ impl<'input> BlockBuilder<'input> {
     }
 
     fn observe_condition(&mut self, command: &str, args: &[Token<'input>], offset: usize) {
+        let slot = match command {
+            "SetTextColor" => Some(0),
+            "SetBackgroundColor" => Some(1),
+            "SetBorderColor" => Some(2),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            self.block.colors[slot] = explicit_color(args);
+            return;
+        }
         if command == "Continue" || is_action(command) {
             return;
         }
@@ -309,6 +325,17 @@ fn parse_selector<'input>(
         values.push(SelectorValue { raw, name });
     }
     Some(Selector::new(kind, exact, span, values))
+}
+
+fn explicit_color(args: &[Token<'_>]) -> Option<[u8; 4]> {
+    if !(3..=4).contains(&args.len()) {
+        return None;
+    }
+    let mut rgba = [255; 4];
+    for (channel, arg) in rgba.iter_mut().zip(args) {
+        *channel = arg.text.parse().ok()?;
+    }
+    Some(rgba)
 }
 
 fn is_action(command: &str) -> bool {

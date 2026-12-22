@@ -162,15 +162,6 @@ export class MemoryCore implements CoreClient {
   private handle(method: RpcMethod, params: unknown): unknown {
     if (!isRecord(params)) throw new RpcError("rpc.invalid_params");
     switch (method) {
-      case "diagnostics.export":
-        return {
-          revision: 1,
-          configRevision: this.config.revision,
-          mode: "LogOnly",
-          metrics: { droppedSourceObservations: 0 },
-          problems: [],
-          private: "private test chat",
-        };
       case "core.hello":
         return { apiVersion: "1.0.0", capabilities: Object.keys(decoders) };
       case "status.subscribe":
@@ -241,6 +232,16 @@ export class MemoryCore implements CoreClient {
       }
       case "games.discover":
         return this.gameDiscovery;
+      case "sounds.folders":
+        return {
+          active: "C:\\Old",
+          folders: [
+            {
+              path: params.path ?? "D:\\Sounds",
+              status: params.path === "relative" ? "unavailable" : "candidate",
+            },
+          ],
+        };
       case "filters.inspect":
         if (params.game !== "poe1" && params.game !== "poe2")
           throw new RpcError("rpc.invalid_params", ["/game"]);

@@ -43,7 +43,7 @@ when the core accepts a matching generation.
 Dashboard subscriptions include the latest 50 summaries. Fetch a detailed
 trace with `runs.get`. A status revision advances only when visible data
 changes. UI credentials, request parameters and file contents are excluded
-from the diagnostic export.
+from local diagnostic history.
 
 Sound uploads are scoped to one caller and expire after 60 seconds of
 inactivity. At most four can be staged at once. The server requires contiguous

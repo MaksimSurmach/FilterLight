@@ -1,72 +1,7 @@
 use super::*;
-use fl_domain::diagnostics::{Recovery, Remedy};
-use fl_engine::{notifications::NotificationSettings, problems::Observation};
+use fl_engine::notifications::NotificationSettings;
 use fl_rpc::bootstrap::{flag, text};
-
-#[derive(Clone, Copy)]
-enum HostProblem {
-    WebviewUnavailable,
-    EventLogUnavailable,
-    CoreUnresponsive,
-    UiBindFailed,
-    UiSetupUnavailable,
-}
-
-impl HostProblem {
-    fn parse(name: &str) -> Result<Self> {
-        match name {
-            "webviewUnavailable" => Ok(Self::WebviewUnavailable),
-            "eventLogUnavailable" => Ok(Self::EventLogUnavailable),
-            "coreUnresponsive" => Ok(Self::CoreUnresponsive),
-            "uiBindFailed" => Ok(Self::UiBindFailed),
-            "uiSetupUnavailable" => Ok(Self::UiSetupUnavailable),
-            _ => Err(Fault::Invalid),
-        }
-    }
-
-    fn observation(self) -> Observation {
-        let (code, severity, subject, remedy) = match self {
-            Self::WebviewUnavailable => (
-                "host.webview_unavailable",
-                Severity::Warning,
-                Subject::Host,
-                Remedy::OpenSettings,
-            ),
-            Self::EventLogUnavailable => (
-                "host.event_log_unavailable",
-                Severity::Warning,
-                Subject::Host,
-                Remedy::Retry,
-            ),
-            Self::CoreUnresponsive => (
-                "core.unresponsive",
-                Severity::Critical,
-                Subject::Core,
-                Remedy::Restart,
-            ),
-            Self::UiBindFailed => (
-                "ui.bind_failed",
-                Severity::Error,
-                Subject::WebServer,
-                Remedy::Retry,
-            ),
-            Self::UiSetupUnavailable => (
-                "ui.setup_unavailable",
-                Severity::Critical,
-                Subject::WebServer,
-                Remedy::Retry,
-            ),
-        };
-        let mut observation = Observation::new((ProblemCode(code), severity), subject);
-        observation.recovery = match self {
-            Self::CoreUnresponsive => Recovery::AfterRestart,
-            _ => Recovery::AfterUserAction,
-        };
-        observation.actions = vec![remedy, Remedy::CopyDiagnostics];
-        observation
-    }
-}
-
+use fl_runtime::application::HostProblem;
 impl<C: Send + 'static> Bootstrap<C> {
     pub(super) fn notification_poll(&mut self, params: &Value) -> Result<Value> {
         let fields = params.as_object().ok_or(Fault::Invalid)?;
@@ -106,7 +41,9 @@ impl<C: Send + 'static> Bootstrap<C> {
         if !params.as_object().is_some_and(|fields| fields.len() == 2) {
             return Err(Fault::Invalid);
         }
-        let observation = HostProblem::parse(text(params, "kind")?)?.observation();
+        let observation = HostProblem::parse(text(params, "kind")?)
+            .ok_or(Fault::Invalid)?
+            .observation();
         self.app
             .report_host_problem(observation, flag(params, "active")?)
             .map_err(|_| Fault::Unavailable)?;

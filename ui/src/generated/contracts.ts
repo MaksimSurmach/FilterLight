@@ -254,6 +254,7 @@ export interface GameSourceConfig {
   clientLog?: ClientLog;
   filterSound?: FilterSound;
   logPollMs?: number;
+  previousSoundsDir?: string;
   processPollMs?: number;
   soundsDir?: string;
 }
@@ -494,8 +495,7 @@ export type ActionKind =
   | "SelectFolder"
   | "RegenerateFilter"
   | "ReplaceSecret"
-  | "Restart"
-  | "CopyDiagnostics";
+  | "Restart";
 
 export type Lifecycle = "Active" | "Resolved";
 
@@ -1002,6 +1002,7 @@ export interface InspectedRule {
 }
 
 export interface CoverageBranch {
+  appearance?: string;
   audio: string;
   audioKey: string;
   blockId: string;
@@ -1064,7 +1065,7 @@ export type HaLoginFailure =
 
 export interface HaScan {
   servers?: NetworkServer[];
-  status?: Status;
+  status?: HaScanStatus;
   urls: string[];
 }
 
@@ -1077,7 +1078,7 @@ export interface NetworkServer {
 
 export type Service = "ha" | "wled" | "hue";
 
-export type Status = "ok" | "noNetwork" | "unavailable" | "empty";
+export type HaScanStatus = "ok" | "noNetwork" | "unavailable" | "empty";
 
 export interface HelloResult {
   apiVersion: string;
@@ -1170,6 +1171,24 @@ export interface Data {
   [property: string]: unknown;
 }
 
+export interface SoundFolderResult {
+  active?: string;
+  folders: SoundFolderOption[];
+}
+
+export interface SoundFolderOption {
+  path: string;
+  status: FolderStatus;
+}
+
+export type FolderStatus =
+  | "candidate"
+  | "oplock"
+  | "unavailable"
+  | "sync_root"
+  | "unsupported_volume"
+  | "unknown";
+
 /**
  * Exact v1 method names eligible for authenticated UI dispatch. Capability and
  * authorization checks still apply.
@@ -1195,6 +1214,7 @@ export type UIMethod =
   | "games.discover"
   | "filters.generate"
   | "filters.regenerate"
+  | "sounds.folders"
   | "sounds.import"
   | "sounds.upload.begin"
   | "sounds.upload.chunk"
@@ -1213,8 +1233,7 @@ export type UIMethod =
   | "runs.get"
   | "tests.feedback"
   | "secrets.set"
-  | "secrets.delete"
-  | "diagnostics.export";
+  | "secrets.delete";
 
 export interface SchemaTypes {
   "https://filterlight.local/schemas/config/config-document.schema.json": ConfigDocument;
@@ -1244,5 +1263,6 @@ export interface SchemaTypes {
   "https://filterlight.local/schemas/rpc/operation.schema.json": OperationReceipt;
   "https://filterlight.local/schemas/rpc/request.schema.json": RPCRequest;
   "https://filterlight.local/schemas/rpc/response.schema.json": RPCResponse;
+  "https://filterlight.local/schemas/rpc/sound-folders.schema.json": SoundFolderResult;
   "https://filterlight.local/schemas/rpc/ui-method.schema.json": UIMethod;
 }

@@ -564,6 +564,9 @@ pub struct GameSourceConfig {
     pub log_poll_ms: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_sounds_dir: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub process_poll_ms: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -991,9 +994,6 @@ pub struct ProblemRemedy {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum ActionKind {
-    #[serde(rename = "CopyDiagnostics")]
-    CopyDiagnostics,
-
     #[serde(rename = "OpenSettings")]
     OpenSettings,
 
@@ -2038,6 +2038,9 @@ pub struct InspectedRule {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageBranch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<String>,
+
     pub audio: String,
 
     pub audio_key: String,
@@ -2165,7 +2168,7 @@ pub struct HaScan {
     pub servers: Option<Vec<NetworkServer>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<Status>,
+    pub status: Option<HaScanStatus>,
 
     pub urls: Vec<String>,
 }
@@ -2194,7 +2197,7 @@ pub enum Service {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Status {
+pub enum HaScanStatus {
     Empty,
 
     #[serde(rename = "noNetwork")]
@@ -2389,6 +2392,39 @@ pub enum RpcResponseId {
     PurpleString(String),
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SoundFolderResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
+
+    pub folders: Vec<SoundFolderOption>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SoundFolderOption {
+    pub path: String,
+
+    pub status: FolderStatus,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderStatus {
+    Candidate,
+
+    Oplock,
+
+    #[serde(rename = "sync_root")]
+    SyncRoot,
+
+    Unavailable,
+
+    Unknown,
+
+    #[serde(rename = "unsupported_volume")]
+    UnsupportedVolume,
+}
+
 /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
 /// authorization checks still apply.
 #[derive(Clone, Serialize, Deserialize)]
@@ -2413,9 +2449,6 @@ pub enum UiMethod {
 
     #[serde(rename = "core.hello")]
     CoreHello,
-
-    #[serde(rename = "diagnostics.export")]
-    DiagnosticsExport,
 
     #[serde(rename = "discovery.scan")]
     DiscoveryScan,
@@ -2473,6 +2506,9 @@ pub enum UiMethod {
 
     #[serde(rename = "secrets.set")]
     SecretsSet,
+
+    #[serde(rename = "sounds.folders")]
+    SoundsFolders,
 
     #[serde(rename = "sounds.import")]
     SoundsImport,

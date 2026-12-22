@@ -43,7 +43,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             self.document["app"]["executionMode"] = json!("logOnly");
         }
         if !state.snapshot().isolated_pipelines().is_empty() {
-            self.problems.insert("config.invalid");
+            self.problems.configuration(ConfigProblem::Invalid);
         }
         self.generation.0 += 1;
         if self.generation.0 == 1 || self.deferred.is_some() {
@@ -68,7 +68,7 @@ impl<C: Send + 'static> Bootstrap<C> {
             )
             .map_err(|_| Fault::Startup)?;
         if let Some(problem) = decision.problem {
-            self.problems.insert(problem.diagnostic().0.0);
+            self.problems.configuration(problem);
         }
         self.state = Some(decision.state);
         self.activate(decision.pipelines)?;
@@ -81,7 +81,7 @@ impl<C: Send + 'static> Bootstrap<C> {
         "needsSetup":matches!(decision.origin,LoadOrigin::FirstRun|LoadOrigin::Setup) || doc["ui"]["wizardCompleted"]!=true,
         "revision":doc["revision"],"health":doc.get("health").cloned().unwrap_or(json!({})),"games":doc["games"],"sources":doc.get("sources").cloned().unwrap_or(json!({})),
         "filters":doc.get("filters").cloned().unwrap_or(json!({})),
-        "sounds":doc.get("sounds").cloned().unwrap_or(json!({})),"problems":self.problems}),
+        "sounds":doc.get("sounds").cloned().unwrap_or(json!({})),"problems":self.problems.codes().collect::<Vec<_>>()}),
         )
     }
     pub(super) fn patch(&mut self, p: &Value) -> Result<Value> {
@@ -176,8 +176,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                 .complete(&json!({"operationId":id,"outcome":"Indeterminate","primary":"failed"}))
                 .is_err()
             {
-                self.problems
-                    .insert(ConfigProblem::CommitUnknown.diagnostic().0.0);
+                self.problems.configuration(ConfigProblem::CommitUnknown);
             }
         }
     }
@@ -235,7 +234,7 @@ impl<C: Send + 'static> Bootstrap<C> {
         let decision = state.finish_commit(result);
         self.pending = None;
         if let Some(problem) = decision.problem() {
-            self.problems.insert(problem.diagnostic().0.0);
+            self.problems.configuration(problem);
         }
         let finished = !matches!(
             decision,
@@ -250,7 +249,7 @@ impl<C: Send + 'static> Bootstrap<C> {
                     ConfigProblem::WriteFailed,
                     ConfigProblem::DiskFull,
                 ] {
-                    self.problems.remove(issue.diagnostic().0.0);
+                    self.problems.clear(issue.diagnostic().0);
                 }
             }
             CommitDecision::ReadBack(command) => self.read_back(command),
@@ -259,9 +258,8 @@ impl<C: Send + 'static> Bootstrap<C> {
             }
             CommitDecision::NotCommitted => {
                 self.problems
-                    .remove(ConfigProblem::CommitUnknown.diagnostic().0.0);
-                self.problems
-                    .insert(ConfigProblem::WriteFailed.diagnostic().0.0);
+                    .clear(ConfigProblem::CommitUnknown.diagnostic().0);
+                self.problems.configuration(ConfigProblem::WriteFailed);
             }
             _ => {}
         }
@@ -279,6 +277,8 @@ impl<C: Send + 'static> Bootstrap<C> {
                 },
             ));
         }
-        Ok(json!({"revision":self.document["revision"],"problems":self.problems}))
+        Ok(
+            json!({"revision":self.document["revision"],"problems":self.problems.codes().collect::<Vec<_>>()}),
+        )
     }
 }

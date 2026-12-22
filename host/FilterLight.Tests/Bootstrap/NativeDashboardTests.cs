@@ -125,6 +125,7 @@ public sealed class NativeDashboardTests
             query = "Divine Orb",
             coverage = true,
             coverageOffset = 0,
+            includeAppearance = true,
         }, ct);
         var page = await WaitForOperationAsync(socket, detailed.GetProperty("operationId"u8).GetString()!, ct);
         AssertValid(validator, "rpc/filter-inspection", page);
@@ -208,6 +209,11 @@ public sealed class NativeDashboardTests
                     new { op = "add", path = "/filters", value = PerGame(new { source = new { kind = "local", path }, generatedName = "Test.filter", bindings = Array.Empty<object>() }) }
                 }
             });
+            var options = await Run("sounds.folders", new { game });
+            Assert.Equal(Path.Combine(root.FullName, game), options.GetProperty("folders"u8)[0].GetProperty("path"u8).GetString());
+            var invalid = await Run("sounds.folders", new { game, path = Path.Combine(root.FullName, "install", "sounds") });
+            Assert.Equal("unavailable", invalid.GetProperty("folders"u8)[0].GetProperty("status"u8).GetString());
+            Assert.False(Directory.Exists(Path.Combine(root.FullName, "install", "sounds")));
             var inspected = await Run("filters.inspect", new { game, path });
             var blockId = inspected.GetProperty("blocks"u8)[0].GetProperty("blockId"u8).GetString();
             await Run("config.patch", new
@@ -220,8 +226,9 @@ public sealed class NativeDashboardTests
                 // A local preview reads only an explicitly selected sibling, while generation
                 // remains bound to the committed source until a separate config change.
                 var strict = Path.Combine(folder, "Very Strict.filter");
-                await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n", ct);
-                var preview = await Run("filters.inspect", new { game, path = strict, coverage = true });
+                await File.WriteAllTextAsync(strict, "Hide\n    BaseType == \"Chaos Orb\"\n    SetBorderColor 255 0 0\n", ct);
+                var preview = await Run("filters.inspect", new { game, path = strict, coverage = true, includeAppearance = true });
+                Assert.Equal("-/-/#FF0000FF", preview.GetProperty("coverage"u8)[0].GetProperty("appearance"u8).GetString());
                 Assert.Equal("hidden", preview.GetProperty("coverage"u8)[0].GetProperty("reason"u8).GetString());
             }
             await Run("filters.generate", new { game });

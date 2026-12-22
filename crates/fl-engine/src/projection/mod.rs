@@ -53,7 +53,7 @@ impl ChainHealth {
         if self.overall == HealthState::Unavailable && active.is_none() {
             let mut observed = Observation::new(CORE_NO_WORKING_CHAINS, Subject::Core);
             observed.recovery = Recovery::Automatic;
-            observed.actions = vec![Remedy::OpenSettings, Remedy::CopyDiagnostics];
+            observed.actions = vec![Remedy::OpenSettings];
             registry.raise(observed, now, ids)?;
         }
 
@@ -79,16 +79,15 @@ pub struct TrayProblemView {
 
 /// The reliability portion of AppView. Composition supplies the other application domains.
 pub struct AppProblemView {
-    pub state: HealthState,
     pub severity: Option<Severity>,
     pub problems: Vec<Problem>,
 }
 
-impl AppProblemView {
-    pub fn tray(&self) -> TrayProblemView {
-        TrayProblemView {
-            severity: self.severity,
-            active_problems: self.problems.len(),
+impl TrayProblemView {
+    pub fn from_registry(registry: &ProblemRegistry) -> Self {
+        Self {
+            severity: registry.active().map(|problem| problem.severity).max(),
+            active_problems: registry.active().len(),
         }
     }
 }
@@ -147,7 +146,7 @@ impl DependencyIndex {
         }
     }
 
-    pub fn project(&self, health: &ChainHealth, registry: &ProblemRegistry) -> AppProblemView {
+    pub fn project(&self, registry: &ProblemRegistry) -> AppProblemView {
         let active: BTreeMap<_, _> = registry
             .active()
             .map(|problem| (problem.id, problem))
@@ -158,7 +157,7 @@ impl DependencyIndex {
                 impact
                     .entry(problem.id)
                     .or_default()
-                    .extend(health.pipelines.keys().cloned());
+                    .extend(self.chains.iter().map(|chain| chain.pipeline.clone()));
             }
             let Some(dependents) = self.dependents.get(&problem.subject) else {
                 continue;
@@ -177,7 +176,7 @@ impl DependencyIndex {
             }
         }
 
-        let severity = active.values().map(|problem| problem.severity).max();
+        let severity = TrayProblemView::from_registry(registry).severity;
         let problems = active
             .into_values()
             .map(|problem| {
@@ -189,11 +188,7 @@ impl DependencyIndex {
             })
             .collect();
 
-        AppProblemView {
-            state: health.overall,
-            severity,
-            problems,
-        }
+        AppProblemView { severity, problems }
     }
 }
 

@@ -86,7 +86,8 @@ Acknowledgement or resolution suppresses deferred episodes as applicable.
 Try loopback port 55505, then 55506–55515, then a system-assigned port. Use
 the system browser with a fresh one-time launch code when WebView2 is
 unavailable. If binding fails, an already configured application can keep
-working and offer retry and diagnostics from the tray. A first run with no
+working and offer a retry from the tray. The tray counts local history and
+command failures and keeps their localized details available until recovery. A first run with no
 available setup interface uses the native emergency dialog. The host also
 handles missing or incompatible core binaries and unresponsive core shutdown.
 An independent watchdog stops observation producers and offers recovery.
@@ -153,6 +154,17 @@ interpretation only to verified formats.
 
 ### Source readiness and native I/O
 
+- Auto is the default for each game. During generation, try Cloud Files in
+  the per-game local app data folder, then the user profile if on a different
+  drive, then FilterLight/sounds/<game> under the confirmed My Games folder.
+  A configured soundsDir pins the location. Check the actual volume even on
+  NTFS. A sync-root query returning ERROR_INVALID_FUNCTION disqualifies that
+  location for Cloud Files without changing drivers or requesting elevation.
+  Probe Oplock only after all eligible Cloud Files locations fail. Explicit
+  detector modes remain strict. Provisional checks do not change live health.
+  On restart, follow the verified publication journal and generation marker.
+  A change of directory or file layout requires a new filter generation.
+  previousSoundsDir is a lookup hint only and never authorizes replacement.
 - At startup, prefer Cloud Files after checking CldFlt, the platform API,
   NTFS, path ownership, registration and a separate known-PID open of the
   owned probe file. The probe has a two-second deadline and never enters a

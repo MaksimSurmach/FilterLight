@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
 using FilterLight.Host.Bootstrap;
@@ -31,7 +30,6 @@ internal static class Emergency
     internal static bool Show(string text, string action)
     {
         var retry = new TaskDialogButton(action);
-        var copy = new TaskDialogButton("Copy report");
         var exit = new TaskDialogButton("Exit");
         var page = new TaskDialogPage
         {
@@ -39,26 +37,11 @@ internal static class Emergency
             Heading = "FilterLight needs attention",
             Text = text,
             Icon = TaskDialogIcon.Error,
-            Buttons = { retry, copy, exit },
+            Buttons = { retry, exit },
             DefaultButton = exit,
             AllowCancel = true,
         };
-        while (true)
-        {
-            var result = TaskDialog.ShowDialog(page);
-            if (result != copy) return result == retry;
-            Copy(text);
-        }
-    }
-
-    internal static void Copy(string text)
-    {
-        try { Clipboard.SetText(text); }
-        catch (ExternalException)
-        {
-            MessageBox.Show(text, "FilterLight — Copy failed. Press Ctrl+C to copy this report.",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
+        return TaskDialog.ShowDialog(page) == retry;
     }
 
     internal static Drop? ConfirmDrop(Drop[] options)

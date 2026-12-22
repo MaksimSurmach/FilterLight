@@ -66,13 +66,12 @@ impl<C: Send + 'static> Application<C> {
                 "name": event.view["name"],
             })
         });
-        let count = self.problems.active().len();
-        let worst = self.problems.active().map(|episode| episode.severity).max();
+        let tray = fl_engine::projection::TrayProblemView::from_registry(&self.problems);
         json!({
             "gameFullscreen": game_fullscreen,
             "tray": {
-                "count": count,
-                "severity": worst.map(|severity| format!("{severity:?}")),
+                "count": tray.active_problems,
+                "severity": tray.severity.map(|severity| format!("{severity:?}")),
                 "mode": format!("{:?}", self.modes.current()),
                 "games": games,
                 "latestEvent": latest_event,

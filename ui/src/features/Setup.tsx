@@ -19,6 +19,7 @@ import {
 } from "./configuration";
 import { type GameChoice, GameFinder } from "./GameFinder";
 import { PatchSuggestions } from "./PatchSuggestions";
+import { readCoverage } from "./scenario-coverage";
 
 type Props = {
   actions: ConfigActions;
@@ -208,27 +209,8 @@ export function Setup({
 
   async function compareBindings() {
     setReuse(false);
-    async function read(selected: string, expected?: string) {
-      const rows: CoverageBranch[] = [];
-      let offset = 0;
-      let digest = expected;
-      for (let count = 0; count < 64; count++) {
-        const current = await actions.client.call("filters.inspect", {
-          game,
-          path: selected,
-          coverage: true,
-          coverageOffset: offset,
-        });
-        digest ??= current.sourceSha256;
-        if (!digest || current.sourceSha256 !== digest || !current.coverage)
-          return undefined;
-        rows.push(...current.coverage);
-        if (current.nextCoverageOffset === undefined) return rows;
-        if (current.nextCoverageOffset <= offset) break;
-        offset = current.nextCoverageOffset;
-      }
-      return undefined;
-    }
+    const read = async (path: string, expected?: string) =>
+      (await readCoverage(actions.client, game, path, expected))?.rows;
     const rows = await read(path, inspection?.sourceSha256);
     if (!rows)
       return "The source changed or the comparison limit was reached. Inspect again or select rules manually.";

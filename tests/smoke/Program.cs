@@ -3,6 +3,7 @@ using System.Text.Json;
 using FilterLight.Host.Bootstrap;
 using FilterLight.Interop;
 using FilterLight.Platform.Audio;
+using FilterLight.Platform.Filters;
 using FilterLight.Platform.Probes;
 using FilterLight.Platform.Storage;
 
@@ -16,6 +17,39 @@ internal static class Program
     private const int MeasuredCycles = 16;
     private const int HandleAllowance = 3;
     private const int SampleWorkers = 6;
+    private const int FixtureRevision = 1;
+
+    private sealed class TimedProbe : IEnvironmentProbe
+    {
+        private readonly EnvironmentProbe probe = new();
+
+        public async Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var facts = await probe.InspectAsync(paths, ct);
+            Console.WriteLine($"Environment {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms {facts}");
+            return facts;
+        }
+
+        public async Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound sound, CancellationToken ct)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var result = await probe.ProbeOpenAsync(kind, sound, ct);
+            Console.WriteLine($"Probe {kind} {result.Outcome} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
+            return result;
+        }
+
+        public Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>
+            probe.CheckFilterAsync(publisher, game, ct);
+    }
+
+    // Normal startup only reopens an existing generation. Explicitly publish
+    // the disposable fixture's first copy through the production adapter.
+    private sealed class FirstPublication(WindowsGameSources sources) : IGameSources
+    {
+        public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
+            sources.ReplaceAsync(game, generation, FixtureRevision, publish: true, rpc, ct);
+    }
 
     private static Task<int> Main(string[] args) =>
         args is ["--reader", var root, var token, var game] ? Task.FromResult(ReadOwnedSound(root, token, game)) : RunFixtureAsync(args);
@@ -118,7 +152,7 @@ internal static class Program
             var config = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 schemaVersion = 1,
-                revision = 1,
+                revision = FixtureRevision,
                 commitId = "fixture",
                 games = new Dictionary<string, object> { [game] = new { enabled = true, installPath = install, myGamesPath = games } },
                 sources = new Dictionary<string, object> { [game] = new { filterSound = new { mode }, soundsDir = sounds, clientLog = new { enabled = false }, checkGameSettings = false } },
@@ -149,7 +183,8 @@ internal static class Program
             {
                 var phase = warmupCycles == 0 ? "warm-up" : "measured";
                 Console.WriteLine($"Starting {mode} {phase} cycle {cycle + 1}");
-                var sources = new WindowsGameSources(new EnvironmentProbe(), new AudioImporter(), root);
+                var adapter = new WindowsGameSources(new TimedProbe(), new AudioImporter(), root);
+                IGameSources sources = cycle == 0 ? new FirstPublication(adapter) : adapter;
                 CoreClient? core = null;
                 await using (var host = new HostApplication(callback => core = new CoreClient(callback), store, secrets, sources, root, _ => facts))
                 {

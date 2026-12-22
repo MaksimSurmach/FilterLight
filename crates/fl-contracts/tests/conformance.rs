@@ -57,6 +57,9 @@ fn reserialize(
         "rpc/filter-inspection" => {
             typed::<fl_contracts::generated::FilterRulePage>(id, value, registry)
         }
+        "rpc/sound-folders" => {
+            typed::<fl_contracts::generated::SoundFolderResult>(id, value, registry)
+        }
         "rpc/game-discovery" => {
             typed::<fl_contracts::generated::GameDiscoveryResult>(id, value, registry)
         }

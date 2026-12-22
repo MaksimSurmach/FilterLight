@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { MemoryCore } from "../testing/memory-core";
 import { AutomationList } from "./AutomationList";
 
@@ -30,10 +30,17 @@ test("button-only draft edits require confirmation before a list operation", () 
       }}
     />,
   );
+  click(core.config.pipelines[0].name);
+  fireEvent.click(screen.getByText(/Advanced rules/));
   click("Add IF");
-  click("Duplicate pipeline");
-  expect(screen.getByText("Unsaved edits will be discarded.")).toBeTruthy();
-  click("Cancel");
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  click("All scenarios");
+  expect(confirm).toHaveBeenCalledWith("Discard unsaved scenario changes?");
+  expect(screen.getAllByLabelText("Condition").length).toBeGreaterThan(0);
+  click("All scenarios");
+  vi.unstubAllGlobals();
+  expect(screen.getByLabelText("Search pipelines")).toBeTruthy();
   expect(core.calls.some((c) => c.method === "config.patch")).toBe(false);
 });
 function show(core: MemoryCore, kind: "pipelines" | "targets") {

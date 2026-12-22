@@ -10,6 +10,12 @@ using Xunit;
 
 namespace FilterLight.Tests.CloudFiles;
 
+// These tests launch the production apphost with short OS probe deadlines.
+// Keep competing fixture processes out of that window without relaxing the deadlines.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class NativeDetectorGroup;
+
+[Collection<NativeDetectorGroup>]
 public sealed class NativeCloudTests(ITestOutputHelper log)
 {
     [Fact]
@@ -105,7 +111,7 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
         var token = TestContext.Current.CancellationToken;
         try
         {
-            Assert.True(SyncRootQuery.IsOutside(folder.FullName, token));
+            Assert.Equal(Platform.Probes.CloudLocation.Outside, SyncRootQuery.Location(folder.FullName, token));
             Assert.Throws<IOException>(() => SyncRootQuery.QueryDirectory("relative"));
             owned = CloudRoot.Open(folder.FullName, "poe1");
             var api = new WindowsCloudApi();
@@ -191,8 +197,8 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
             api.Register(owned);
             Assert.Equal(RootState.Owned, api.Inspect(owned));
             log.WriteLine("Temporary provider registration confirmed.");
-            var id = api.Prepare(owned, sound);
-            Assert.Equal(id, api.Prepare(owned, sound));
+            var id = owned.PrepareOwnedSound(api, sound);
+            Assert.Equal(id, owned.PrepareOwnedSound(api, sound));
             var opened = new TaskCompletionSource<CloudOpen>(TaskCreationOptions.RunContinuationsAsynchronously);
             int hostOpens = 0;
             await using var source = new CloudSource(owned, fact =>

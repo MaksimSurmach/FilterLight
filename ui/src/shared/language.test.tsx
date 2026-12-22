@@ -15,18 +15,34 @@ import { loaders, resolveLanguage } from "./language";
 afterEach(cleanup);
 
 test.each(Object.entries(loaders))(
-  "%s preserves every diagnostic parameter",
+  "%s preserves diagnostic and scenario parameters",
   async (locale, load) => {
     const pack: Readonly<Record<string, string>> = (await load()).default;
+    const reference = (await loaders.ru()).default;
+    expect(Object.keys(pack).sort()).toEqual(Object.keys(reference).sort());
     const parameters = (message: string) =>
       message.match(/\{[\w.-]+\}/g)?.sort() ?? [];
-    for (const { template } of Object.values(english.messages)) {
+    for (const template of [
+      ...Object.values(english.messages).map((entry) => entry.template),
+      ...Object.keys(reference).filter((key) => key.includes("{")),
+    ]) {
       const translated = pack[template];
       expect(translated, `${locale} ${template}`).toBeTruthy();
       expect(parameters(translated), template).toEqual(parameters(template));
     }
   },
 );
+
+test("recovery guidance describes the failure and restart", async () => {
+  const ru: Readonly<Record<string, string>> = (await loaders.ru()).default;
+  expect(ru[english.messages["core.invariant_failed"].template]).toBe(
+    "FilterLight обнаружил ошибку внутреннего состояния и остановил обработку событий. Перезапустите FilterLight.",
+  );
+  const pack: Readonly<Record<string, string>> = (await loaders.es()).default;
+  expect(pack[english.messages["core.invariant_failed"].template]).toBe(
+    "FilterLight detectó un error de estado interno y dejó de procesar eventos. Reinicie FilterLight.",
+  );
+});
 
 test("system preferences resolve by script, region and priority, with English as fallback", () => {
   expect(resolveLanguage("auto", ["it-IT", "zh-Hant-HK"])).toBe("zh-TW");
@@ -48,7 +64,7 @@ test("language changes on first run, survives reopening, and leaves user content
   unmount();
   render(<App client={core} />);
   await screen.findByRole("combobox", { name: "Язык" });
-  expect(screen.getByRole("button", { name: "Фильтры" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Сценарии" })).toBeDefined();
 });
 
 test("switches each bundled language without overwriting existing settings or a named target", async () => {

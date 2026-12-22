@@ -67,6 +67,7 @@ ui_methods! {
     FiltersInspect => "filters.inspect",
     FiltersGenerate => "filters.generate",
     FiltersRegenerate => "filters.regenerate",
+    SoundsFolders => "sounds.folders",
     SoundsImport => "sounds.import",
     SoundsUploadBegin => "sounds.upload.begin",
     SoundsUploadChunk => "sounds.upload.chunk",
@@ -84,7 +85,6 @@ ui_methods! {
     TestsFeedback => "tests.feedback",
     SecretsSet => "secrets.set",
     SecretsDelete => "secrets.delete",
-    DiagnosticsExport => "diagnostics.export",
 }
 
 macro_rules! host_methods {

@@ -9,6 +9,7 @@
     "domain/source-observation",
     "rpc/filter-inspection",
     "rpc/game-discovery",
+    "rpc/sound-folders",
     "rpc/ha-login",
     "rpc/ha-scan",
     "rpc/light-inventory",

@@ -3,10 +3,12 @@ using System.IO;
 using System.Threading.Tasks;
 using FilterLight.Platform.Probes;
 using FilterLight.Platform.Detectors.CloudFiles;
+using FilterLight.Tests.CloudFiles;
 using Xunit;
 
 namespace FilterLight.Tests.Probes;
 
+[Collection<NativeDetectorGroup>]
 public sealed class EnvironmentTests(ITestOutputHelper log)
 {
     [Fact]

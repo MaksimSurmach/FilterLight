@@ -197,7 +197,8 @@ impl<T: HaTransport + 'static> HomeAssistantPlugin<T> {
     }
 
     /// Run only after the user confirms the manually entered endpoint and token reference.
-    pub fn validate_connection(
+    #[cfg(test)]
+    fn validate_connection(
         &self,
         settings: ValidateContext,
         deadline: MonoTime,

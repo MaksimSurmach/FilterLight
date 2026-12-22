@@ -26,10 +26,10 @@ public sealed class PublishTests : IDisposable
     public PublishTests() => File.WriteAllText(Original, "Show");
     public void Dispose() => Directory.Delete(root, true);
 
-    private GenerationPlan Plan(string? input = null)
+    private GenerationPlan Plan(string? input = null, FilterPublisher? owner = null)
     {
         var id = Guid.NewGuid();
-        var directory = Publisher.SoundDirectory(id);
+        var directory = (owner ?? Publisher).SoundDirectory(id);
         var a = Path.Combine(directory, "a.wav");
         var b = Path.Combine(directory, "b.wav");
         var filter = Encoding.UTF8.GetBytes($"Show\n CustomAlertSound \"{a}\"\nShow\n CustomAlertSound \"{b}\"\n");
@@ -142,6 +142,18 @@ public sealed class PublishTests : IDisposable
             new TestSecrets(), new TestSources(order, announceDetector: true), root, _ => new TestProcesses("unused", "other"));
         await application.StartAsync(Token);
         using var rpc = new HostRpc(client!);
+        var standard = GameSettings.Read(settings, "poe1", root);
+        Assert.Equal("auto", standard.Mode);
+        var available = new FailedProbe(true, standard.Sounds);
+        var chooser = new WindowsGameSources(available, new AudioImporter(), root);
+        var automatic = await chooser.ChooseAsync(standard, 1, rpc, false, Token);
+        Assert.Equal("cloudfiles", automatic.Detector);
+        Assert.Equal(Path.Combine(root, "FilterLight", "sounds", "poe1"), automatic.Game.Sounds);
+        Assert.Equal(1, available.Count);
+        var manual = await chooser.ChooseAsync(standard with { ManualSounds = true }, 1, rpc, false, Token);
+        Assert.Equal("oplock", manual.Detector);
+        Assert.Equal(standard.Sounds, manual.Game.Sounds);
+        Assert.Equal(2, available.Count);
         var probe = new FailedProbe();
         var adapter = new WindowsGameSources(probe, new AudioImporter(), root);
         var game = GameSettings.Read(settings, "poe1", root) with { Sounds = root };
@@ -163,16 +175,33 @@ public sealed class PublishTests : IDisposable
         await application.StopAsync(TimeSpan.FromSeconds(5));
     }
 
-    private sealed class FailedProbe : IEnvironmentProbe
+    [Fact]
+    public async Task MovingSoundsRequiresTheVerifiedPreviousCopy()
+    {
+        await Publish();
+        var next = new FilterPublisher(GameId.Poe1, Path.Combine(root, "next"), Original, Destination, new AudioImporter())
+        { PreviousPublisher = Publisher };
+        Assert.True(Publisher.OwnsCurrentCopy());
+        Assert.Null((await next.PublishAsync(Plan(owner: next), Token)).Error);
+        Assert.True(next.OwnsCurrentCopy());
+        Assert.False(Publisher.OwnsCurrentCopy());
+        File.WriteAllText(Destination, "user data");
+        Assert.False(next.OwnsCurrentCopy());
+        Assert.NotNull((await next.PublishAsync(Plan(owner: next), Token)).Error);
+        Assert.Equal("user data", File.ReadAllText(Destination));
+    }
+
+    private sealed class FailedProbe(bool detect = false, string? unsupported = null) : IEnvironmentProbe
     {
         internal int Count { get; private set; }
         public Task<EnvironmentFacts> InspectAsync(GamePaths paths, CancellationToken ct) =>
-            Task.FromResult(new EnvironmentFacts(true, true, true, false, true, true, true, true));
+            Task.FromResult(new EnvironmentFacts(true, true, true, false, true, true, true, true)
+            { Location = paths.Sounds == unsupported ? CloudLocation.UnsupportedVolume : CloudLocation.Outside });
 
         public Task<ProbeResult> ProbeOpenAsync(DetectorKind kind, OwnedSound probe, CancellationToken ct)
         {
             Count++;
-            return Task.FromResult(new ProbeResult(ProbeOutcome.TimedOut));
+            return Task.FromResult(new ProbeResult(detect ? ProbeOutcome.Detected : ProbeOutcome.TimedOut));
         }
 
         public Task<IntegrityReport> CheckFilterAsync(IFilterPublisher publisher, GameId game, CancellationToken ct) =>

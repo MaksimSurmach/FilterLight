@@ -54,7 +54,6 @@ pub enum Command {
         value: SecretLease,
     },
     DeleteSecret(SecretRef),
-    ExportDiagnostics,
     /// Domain-specific handlers own endpoint and asset semantics. The
     /// controller has already checked authority and the parameter shape.
     Service {
@@ -258,10 +257,6 @@ pub(super) fn prepare(
                 SecretRef::parse(&reference).map_err(|_| RpcFault::invalid("/reference"))?;
             Ok(Command::DeleteSecret(reference))
         }
-        UiMethod::DiagnosticsExport => {
-            empty(&params)?;
-            Ok(Command::ExportDiagnostics)
-        }
         UiMethod::CoreHello | UiMethod::StatusSubscribe | UiMethod::StatusUnsubscribe => {
             Err(RpcFault::Internal)
         }
@@ -303,6 +298,17 @@ fn service_params(
             Ok(())
         }
         UiMethod::GamesDiscover => empty(fields),
+        UiMethod::SoundsFolders => {
+            shape(fields, &["game"], &["path"])?;
+            field::<WireGame>(fields, "game")?;
+            if fields.contains_key("path") {
+                let path = nonempty(fields, "path")?;
+                if path.len() > 1024 || path.chars().any(char::is_control) {
+                    return Err(RpcFault::invalid("/path"));
+                }
+            }
+            Ok(())
+        }
         UiMethod::ProblemsList | UiMethod::HealthCheckAll | UiMethod::PluginsList => empty(fields),
         UiMethod::ProblemsAck => {
             shape(fields, &["problemId"], &[])?;
@@ -326,7 +332,14 @@ fn service_params(
             shape(
                 fields,
                 &["game", "path"],
-                &["query", "kind", "blockOffset", "coverage", "coverageOffset"],
+                &[
+                    "query",
+                    "kind",
+                    "blockOffset",
+                    "coverage",
+                    "coverageOffset",
+                    "includeAppearance",
+                ],
             )?;
             field::<WireGame>(fields, "game")?;
             nonempty(fields, "path")?;
@@ -345,6 +358,12 @@ fn service_params(
             }
             if fields.contains_key("coverage") {
                 field::<bool>(fields, "coverage")?;
+            }
+            if fields.contains_key("includeAppearance") {
+                field::<bool>(fields, "includeAppearance")?;
+                if fields.get("coverage") != Some(&Value::Bool(true)) {
+                    return Err(RpcFault::invalid("/coverage"));
+                }
             }
             if fields.contains_key("coverageOffset") {
                 if fields.get("coverage") != Some(&Value::Bool(true)) {
@@ -542,6 +561,7 @@ pub(super) fn can_pend(method: &Method) -> bool {
                 | UiMethod::FiltersInspect
                 | UiMethod::FiltersGenerate
                 | UiMethod::FiltersRegenerate
+                | UiMethod::SoundsFolders
                 | UiMethod::SoundsImport
                 | UiMethod::SoundsUploadFinish
                 | UiMethod::SoundsPreview

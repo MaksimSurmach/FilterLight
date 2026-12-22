@@ -37,6 +37,11 @@ function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
+function openAdvanced() {
+  const summary = screen.getByText(/Advanced rules/);
+  if (!summary.closest("details")?.open) fireEvent.click(summary);
+}
+
 function enter(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -50,6 +55,7 @@ test("changing a named drop to a game event clears the incompatible name filter"
   click("Add name");
   enter("Event type", "death");
   expect(screen.queryByLabelText("Custom event name")).toBeNull();
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
@@ -65,11 +71,13 @@ test("zone lists and overnight hours save together and can be previewed at a cho
   const refresh = await setup(core);
   click("Add pipeline");
   enter("Pipeline name", "Night drops");
+  openAdvanced();
   click("Add IF");
   enter("Condition", "context.zones");
   enter("Zone 1", "Highgate");
   click("Add zone");
   enter("Zone 2", "Kingsmarch");
+  openAdvanced();
   click("Add IF");
   fireEvent.change(screen.getAllByLabelText("Condition")[1], {
     target: { value: "time.local" },
@@ -77,6 +85,7 @@ test("zone lists and overnight hours save together and can be previewed at a cho
   enter("Starts at", "22:00");
   enter("Ends at", "02:00");
   fireEvent.click(screen.getByLabelText("Friday"));
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
@@ -109,13 +118,16 @@ test("the simulator submits an unsaved grouped branch as a dry run and never inv
   await setup(core);
   click("Add pipeline");
   enter("Pipeline name", "Simulated choices");
+  openAdvanced();
   click("Add IF / ELSE");
   enter("Condition", "all");
   click("Add OR group");
   expect(screen.getAllByLabelText("Condition").length).toBe(4);
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
+  click("Action");
   click("Add action");
   enter("Target", "mqtt-fixture");
   click("Apply to pipeline");
@@ -203,6 +215,7 @@ test("a shared zone cooldown keeps its grouping and unknown-zone policy", async 
   await setup(core);
   click("Add pipeline");
   enter("Pipeline name", "One alert per zone");
+  openAdvanced();
   click("Add throttle");
   enter("Cooldown scope", "session");
   expect(
@@ -212,6 +225,7 @@ test("a shared zone cooldown keeps its grouping and unknown-zone policy", async 
   enter("When zone is unknown", "pass");
   enter("Shared cooldown name (optional)", "room");
   fireEvent.click(screen.getByLabelText("Separate cooldown per event name"));
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
@@ -234,13 +248,16 @@ test("a count comparison can follow a fixed trailing group", async () => {
   await setup(core);
   click("Add pipeline");
   enter("Pipeline name", "Currency streak");
+  openAdvanced();
   click("Group events");
   enter("Window (ms)", "5000");
   enter("When to continue", "trailing");
+  openAdvanced();
   click("Add IF");
   enter("Condition", "event.count");
   enter("Comparison", "gte");
   enter("Count threshold", "4");
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
@@ -265,22 +282,26 @@ test("visual editor saves multiple configured names, nested conditions and order
   click("Add all Path of Exile 1 names");
   click("Add all Path of Exile 2 names");
 
+  openAdvanced();
   click("Add IF");
   enter("Condition", "any");
   click("Add condition");
   const conditions = screen.getAllByLabelText("Condition");
   fireEvent.change(conditions[2], { target: { value: "context.isHideout" } });
   enter("When context is unknown", "pass");
+  openAdvanced();
   click("Group events");
   enter("When to continue", "trailing");
   fireEvent.click(screen.getByLabelText("Group each event name separately"));
 
+  click("Action");
   click("Add action");
   enter("Target", "mqtt-fixture");
   enter("Topic", "filterlight/loot");
   enter("Payload format", "json");
   enter("Payload", '{"source":"filterlight"}');
   click("Apply to pipeline");
+  click("Action");
   click("Add action");
   enter("Target", "hook-fixture");
   click("Apply to pipeline");
@@ -336,6 +357,8 @@ test("visual edits preserve hidden legacy stages, priorities and advanced action
   original.actions[0].durationMs = 4321;
   await setup(core);
   expect(screen.queryByText("Require game session")).toBeNull();
+  click(original.name);
+  click("Action");
   click("Edit Fire event");
   enter("Event name to fire", "updated_alert");
   click("Apply to pipeline");
@@ -361,6 +384,8 @@ test("visual edits preserve hidden legacy stages, priorities and advanced action
 test("an LED action keeps its base color and adds distinct colors by event name", async () => {
   const core = new MemoryCore(true);
   await setup(core);
+  click(core.config.pipelines[0].name);
+  click("Action");
   click("Add LED flash");
   enter("Light entity", "light.fixture_strip");
   enter("Event name for color", "divine");
@@ -417,6 +442,7 @@ test("service discovery fills an editable action without dispatching it", async 
   await setup(core);
   click("Add pipeline");
   enter("Pipeline name", "Desk");
+  click("Action");
   click("Add action");
   enter("Target", "ha-fixture");
   enter("Action", "call_service");
@@ -485,6 +511,7 @@ test("new JSON pipeline stays editable while the parent catches up to the saved 
 test("a rejected repeat save cannot show a previous success alongside a conflict", async () => {
   const core = new MemoryCore(true);
   const refresh = await setup(core);
+  click(core.config.pipelines[0].name);
   click("Save pipeline");
   await screen.findByText("Pipeline saved.");
   refresh();
@@ -496,4 +523,43 @@ test("a rejected repeat save cannot show a previous success alongside a conflict
     "disabled",
     true,
   );
+});
+
+test("the list opens first, filters by target and state, and never opens an editor for a toggle", async () => {
+  const core = new MemoryCore(true);
+  const plan = core.config.pipelines[0];
+  const target = core.config.targets.find(
+    (t) => t.id === plan.actions[0].target,
+  );
+  await setup(core);
+  expect(screen.queryByLabelText("Pipeline name")).toBeNull();
+  click("Disabled · 0");
+  expect(screen.getByText("No matching scenarios.")).toBeTruthy();
+  click("All · 1");
+  enter("Search pipelines", "nonexistent");
+  expect(screen.queryByRole("listitem")).toBeNull();
+  enter("Search pipelines", target?.name ?? "unknown");
+  click("Disable pipeline");
+  await screen.findByText("State updated.");
+  expect(screen.queryByLabelText("Pipeline name")).toBeNull();
+  click("Disabled · 1");
+  click(plan.name);
+  expect(screen.getByLabelText("Enabled")).toHaveProperty("checked", false);
+  expect(
+    screen.getByRole("button", { name: "Event", pressed: true }),
+  ).toBeTruthy();
+  click("Action");
+  expect(screen.queryByLabelText("Event type")).toBeNull();
+  click("All scenarios");
+  expect(screen.getByLabelText("Search pipelines")).toBeTruthy();
+});
+test("empty lists only create a draft after explicit selection", async () => {
+  const core = new MemoryCore(true);
+  core.config.pipelines = [];
+  await setup(core);
+  expect(screen.getByText("No scenarios yet.")).toBeTruthy();
+  click("Add pipeline");
+  expect(screen.getByLabelText("Event type")).toBeTruthy();
+  click("All scenarios");
+  expect(core.config.pipelines).toHaveLength(0);
 });

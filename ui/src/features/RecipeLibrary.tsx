@@ -47,6 +47,8 @@ const quickEffects = [
 
 export function RecipeLibrary({
   draft,
+  library,
+  colorsOnly = false,
   selected,
   wled,
   chaseAvailable,
@@ -55,6 +57,8 @@ export function RecipeLibrary({
   actions,
 }: {
   draft: EffectDraft;
+  library?: ConfigDocument;
+  colorsOnly?: boolean;
   selected?: DiscoveredEntity;
   wled: boolean;
   chaseAvailable: boolean;
@@ -64,11 +68,14 @@ export function RecipeLibrary({
 }) {
   const tr = useTranslate();
 
-  const [base, setBase] = useState<ConfigDocument>();
+  const [base, setBase] = useState<ConfigDocument | undefined>(library);
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState("");
   const task = useTask();
   const items = base?.ui?.lightPresets ?? [];
+  const visible = colorsOnly
+    ? items.filter((r) => r.useColor && effectPresets[r.preset].level)
+    : items;
   const saved = items.find((r) => r.name === chosen);
   const canEdit =
     base &&
@@ -85,6 +92,7 @@ export function RecipeLibrary({
         : true;
   const timed = selected ? effectSupport(selected, "pulse") : true;
   function compatible(recipe: LightRecipe) {
+    if (library) return true;
     if (recipe.preset === "chase" && (!wled || !chaseAvailable)) return false;
     if (!light && effectPresets[recipe.preset].level) return false;
     if (
@@ -124,7 +132,9 @@ export function RecipeLibrary({
           ? r
           : operation === "rename"
             ? { ...saved, name: recipe.name }
-            : { ...recipe, name: saved.name },
+            : colorsOnly
+              ? { ...saved, color: draft.color }
+              : { ...recipe, name: saved.name },
       );
     void task.run(async () => {
       const ui = { ...base.ui, lightPresets };
@@ -142,83 +152,100 @@ export function RecipeLibrary({
   }
   return (
     <div className="recipe-library">
-      <div className="toolbar">
-        {light && (
-          <button
-            type="button"
-            onClick={() =>
-              change({ preset: "flash", repeatCount: 3, flashMs: 300 })
-            }
-          >
-            {tr("Triple flash")}
-          </button>
-        )}
-        {quickEffects.map(({ name, ...settings }) => {
-          const values = {
-            ...settings,
-            restore: true,
-            useColor: true,
-            speed: 128,
-          };
-          return (
-            compatible({ ...values, name }) && (
-              <button key={name} type="button" onClick={() => change(values)}>
-                {tr(name)}
-              </button>
-            )
-          );
-        })}
-        {timed && selected?.restore !== false && (
-          <button
-            type="button"
-            onClick={() =>
-              change({
-                preset: "pulse",
-                restore: true,
-                repeatCount: 1,
-                flashMs: 2000,
-              })
-            }
-          >
-            {tr("Timed switch")}
-          </button>
-        )}
-        <button
-          type="button"
-          aria-expanded={!!base}
-          disabled={task.busy || !actions.can("config.get")}
-          onClick={() => (base ? setBase(undefined) : load())}
-        >
-          {tr("My presets")}
-        </button>
-      </div>
-      <small>
-        {wled
-          ? tr("Chase requires at least three LEDs and WLED effect 28.")
-          : tr(
-              "Chase requires direct WLED. Fades need transition support. Switches use power only.",
-            )}
-      </small>
+      {!colorsOnly && (
+        <div className="toolbar">
+          {light && (
+            <button
+              type="button"
+              onClick={() =>
+                change({ preset: "flash", repeatCount: 3, flashMs: 300 })
+              }
+            >
+              {tr("Triple flash")}
+            </button>
+          )}
+          {quickEffects.map(({ name, ...settings }) => {
+            const values = {
+              ...settings,
+              restore: true,
+              useColor: true,
+              speed: 128,
+            };
+            return (
+              compatible({ ...values, name }) && (
+                <button key={name} type="button" onClick={() => change(values)}>
+                  {tr(name)}
+                </button>
+              )
+            );
+          })}
+          {timed && selected?.restore !== false && (
+            <button
+              type="button"
+              onClick={() =>
+                change({
+                  preset: "pulse",
+                  restore: true,
+                  repeatCount: 1,
+                  flashMs: 2000,
+                })
+              }
+            >
+              {tr("Timed switch")}
+            </button>
+          )}
+          {!library && (
+            <button
+              type="button"
+              aria-expanded={!!base}
+              disabled={task.busy || !actions.can("config.get")}
+              onClick={() => (base ? setBase(undefined) : load())}
+            >
+              {tr("My presets")}
+            </button>
+          )}
+        </div>
+      )}
+      {!colorsOnly && (
+        <small>
+          {wled
+            ? tr("Chase requires at least three LEDs and WLED effect 28.")
+            : tr(
+                "Chase requires direct WLED. Fades need transition support. Switches use power only.",
+              )}
+        </small>
+      )}
       <ErrorNotice error={task.error} />
       {task.message && <p role="status">{task.message}</p>}
       {base && (
         <fieldset>
           <legend>{tr("Saved effects")}</legend>
           <p>
-            {tr(
-              "Presets save effect settings only. Applying a preset copies its values into the pipeline.",
-            )}
+            {colorsOnly
+              ? tr(
+                  "Save colors as steady effects. Use just the color from any saved effect in a scenario.",
+                )
+              : tr(
+                  "Presets save effect settings only. Applying a preset copies its values into the pipeline.",
+                )}
           </p>
           <Field label={tr("Saved preset")}>
             <select
               value={chosen}
               onChange={(event) => {
+                const recipe = visible.find(
+                  (item) => item.name === event.target.value,
+                );
+                if (library && recipe) {
+                  const { name: _, ...settings } = recipe;
+                  change(colorsOnly ? { color: recipe.color } : settings);
+                }
                 setChosen(event.target.value);
                 setName(event.target.value);
               }}
             >
               <option value="">{tr("New preset")}</option>
-              {items.map((r) => (
+              {visible.map((r) => (
                 <option key={r.name} value={r.name}>
                   {r.name}
                 </option>
@@ -250,16 +277,36 @@ export function RecipeLibrary({
               </button>
             ) : (
               <>
-                <button
-                  type="button"
-                  disabled={!compatible(saved)}
-                  onClick={() => {
-                    const { name: _, ...settings } = saved;
-                    change(settings);
-                  }}
-                >
-                  {tr("Apply preset")}
-                </button>
+                {!library && (
+                  <button
+                    type="button"
+                    disabled={!compatible(saved)}
+                    onClick={() => {
+                      const { name: _, ...settings } = saved;
+                      change(settings);
+                    }}
+                  >
+                    {tr("Apply preset")}
+                  </button>
+                )}
+                {!library &&
+                  saved.useColor &&
+                  effectPresets[saved.preset].level &&
+                  effectPresets[draft.preset].level &&
+                  (!selected || selected.color) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        change({ color: saved.color, useColor: true })
+                      }
+                    >
+                      <i
+                        className="led-chip"
+                        style={{ backgroundColor: saved.color }}
+                      />
+                      {tr("Use color only")}
+                    </button>
+                  )}
                 <button
                   type="button"
                   disabled={!canEdit || !valid || name !== saved.name}
@@ -281,16 +328,18 @@ export function RecipeLibrary({
                 >
                   {tr("Duplicate preset")}
                 </button>
-                <button
-                  type="button"
-                  disabled={!canEdit}
-                  onClick={() => {
-                    if (window.confirm(tr("Delete this saved preset?")))
-                      save("delete");
-                  }}
-                >
-                  {tr("Delete preset")}
-                </button>
+                {!colorsOnly && (
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => {
+                      if (window.confirm(tr("Delete this saved preset?")))
+                        save("delete");
+                    }}
+                  >
+                    {tr("Delete preset")}
+                  </button>
+                )}
               </>
             )}
             {task.error && (
