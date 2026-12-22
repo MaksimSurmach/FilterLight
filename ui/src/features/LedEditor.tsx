@@ -386,7 +386,10 @@ export function LedEditor({
                 tr("Home Assistant could not verify restoration. ")}
               {(preset === "flash" || preset === "pulse") &&
                 repeatCount > 1 &&
-                `${flashMs} ms off between pulses. `}
+                tr("{duration} ms off between pulses.").replace(
+                  "{duration}",
+                  String(flashMs),
+                ) + " "}
               {preset === "breathe" && tr("Fade in and out at this duration. ")}
               {preset === "toggle" &&
                 tr("The on-screen preview starts from off. ")}
@@ -422,8 +425,17 @@ export function LedEditor({
             {confirm && target && (
               <div className="confirm">
                 <p>
-                  {tr("Run")} {tr(effectPresets[preset].name)} {tr("on")}{" "}
-                  {wled ? target.name : `${entityId} through ${target.name}`}?{" "}
+                  {tr("Run {effect} on {target}?")
+                    .replace("{effect}", () => tr(effectPresets[preset].name))
+                    .replace("{target}", () =>
+                      wled
+                        ? target.name
+                        : tr("{entity} through {target}").replace(
+                            /\{entity\}|\{target\}/g,
+                            (token) =>
+                              token === "{entity}" ? entityId : target.name,
+                          ),
+                    )}{" "}
                   {tr(finalState)}
                   {restore &&
                     tr(" A connection failure can leave the light changed.")}

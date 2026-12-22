@@ -304,7 +304,7 @@ export function DevicesInventory({
           <ErrorNotice error={check.error} />
           {task.busy && (
             <p role="status">
-              {tr("Searching")} {progress}…
+              {tr("Searching {name}…").replace("{name}", () => progress)}
             </p>
           )}
           {Object.entries(results).map(([id, r]) => (
@@ -330,9 +330,9 @@ export function DevicesInventory({
               <ErrorNotice error={r.error} />
               {r.missing.length > 0 && (
                 <p className="notice warning">
-                  {tr("No longer listed by this source:")}{" "}
-                  {r.missing.join(", ")}
-                  {tr(". Check the address and pipeline bindings.")}
+                  {tr(
+                    "No longer listed by this source: {names}. Check the address and pipeline bindings.",
+                  ).replace("{names}", () => r.missing.join(", "))}
                 </p>
               )}
             </div>

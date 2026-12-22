@@ -167,7 +167,7 @@ export function DevicesInspector({
       </p>
       {wled && (
         <p className="muted">
-          {tr("Segments:")} {wled.segments} ·{" "}
+          {tr("Segments: {count}").replace("{count}", String(wled.segments))} ·{" "}
           {wled.restore
             ? tr("Restore available")
             : tr(

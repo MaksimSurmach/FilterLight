@@ -38,7 +38,10 @@ export function scenarioSummary(
       const draft = effectDraft(a);
       return [
         tr(effectPresets[draft.preset].name),
-        [effectCounts(draft).totalMs, tr("ms")].join(" "),
+        tr("{duration} ms").replace(
+          "{duration}",
+          String(effectCounts(draft).totalMs),
+        ),
       ].join(" · ");
     })
     .join(", ");

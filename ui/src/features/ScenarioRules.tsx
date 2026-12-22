@@ -235,7 +235,11 @@ export function ScenarioRules({
                       {names.join(", ") || branch.classes.join(", ")}{" "}
                       <small>
                         {" "}
-                        · {tr("Line")} {branch.line}
+                        ·{" "}
+                        {tr("Line {line}").replace(
+                          "{line}",
+                          String(branch.line),
+                        )}
                       </small>
                     </span>
                     <strong>{event}</strong>
@@ -249,7 +253,10 @@ export function ScenarioRules({
               </p>
               <div className="toolbar">
                 <strong>
-                  {tr("Matching events")} · {selected.length}
+                  {tr("Matching events · {count}").replace(
+                    "{count}",
+                    String(selected.length),
+                  )}
                 </strong>
                 <button
                   type="button"
@@ -289,9 +296,10 @@ function Appearance({ value }: { value: string }) {
       </span>
       <small>
         {[
-          color && `${tr("Text")} ${color}`,
-          backgroundColor && `${tr("Background")} ${backgroundColor}`,
-          borderColor && `${tr("Border")} ${borderColor}`,
+          color && tr("Text {color}").replace("{color}", color),
+          backgroundColor &&
+            tr("Background {color}").replace("{color}", backgroundColor),
+          borderColor && tr("Border {color}").replace("{color}", borderColor),
         ]
           .filter(Boolean)
           .join(" · ")}

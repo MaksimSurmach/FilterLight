@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import rules from "../../tests/contracts/fixtures/rpc/filter-inspection/valid/example.json";
 import discovered from "../../tests/contracts/fixtures/rpc/game-discovery/valid/example.json";
 import { App } from "./App";
@@ -998,4 +998,25 @@ test("a scenario shortcut opens its editor and the rail returns to the list", as
   click("Scenarios");
   expect(screen.getByLabelText("Search pipelines")).toBeDefined();
   expect(screen.queryByLabelText("Pipeline name")).toBeNull();
+});
+
+test("a temporary theme reports unavailable browser storage and recovers on save", async () => {
+  await setup(new MemoryCore(true));
+  click("Settings");
+  await screen.findByLabelText("Game installation folder");
+  vi.stubGlobal("localStorage", {
+    setItem() {
+      throw new DOMException("Storage blocked");
+    },
+  });
+  const warning =
+    "Browser storage is unavailable. This theme applies until you close the page.";
+  try {
+    click(/Porcelain/);
+    expect(screen.getByText(warning)).toBeDefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  click(/Amethyst/);
+  expect(screen.queryByText(warning)).toBeNull();
 });

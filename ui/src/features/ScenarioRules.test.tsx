@@ -113,7 +113,9 @@ test("class selection previews all linked rules and rejects a changed source", a
 test("appearance groups bound events by exact presentation and supports exclusion", async () => {
   const { select } = await mount(true);
   click("Appearance");
-  click(/#FF0000FF/);
+  click(/Background #FFFFFFFF · Border #FF0000FF/);
+  expect(screen.getByText("Matching events · 2")).toBeTruthy();
+  expect(screen.getByText(/Line 1$/)).toBeTruthy();
   expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   fireEvent.click(screen.getByRole("checkbox", { name: /Strand Map/ }));
   expect(screen.getByRole("checkbox", { name: /Chaos Orb/ })).toHaveProperty(

@@ -36,7 +36,7 @@ test("button-only draft edits require confirmation before a list operation", () 
   const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
   vi.stubGlobal("confirm", confirm);
   click("All scenarios");
-  expect(confirm).toHaveBeenCalledWith("Discard unsaved pipeline edits?");
+  expect(confirm).toHaveBeenCalledWith("Discard unsaved scenario changes?");
   expect(screen.getAllByLabelText("Condition").length).toBeGreaterThan(0);
   click("All scenarios");
   vi.unstubAllGlobals();

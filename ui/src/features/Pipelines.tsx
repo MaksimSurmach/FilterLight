@@ -789,7 +789,7 @@ export function Pipelines({
     if (
       dirty &&
       base === config &&
-      !window.confirm(tr("Discard unsaved pipeline edits?"))
+      !window.confirm(tr("Discard unsaved scenario changes?"))
     )
       return;
     setProfileMode(undefined);
