@@ -1470,3 +1470,33 @@ fn unexpected_worker_shutdown_during_retirement_reports_an_invariant() {
         );
     });
 }
+
+#[test]
+fn unchanged_targets_refresh_after_a_wall_clock_step() {
+    struct WallClock(u64);
+    impl Clock for WallClock {
+        fn now(&self) -> MonoTime {
+            MonoTime::default()
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + Duration::from_secs(self.0)
+        }
+    }
+
+    pause(async {
+        let mut h = Harness::new(false);
+        h.configure(&document(7, false, false), 3);
+        h.drain().await;
+        let mut cache = DashboardCache::default();
+        h.app.clock = Arc::new(WallClock(3600));
+        let initial = h.app.dashboard_changes(50, &mut cache, &Value::Null);
+        let unchanged = h.app.dashboard_changes(50, &mut cache, &initial);
+        assert!(unchanged.get("targets").is_none());
+        for seconds in [7200, 3600] {
+            h.app.clock = Arc::new(WallClock(seconds));
+            let changed = h.app.dashboard_changes(50, &mut cache, &initial);
+            assert!(changed["targets"].is_array());
+            assert_eq!(changed["targets"], h.app.snapshot()["targets"]);
+        }
+    });
+}

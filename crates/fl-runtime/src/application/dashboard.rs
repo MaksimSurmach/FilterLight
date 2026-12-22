@@ -1,9 +1,11 @@
 use super::*;
 use fl_domain::{diagnostics::Health, ids::TargetId};
+use std::time::{Duration, SystemTime};
 
 #[derive(Default)]
 pub struct DashboardCache {
     targets: Vec<TargetView>,
+    utc_origin: Option<SystemTime>,
 }
 
 #[derive(PartialEq)]
@@ -60,7 +62,18 @@ impl<C: Send + 'static> Application<C> {
             })
             .collect::<Vec<_>>();
         let mut changes = json!({});
-        if previous.get("targets").is_none() || targets != cache.targets {
+        // nextCheckAt projects a monotonic deadline onto the wall clock.
+        // Ignore sampling jitter but invalidate on a clock step in either direction.
+        let elapsed = self.clock.now().0;
+        let origin = self.clock.utc_now().checked_sub(elapsed);
+        let shifted = match (cache.utc_origin, origin) {
+            (Some(old), Some(new)) => {
+                old.duration_since(new).unwrap_or_else(|e| e.duration()) >= Duration::from_secs(1)
+            }
+            _ => true,
+        };
+        if shifted || previous.get("targets").is_none() || targets != cache.targets {
+            cache.utc_origin = origin;
             cache.targets = targets;
             changes["targets"] = Value::Array(
                 cache
