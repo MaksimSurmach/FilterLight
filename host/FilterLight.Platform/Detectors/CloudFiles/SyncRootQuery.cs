@@ -17,6 +17,8 @@ internal static class SyncRootQuery
     internal const string Argument = "--query-sync-root";
     private const int ResultBase = 20;
     private const int Failed = 2;
+    private const int UnsupportedVolume = 3;
+    private const int InvalidFunction = unchecked((int)0x80070001);
     private const int MaxPathLength = 32767;
     private const int MaxPayload = 200 * 1024;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(2);
@@ -25,8 +27,15 @@ internal static class SyncRootQuery
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record Request([property: JsonRequired] Operation Operation, [property: JsonRequired] string Path, byte[]? Identity = null);
 
-    internal static bool IsOutside(string directory, CancellationToken ct) =>
-        RunAsync(new(Operation.OutsideAncestors, directory), ct).GetAwaiter().GetResult() == RootState.Missing;
+    internal static CloudLocation Location(string directory, CancellationToken ct)
+    {
+        try
+        {
+            var state = RunAsync(new(Operation.OutsideAncestors, directory), ct).GetAwaiter().GetResult();
+            return state == RootState.Missing ? CloudLocation.Outside : CloudLocation.Inside;
+        }
+        catch (IOException ex) when (ex.HResult == InvalidFunction) { return CloudLocation.UnsupportedVolume; }
+    }
 
     internal static RootState QueryDirectory(string directory) =>
         RunAsync(new(Operation.QueryDirectory, directory), CancellationToken.None).GetAwaiter().GetResult();
@@ -75,6 +84,7 @@ internal static class SyncRootQuery
                     (int)RootState.Missing => RootState.Missing,
                     (int)RootState.Owned => RootState.Owned,
                     (int)RootState.Foreign => RootState.Foreign,
+                    UnsupportedVolume - ResultBase => throw new IOException("Cloud Files unavailable on volume.", InvalidFunction),
                     _ => throw new IOException("Sync-root lookup failed."),
                 };
             }
@@ -113,6 +123,7 @@ internal static class SyncRootQuery
             if (request is not { Path.Length: > 0 and <= MaxPathLength }) return Failed;
             return ResultBase + (int)await Task.Run(() => Inspect(request), ct).WaitAsync(ct).ConfigureAwait(false);
         }
+        catch (IOException ex) when (ex.HResult == InvalidFunction) { return UnsupportedVolume; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException or
             OperationCanceledException or DllNotFoundException or EntryPointNotFoundException)
         {

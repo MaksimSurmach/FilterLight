@@ -298,6 +298,17 @@ fn service_params(
             Ok(())
         }
         UiMethod::GamesDiscover => empty(fields),
+        UiMethod::SoundsFolders => {
+            shape(fields, &["game"], &["path"])?;
+            field::<WireGame>(fields, "game")?;
+            if fields.contains_key("path") {
+                let path = nonempty(fields, "path")?;
+                if path.len() > 1024 || path.chars().any(char::is_control) {
+                    return Err(RpcFault::invalid("/path"));
+                }
+            }
+            Ok(())
+        }
         UiMethod::ProblemsList | UiMethod::HealthCheckAll | UiMethod::PluginsList => empty(fields),
         UiMethod::ProblemsAck => {
             shape(fields, &["problemId"], &[])?;
@@ -550,6 +561,7 @@ pub(super) fn can_pend(method: &Method) -> bool {
                 | UiMethod::FiltersInspect
                 | UiMethod::FiltersGenerate
                 | UiMethod::FiltersRegenerate
+                | UiMethod::SoundsFolders
                 | UiMethod::SoundsImport
                 | UiMethod::SoundsUploadFinish
                 | UiMethod::SoundsPreview

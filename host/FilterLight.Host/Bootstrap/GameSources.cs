@@ -42,7 +42,7 @@ internal interface IRunningSource : IAsyncDisposable
 
 internal sealed record SourceStart(string Detector, string[] FileIds, IRunningSource? Running = null, string? Fault = null, bool ProbeFailed = false);
 
-internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioImporter audio, string uploads) : IGameSources, IPlatformGameAssets
+internal sealed partial class WindowsGameSources(IEnvironmentProbe environment, IAudioImporter audio, string uploads) : IGameSources, IPlatformGameAssets
 {
     public Task<SourceStart> StartAsync(GameSettings game, ulong generation, HostRpc rpc, CancellationToken ct) =>
         StartCoreAsync(game, generation, null, null, rpc, ct);
@@ -59,28 +59,40 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         bool probing = false;
         try
         {
-            GameSettings.CreateDirectory(game.Sounds);
             GameSettings.CreateDirectory(game.GameDirectory);
-            if (game.Mode == "off") detector = "oplock";
+            var activeRoot = PublishedRoot(game);
+            if (publish != true && activeRoot != null) game = game with { Sounds = activeRoot };
+            var prior = activeRoot == null ? null : Publisher(game with { Sounds = activeRoot }, "off");
+            if (game.Mode == "off")
+            {
+                GameSettings.CreateDirectory(game.Sounds);
+                detector = "oplock";
+            }
             else
             {
                 probing = true;
-                var files = new GamePaths(game.Sounds, game.GameDirectory);
-                var facts = await environment.InspectAsync(files, ct).ConfigureAwait(false);
-                detector = await SelectDetectorAsync(game, facts, revision, rpc, ct).ConfigureAwait(false);
+                // Existing filters reference either plain files or placeholders. Only a
+                // new publication may switch layouts and rewrite those references.
+                bool? publishedCloud = publish != true && prior != null
+                    ? await prior.UsesCloudFilesAsync(ct).ConfigureAwait(false) : null;
+                (game, detector) = await ChooseAsync(game, revision, rpc, publishedCloud.HasValue, ct,
+                    plainCopy: publishedCloud == false && game.Mode == "auto").ConfigureAwait(false);
+                if (publishedCloud.HasValue && detector != null && publishedCloud.Value != (detector == "cloudfiles"))
+                    return new SourceStart(detector, [], Fault: "filter.source_changed");
             }
             if (detector is null) return new SourceStart("unavailable", [],
                 Fault: FilterRecovery.PublicationFault(game.RecoveryHash, "host.capability_missing"), ProbeFailed: true);
             probing = false;
 
             var relay = new ObservationRelay(game, generation, detector, rpc);
-            var publisher = Publisher(game, detector);
+            var moving = activeRoot != null && !string.Equals(activeRoot, game.Sounds, StringComparison.OrdinalIgnoreCase);
+            var publisher = Publisher(game, detector, moving ? prior : null);
             Task<SourceStart> Arm(Guid id, string[] names) => detector == "cloudfiles"
                 ? StartCloudAsync(game, generation, id, names, publisher, relay, ct)
                 : StartOplockAsync(generation, id, names, publisher, relay, ct);
             if (publish == true)
             {
-                if (game.RecoveryHash is not null && !publisher.HasPublishedCopy())
+                if (game.RecoveryHash is not null && !(prior ?? publisher).HasPublishedCopy())
                     return new SourceStart(detector, [], Fault: "filter.source_changed");
                 var plan = await PlanAsync(game, detector, publisher, revision, rpc, ct).ConfigureAwait(false);
                 if (plan is null) return new SourceStart(detector, [], Fault: "filter.source_changed");
@@ -204,15 +216,15 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
     public async Task RecheckAsync(GameSettings game, long revision, HostRpc rpc, CancellationToken ct)
     {
         if (game.Mode == "off") return;
-        GameSettings.CreateDirectory(game.Sounds);
         GameSettings.CreateDirectory(game.GameDirectory);
-        var facts = await environment.InspectAsync(new GamePaths(game.Sounds, game.GameDirectory), ct).ConfigureAwait(false);
-        if (await SelectDetectorAsync(game, facts, revision, rpc, ct).ConfigureAwait(false) is null)
+        var choice = await ChooseAsync(game, revision, rpc, false, ct).ConfigureAwait(false);
+        if (choice.Detector is null)
             throw new BootstrapException("host.capability_missing");
     }
 
     public async Task RestoreAsync(GameSettings game, string detector, string eventName, CancellationToken ct)
     {
+        game = game with { Sounds = PublishedRoot(game) ?? game.Sounds };
         if (detector is not ("cloudfiles" or "oplock"))
             detector = await Publisher(game, "off").UsesCloudFilesAsync(ct).ConfigureAwait(false) ? "cloudfiles" : "oplock";
         var result = await Publisher(game, detector).RestoreSoundAsync(eventName, ct).ConfigureAwait(false);
@@ -222,6 +234,7 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
 
     public async Task PreviewAsync(GameSettings game, string eventName, CancellationToken ct)
     {
+        game = game with { Sounds = PublishedRoot(game) ?? game.Sounds };
         byte[] wave;
         try { wave = await Publisher(game, "off").ReadSoundBackupAsync(eventName, ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -286,14 +299,14 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
         }
     }
 
-    private FilterPublisher Publisher(GameSettings game, string detector) => new(game.Id, game.Sounds, game.OriginalFilter,
+    private FilterPublisher Publisher(GameSettings game, string detector, FilterPublisher? prior = null) => new(game.Id, game.Sounds, game.OriginalFilter,
         game.GeneratedFilter ?? throw new BootstrapException("filter.publish_failed"), audio,
         detector == "cloudfiles" ? (path, name) => PreparePlaceholder(game, path, name) : null)
-    { RepairAllowed = game.RestoreMissing };
+    { RepairAllowed = game.RestoreMissing, PreviousPublisher = prior };
 
-    private async Task<string?> SelectDetectorAsync(GameSettings game, EnvironmentFacts facts, long? revision, HostRpc rpc, CancellationToken ct)
+    private async Task<string?> SelectDetectorAsync(GameSettings game, EnvironmentFacts facts, long? revision, HostRpc rpc, CancellationToken ct, bool survey = false, string cloud = "pending")
     {
-        string cloud = "pending", oplock = "pending";
+        string oplock = "pending";
         for (int attempt = 0; attempt < 3; attempt++)
         {
             Dictionary<string, object> fields = new()
@@ -304,12 +317,14 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
                 ["driverRunning"] = facts.DriverRunning,
                 ["driverDisabled"] = facts.DriverDisabled,
                 ["ntfs"] = facts.Ntfs,
+                ["cloudVolumeUnsupported"] = facts.Location == CloudLocation.UnsupportedVolume,
                 ["outsideSyncRoots"] = facts.OutsideSyncRoots,
                 ["soundAccess"] = facts.SoundAccess,
                 ["gameAccess"] = facts.GameAccess,
                 ["cloud"] = cloud,
                 ["oplock"] = oplock,
             };
+            if (survey) fields["survey"] = true;
             if (revision.HasValue) fields["revision"] = revision.Value;
             var reply = await rpc.CallAsync("env.report", fields, ct).ConfigureAwait(false);
 
@@ -319,10 +334,18 @@ internal sealed class WindowsGameSources(IEnvironmentProbe environment, IAudioIm
                 case "probeCloud" when cloud == "pending":
                     cloud = Result(await environment.ProbeOpenAsync(DetectorKind.CloudFiles, probe, ct).ConfigureAwait(false));
                     break;
+                case "probeOplock" when survey: return "defer";
                 case "probeOplock" when oplock == "pending":
                     oplock = Result(await environment.ProbeOpenAsync(DetectorKind.Oplock, probe, ct).ConfigureAwait(false));
                     break;
-                case "cloudfiles" when cloud == "detected": return "cloudfiles";
+                case "cloudfiles" when cloud == "detected":
+                    if (survey)
+                    {
+                        fields.Remove("survey");
+                        var committed = await rpc.CallAsync("env.report", fields, ct).ConfigureAwait(false);
+                        if (GameSettings.RequiredText(committed, "decision") != "cloudfiles") return null;
+                    }
+                    return "cloudfiles";
                 case "oplock" when oplock == "detected": return "oplock";
                 case "unavailable": return null;
                 default: throw new InvalidDataException("Invalid detector selection.");

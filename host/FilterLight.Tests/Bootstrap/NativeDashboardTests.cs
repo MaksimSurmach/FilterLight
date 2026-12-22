@@ -209,6 +209,11 @@ public sealed class NativeDashboardTests
                     new { op = "add", path = "/filters", value = PerGame(new { source = new { kind = "local", path }, generatedName = "Test.filter", bindings = Array.Empty<object>() }) }
                 }
             });
+            var options = await Run("sounds.folders", new { game });
+            Assert.Equal(Path.Combine(root.FullName, game), options.GetProperty("folders"u8)[0].GetProperty("path"u8).GetString());
+            var invalid = await Run("sounds.folders", new { game, path = Path.Combine(root.FullName, "install", "sounds") });
+            Assert.Equal("unavailable", invalid.GetProperty("folders"u8)[0].GetProperty("status"u8).GetString());
+            Assert.False(Directory.Exists(Path.Combine(root.FullName, "install", "sounds")));
             var inspected = await Run("filters.inspect", new { game, path });
             var blockId = inspected.GetProperty("blocks"u8)[0].GetProperty("blockId"u8).GetString();
             await Run("config.patch", new

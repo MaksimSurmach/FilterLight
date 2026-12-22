@@ -16,6 +16,7 @@ pub struct EnvironmentFacts {
     pub driver_running: bool,
     pub driver_disabled: bool,
     pub ntfs: bool,
+    pub cloud_volume_unsupported: bool,
     pub outside_sync_roots: bool,
     pub sound_access: bool,
     pub game_access: bool,
@@ -73,7 +74,7 @@ pub fn select_detector(f: &EnvironmentFacts) -> DetectorDecision {
         return Unavailable;
     }
     // A read-only game folder prevents publication, not observation of an existing filter.
-    let (reason, remedy) = if !f.ntfs {
+    let (reason, remedy) = if !f.ntfs || f.cloud_volume_unsupported {
         ("unsupported_volume", "choose_folder")
     } else if !f.windows_supported || !f.cloud_library || !f.driver_running || f.driver_disabled {
         ("service_unavailable", "recheck")

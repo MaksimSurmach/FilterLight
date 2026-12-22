@@ -564,6 +564,9 @@ pub struct GameSourceConfig {
     pub log_poll_ms: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_sounds_dir: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub process_poll_ms: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2165,7 +2168,7 @@ pub struct HaScan {
     pub servers: Option<Vec<NetworkServer>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<Status>,
+    pub status: Option<HaScanStatus>,
 
     pub urls: Vec<String>,
 }
@@ -2194,7 +2197,7 @@ pub enum Service {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Status {
+pub enum HaScanStatus {
     Empty,
 
     #[serde(rename = "noNetwork")]
@@ -2389,6 +2392,39 @@ pub enum RpcResponseId {
     PurpleString(String),
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SoundFolderResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
+
+    pub folders: Vec<SoundFolderOption>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SoundFolderOption {
+    pub path: String,
+
+    pub status: FolderStatus,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderStatus {
+    Candidate,
+
+    Oplock,
+
+    #[serde(rename = "sync_root")]
+    SyncRoot,
+
+    Unavailable,
+
+    Unknown,
+
+    #[serde(rename = "unsupported_volume")]
+    UnsupportedVolume,
+}
+
 /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
 /// authorization checks still apply.
 #[derive(Clone, Serialize, Deserialize)]
@@ -2470,6 +2506,9 @@ pub enum UiMethod {
 
     #[serde(rename = "secrets.set")]
     SecretsSet,
+
+    #[serde(rename = "sounds.folders")]
+    SoundsFolders,
 
     #[serde(rename = "sounds.import")]
     SoundsImport,

@@ -15,6 +15,9 @@ internal sealed record GameSettings(
         Property(section, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out int n) &&
         n >= min && n <= max ? n : fallback;
 
+    internal string? DefaultSounds { get; init; }
+    internal string? PreviousSounds { get; init; }
+    internal bool ManualSounds { get; init; }
     internal bool Automatic { get; init; }
     internal string? RecoveryHash { get; init; }
     internal JsonElement SoundOptions { get; init; }
@@ -26,7 +29,7 @@ internal sealed record GameSettings(
     internal static bool Enabled(JsonElement config, string key) =>
         Property(Property(Property(config, "games"), key), "enabled").ValueKind == JsonValueKind.True;
 
-    internal static GameSettings Read(JsonElement config, string key, string assets)
+    internal static GameSettings Read(JsonElement config, string key, string assets, bool folderSurvey = false)
     {
         var game = Property(Property(config, "games"), key);
         var sources = Property(Property(config, "sources"), key);
@@ -43,7 +46,9 @@ internal sealed record GameSettings(
             }
         }
         var gameDirectory = LocalPath(RequiredText(game, "myGamesPath"));
-        var sounds = LocalPath(Text(sources, "soundsDir") ?? Path.Combine(assets, key));
+        var manual = folderSurvey ? null : Text(sources, "soundsDir");
+        var standard = Path.Combine(assets, key);
+        var sounds = manual is null ? standard : ValidateSounds(manual, known);
         foreach (var path in known)
             if (Contains(path, gameDirectory) || Contains(path, sounds)) throw new InvalidDataException("Game installation is read-only.");
 
@@ -76,11 +81,28 @@ internal sealed record GameSettings(
             Text(game, "iniPath"), Interval(Property(config, "health"), "gameSettingsIntervalSec", 5, 300, 30));
         return new(key, key == "poe1" ? GameId.Poe1 : GameId.Poe2, executables, gameDirectory, sounds, mode, original, generated, context, [.. known])
         {
+            DefaultSounds = standard,
+            ManualSounds = manual != null,
+            PreviousSounds = Text(sources, "previousSoundsDir"),
             ProcessPollMs = Interval(sources, "processPollMs", 250, 5000, 1000),
             Automatic = Text(filter, "regeneration") == "automatic" && Property(filter, "bindings") is
             { ValueKind: JsonValueKind.Array } bindings && bindings.GetArrayLength() > 0,
             SoundOptions = Property(Property(config, "sounds"), key),
         };
+    }
+
+    internal static string ValidateSounds(string path, System.Collections.Generic.IEnumerable<string> installations)
+    {
+        if (path.Length is < 4 or > 1024 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != Path.DirectorySeparatorChar ||
+            path.AsSpan(3).IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            throw new InvalidDataException("Expected a local sound folder.");
+        if (new DriveInfo(path).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
+            throw new InvalidDataException("Expected a local drive.");
+        var local = LocalPath(path);
+        foreach (var segment in local[3..].Split(Path.DirectorySeparatorChar)) _ = Filename(segment);
+        foreach (var install in installations)
+            if (Contains(install, local) || Contains(local, install)) throw new InvalidDataException("Game installation is read-only.");
+        return local;
     }
 
     internal static string LocalPath(string path)

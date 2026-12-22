@@ -291,6 +291,7 @@ impl Sources {
             driver_running: flag(p, "driverRunning")?,
             driver_disabled: flag(p, "driverDisabled")?,
             ntfs: flag(p, "ntfs")?,
+            cloud_volume_unsupported: p.get("cloudVolumeUnsupported") == Some(&Value::Bool(true)),
             outside_sync_roots: flag(p, "outsideSyncRoots")?,
             sound_access: flag(p, "soundAccess")?,
             game_access: flag(p, "gameAccess")?,
@@ -305,6 +306,10 @@ impl Sources {
             DetectorDecision::Oplock { .. } => "oplock",
             DetectorDecision::Unavailable => "unavailable",
         };
+        // A folder survey must not disarm a live source or publish provisional problems.
+        if p.get("survey") == Some(&Value::Bool(true)) {
+            return Ok(json!({"decision":mode}));
+        }
         self.decisions.insert(g, mode);
         if !matches!(
             choice,

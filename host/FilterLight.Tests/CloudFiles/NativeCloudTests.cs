@@ -111,7 +111,7 @@ public sealed class NativeCloudTests(ITestOutputHelper log)
         var token = TestContext.Current.CancellationToken;
         try
         {
-            Assert.True(SyncRootQuery.IsOutside(folder.FullName, token));
+            Assert.Equal(Platform.Probes.CloudLocation.Outside, SyncRootQuery.Location(folder.FullName, token));
             Assert.Throws<IOException>(() => SyncRootQuery.QueryDirectory("relative"));
             owned = CloudRoot.Open(folder.FullName, "poe1");
             var api = new WindowsCloudApi();

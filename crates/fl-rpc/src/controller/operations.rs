@@ -166,6 +166,9 @@ pub(super) fn safe_output(
         Method::Ui(UiMethod::PluginsDiscover) => {
             "https://filterlight.local/schemas/rpc/light-inventory.schema.json"
         }
+        Method::Ui(UiMethod::SoundsFolders) => {
+            "https://filterlight.local/schemas/rpc/sound-folders.schema.json"
+        }
         Method::Ui(UiMethod::GamesDiscover) => {
             "https://filterlight.local/schemas/rpc/game-discovery.schema.json"
         }

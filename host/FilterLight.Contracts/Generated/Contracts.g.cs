@@ -533,6 +533,10 @@ namespace FilterLight.Contracts.Generated
         public long? LogPollMs { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("previousSoundsDir")]
+        public string? PreviousSoundsDir { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("processPollMs")]
         public long? ProcessPollMs { get; set; }
 
@@ -2175,7 +2179,7 @@ namespace FilterLight.Contracts.Generated
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("status")]
-        public Status? Status { get; set; }
+        public HaScanStatus? Status { get; set; }
 
         [JsonRequired]
         [JsonPropertyName("urls")]
@@ -2421,6 +2425,28 @@ namespace FilterLight.Contracts.Generated
         public required string Code { get; set; }
     }
 
+    public partial class SoundFolderResult
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("active")]
+        public string? Active { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("folders")]
+        public required SoundFolderOption[] Folders { get; set; }
+    }
+
+    public partial class SoundFolderOption
+    {
+        [JsonRequired]
+        [JsonPropertyName("path")]
+        public required string Path { get; set; }
+
+        [JsonRequired]
+        [JsonPropertyName("status")]
+        public required FolderStatus Status { get; set; }
+    }
+
     public enum ExecutionMode { Live, LogOnly };
 
     public enum Language { Auto, De, En, Es, Fr, Ja, Ko, PtBr, Ru, ZhCn, ZhTw };
@@ -2531,15 +2557,17 @@ namespace FilterLight.Contracts.Generated
 
     public enum Service { Ha, Hue, Wled };
 
-    public enum Status { Empty, NoNetwork, Ok, Unavailable };
+    public enum HaScanStatus { Empty, NoNetwork, Ok, Unavailable };
 
     public enum Jsonrpc { The20 };
+
+    public enum FolderStatus { Candidate, Oplock, SyncRoot, Unavailable, Unknown, UnsupportedVolume };
 
     /// <summary>
     /// Exact v1 method names eligible for authenticated UI dispatch. Capability and
     /// authorization checks still apply.
     /// </summary>
-    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HaLogin, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
+    public enum UiMethodEnum { AppPause, AppResume, AppSetMode, ConfigGet, ConfigPatch, ConfigValidate, CoreHello, DiscoveryScan, FiltersGenerate, FiltersInspect, FiltersRegenerate, GamesDiscover, HaLogin, HealthCheck, HealthCheckAll, PipelineDryRun, PipelineTestEvent, PluginsDiscover, PluginsList, PluginsTestAction, PluginsValidate, ProblemsAck, ProblemsList, RunsGet, SecretsDelete, SecretsSet, SoundsFolders, SoundsImport, SoundsPreview, SoundsRestore, SoundsUploadBegin, SoundsUploadCancel, SoundsUploadChunk, SoundsUploadFinish, SourcesRecheck, SourcesRestart, StatusSnapshot, StatusSubscribe, StatusUnsubscribe, TestsFeedback };
 
     public partial struct ContextFlag
     {
@@ -2668,11 +2696,12 @@ namespace FilterLight.Contracts.Generated
                 PluginManifestKindConverter.Singleton,
                 HaLoginFailureConverter.Singleton,
                 ServiceConverter.Singleton,
-                StatusConverter.Singleton,
+                HaScanStatusConverter.Singleton,
                 JsonrpcConverter.Singleton,
                 ParamsConverter.Singleton,
                 RpcRequestIdConverter.Singleton,
                 RpcResponseIdConverter.Singleton,
+                FolderStatusConverter.Singleton,
                 UiMethodEnumConverter.Singleton,
                 new DateOnlyConverter(),
                 new TimeOnlyConverter(),
@@ -5048,48 +5077,48 @@ namespace FilterLight.Contracts.Generated
         public static readonly ServiceConverter Singleton = new ServiceConverter();
     }
 
-    internal class StatusConverter : JsonConverter<Status>
+    internal class HaScanStatusConverter : JsonConverter<HaScanStatus>
     {
-        public override bool CanConvert(Type t) => t == typeof(Status);
+        public override bool CanConvert(Type t) => t == typeof(HaScanStatus);
 
-        public override Status Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override HaScanStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString() ?? throw new JsonException();
             switch (value)
             {
                 case "empty":
-                    return Status.Empty;
+                    return HaScanStatus.Empty;
                 case "noNetwork":
-                    return Status.NoNetwork;
+                    return HaScanStatus.NoNetwork;
                 case "ok":
-                    return Status.Ok;
+                    return HaScanStatus.Ok;
                 case "unavailable":
-                    return Status.Unavailable;
+                    return HaScanStatus.Unavailable;
             }
-            throw new Exception("Cannot unmarshal type Status");
+            throw new Exception("Cannot unmarshal type HaScanStatus");
         }
 
-        public override void Write(Utf8JsonWriter writer, Status value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, HaScanStatus value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case Status.Empty:
+                case HaScanStatus.Empty:
                     JsonSerializer.Serialize(writer, "empty", options);
                     return;
-                case Status.NoNetwork:
+                case HaScanStatus.NoNetwork:
                     JsonSerializer.Serialize(writer, "noNetwork", options);
                     return;
-                case Status.Ok:
+                case HaScanStatus.Ok:
                     JsonSerializer.Serialize(writer, "ok", options);
                     return;
-                case Status.Unavailable:
+                case HaScanStatus.Unavailable:
                     JsonSerializer.Serialize(writer, "unavailable", options);
                     return;
             }
-            throw new Exception("Cannot marshal type Status");
+            throw new Exception("Cannot marshal type HaScanStatus");
         }
 
-        public static readonly StatusConverter Singleton = new StatusConverter();
+        public static readonly HaScanStatusConverter Singleton = new HaScanStatusConverter();
     }
 
     internal class JsonrpcConverter : JsonConverter<Jsonrpc>
@@ -5234,6 +5263,60 @@ namespace FilterLight.Contracts.Generated
         public static readonly RpcResponseIdConverter Singleton = new RpcResponseIdConverter();
     }
 
+    internal class FolderStatusConverter : JsonConverter<FolderStatus>
+    {
+        public override bool CanConvert(Type t) => t == typeof(FolderStatus);
+
+        public override FolderStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString() ?? throw new JsonException();
+            switch (value)
+            {
+                case "candidate":
+                    return FolderStatus.Candidate;
+                case "oplock":
+                    return FolderStatus.Oplock;
+                case "sync_root":
+                    return FolderStatus.SyncRoot;
+                case "unavailable":
+                    return FolderStatus.Unavailable;
+                case "unknown":
+                    return FolderStatus.Unknown;
+                case "unsupported_volume":
+                    return FolderStatus.UnsupportedVolume;
+            }
+            throw new Exception("Cannot unmarshal type FolderStatus");
+        }
+
+        public override void Write(Utf8JsonWriter writer, FolderStatus value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case FolderStatus.Candidate:
+                    JsonSerializer.Serialize(writer, "candidate", options);
+                    return;
+                case FolderStatus.Oplock:
+                    JsonSerializer.Serialize(writer, "oplock", options);
+                    return;
+                case FolderStatus.SyncRoot:
+                    JsonSerializer.Serialize(writer, "sync_root", options);
+                    return;
+                case FolderStatus.Unavailable:
+                    JsonSerializer.Serialize(writer, "unavailable", options);
+                    return;
+                case FolderStatus.Unknown:
+                    JsonSerializer.Serialize(writer, "unknown", options);
+                    return;
+                case FolderStatus.UnsupportedVolume:
+                    JsonSerializer.Serialize(writer, "unsupported_volume", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type FolderStatus");
+        }
+
+        public static readonly FolderStatusConverter Singleton = new FolderStatusConverter();
+    }
+
     internal class UiMethodEnumConverter : JsonConverter<UiMethodEnum>
     {
         public override bool CanConvert(Type t) => t == typeof(UiMethodEnum);
@@ -5295,6 +5378,8 @@ namespace FilterLight.Contracts.Generated
                     return UiMethodEnum.SecretsDelete;
                 case "secrets.set":
                     return UiMethodEnum.SecretsSet;
+                case "sounds.folders":
+                    return UiMethodEnum.SoundsFolders;
                 case "sounds.import":
                     return UiMethodEnum.SoundsImport;
                 case "sounds.preview":
@@ -5406,6 +5491,9 @@ namespace FilterLight.Contracts.Generated
                     return;
                 case UiMethodEnum.SecretsSet:
                     JsonSerializer.Serialize(writer, "secrets.set", options);
+                    return;
+                case UiMethodEnum.SoundsFolders:
+                    JsonSerializer.Serialize(writer, "sounds.folders", options);
                     return;
                 case UiMethodEnum.SoundsImport:
                     JsonSerializer.Serialize(writer, "sounds.import", options);

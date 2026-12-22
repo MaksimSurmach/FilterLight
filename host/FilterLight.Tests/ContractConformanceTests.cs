@@ -111,6 +111,7 @@ public sealed class ContractConformanceTests
         "domain/tray-view" => RoundTrip<TrayView>(id, value, validator),
         "plugins/plugin-manifest" => RoundTrip<PluginManifest>(id, value, validator),
         "rpc/filter-inspection" => RoundTrip<FilterRulePage>(id, value, validator),
+        "rpc/sound-folders" => RoundTrip<SoundFolderResult>(id, value, validator),
         "rpc/game-discovery" => RoundTrip<GameDiscoveryResult>(id, value, validator),
         "rpc/ha-login" => RoundTrip<HaLogin>(id, value, validator),
         "rpc/ha-scan" => RoundTrip<HaScan>(id, value, validator),

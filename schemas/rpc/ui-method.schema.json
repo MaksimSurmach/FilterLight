@@ -25,6 +25,7 @@
     "games.discover",
     "filters.generate",
     "filters.regenerate",
+    "sounds.folders",
     "sounds.import",
     "sounds.upload.begin",
     "sounds.upload.chunk",

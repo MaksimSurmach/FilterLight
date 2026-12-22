@@ -10,8 +10,12 @@ using Microsoft.Win32;
 namespace FilterLight.Platform.Probes;
 
 public sealed record GamePaths(string Sounds, string MyGames);
+public enum CloudLocation { Unknown, Outside, Inside, UnsupportedVolume }
 public sealed record EnvironmentFacts(bool WindowsSupported, bool CloudLibrary, bool DriverRunning,
-    bool DriverDisabled, bool Ntfs, bool OutsideSyncRoots, bool SoundAccess, bool GameAccess);
+    bool DriverDisabled, bool Ntfs, bool OutsideSyncRoots, bool SoundAccess, bool GameAccess)
+{
+    public CloudLocation Location { get; init; }
+}
 
 public sealed record OwnedSound(string Sounds, string Game);
 
@@ -44,18 +48,20 @@ public sealed partial class EnvironmentProbe : IEnvironmentProbe
         {
             driverDisabled = false;
         }
-        return new(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299), dll, Driver.Running(), driverDisabled,
+        var location = dll ? TryCheck(() => SyncRootQuery.Location(paths.Sounds, ct)) : CloudLocation.Unknown;
+        return new EnvironmentFacts(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 16299), dll, Driver.Running(), driverDisabled,
             TryCheck(() => new DriveInfo(paths.Sounds).DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase)),
-            dll && TryCheck(() => SyncRootQuery.IsOutside(paths.Sounds, ct)),
-            CanWrite(paths.Sounds), CanWrite(paths.MyGames));
+            location == CloudLocation.Outside,
+            CanWrite(paths.Sounds), CanWrite(paths.MyGames))
+        { Location = location };
     }
 
-    private static bool TryCheck(Func<bool> check)
+    private static T TryCheck<T>(Func<T> check) where T : struct
     {
         try { return check(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or DllNotFoundException or EntryPointNotFoundException)
         {
-            return false;
+            return default;
         }
     }
 

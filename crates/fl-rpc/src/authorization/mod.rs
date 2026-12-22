@@ -67,6 +67,7 @@ ui_methods! {
     FiltersInspect => "filters.inspect",
     FiltersGenerate => "filters.generate",
     FiltersRegenerate => "filters.regenerate",
+    SoundsFolders => "sounds.folders",
     SoundsImport => "sounds.import",
     SoundsUploadBegin => "sounds.upload.begin",
     SoundsUploadChunk => "sounds.upload.chunk",

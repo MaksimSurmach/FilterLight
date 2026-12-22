@@ -361,7 +361,8 @@ impl<C: Send + 'static> Bootstrap<C> {
                     return self.upload(request.caller, method, params, request.operation);
                 }
                 SourcesRecheck | SourcesRestart | FiltersInspect | FiltersGenerate
-                | FiltersRegenerate | SoundsImport | SoundsPreview | SoundsRestore => {
+                | FiltersRegenerate | SoundsFolders | SoundsImport | SoundsPreview
+                | SoundsRestore => {
                     return self.dispatch(operation()?, name, params, true);
                 }
                 _ => return Err(RpcFault::MethodNotFound),
@@ -385,6 +386,7 @@ impl<C: Send + 'static> ApplicationPort for Bootstrap<C> {
                 | UiMethod::FiltersInspect
                 | UiMethod::FiltersGenerate
                 | UiMethod::FiltersRegenerate
+                | UiMethod::SoundsFolders
                 | UiMethod::SoundsImport
                 | UiMethod::SoundsPreview
                 | UiMethod::SoundsRestore
