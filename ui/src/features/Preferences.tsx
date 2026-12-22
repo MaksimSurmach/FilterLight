@@ -11,6 +11,7 @@ import {
   patchConfig,
   validateConfig,
 } from "./configuration";
+import { folderUnavailable, reloadFolder, SoundFolder } from "./SoundFolder";
 
 const { app, health, sources } = configSchema.definitions;
 const targetFields = targetSchema.properties;
@@ -157,6 +158,27 @@ export function Preferences({ config, actions, group }: Props) {
           });
           setInvalid("");
           void task.run(async () => {
+            let moved = false;
+            for (const game of ["poe1", "poe2"] as const) {
+              const source = sourceSettings[game];
+              if (!source || !base.games[game]?.enabled) continue;
+              const path = String(data.get(`${game}.folder`) ?? "").trim();
+              if (path === (source.soundsDir ?? "")) continue;
+              const result = await actions.client.call("sounds.folders", {
+                game,
+                ...(path ? { path } : {}),
+              });
+              if (path) {
+                const option = result.folders.find((f) => f.path === path);
+                if (!option || option.status === "unavailable") {
+                  setInvalid(tr(folderUnavailable));
+                  return undefined;
+                }
+                source.soundsDir = path;
+              } else delete source.soundsDir;
+              if (result.active) source.previousSoundsDir = result.active;
+              moved = true;
+            }
             const candidate = {
               ...base,
               app: {
@@ -196,6 +218,7 @@ export function Preferences({ config, actions, group }: Props) {
             setBase(saved);
             setDefaults(false);
             setEpoch(epoch + 1);
+            if (moved) return tr(reloadFolder);
             return tr(
               "Preferences saved. Restart FilterLight for port changes.",
             );
@@ -250,8 +273,14 @@ export function Preferences({ config, actions, group }: Props) {
               <fieldset
                 hidden={group !== undefined && group !== "general"}
                 key={game}
+                disabled={task.busy || !actions.enabled}
               >
                 <legend>{gameNames[game]}</legend>
+                <SoundFolder
+                  game={game}
+                  actions={actions}
+                  initial={current?.sources?.[game]?.soundsDir}
+                />
                 <div className="form-grid">
                   <Field label={tr("Sound detector")}>
                     <select

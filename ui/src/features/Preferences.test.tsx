@@ -65,3 +65,29 @@ test("status scopes detector commands to the game and requires confirmation for 
     screen.queryByRole("button", { name: "Export diagnostics" }),
   ).toBeNull();
 });
+
+test("sound folder can be pinned and reset to automatic without losing the published root", async () => {
+  const core = new MemoryCore(true);
+  render(<App client={core} />);
+  click("Settings");
+  await screen.findByLabelText("Sound folder");
+  const previous = core.config.sources?.poe1?.soundsDir;
+  change("Sound folder", "relative");
+  click("Save preferences");
+  await screen.findByText(/Choose a writable local folder/);
+  expect(core.config.sources?.poe1?.soundsDir).toBe(previous);
+  click("Find folders");
+  fireEvent.click(await screen.findByText("D:\\Sounds"));
+  click("Save preferences");
+  await screen.findByText(/Regenerate the filter copy/);
+  expect(core.config.sources?.poe1).toMatchObject({
+    soundsDir: "D:\\Sounds",
+    previousSoundsDir: "C:\\Old",
+    filterSound: { mode: "auto" },
+  });
+  click("Automatic");
+  click("Save preferences");
+  await screen.findByText(/Regenerate the filter copy/);
+  expect(core.config.sources?.poe1?.soundsDir).toBeUndefined();
+  expect(core.config.sources?.poe1?.previousSoundsDir).toBe("C:\\Old");
+});

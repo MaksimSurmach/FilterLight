@@ -189,3 +189,16 @@ A sound editor in the dashboard, reading game memory or traffic, screen capture,
 - Verify recovery after a network interruption on physical WLED, Hue, OpenRGB and Smart Life devices. Record which models can restore color, brightness and active effects.
 - Evaluate direct Hue Bridge v2 and OpenRGB SDK connections, plus local MiBoxer control for identified Wi-Fi controller models.
 - Investigate Govee LAN, Nanoleaf, ESPHome, Matter and additional Zigbee2MQTT device profiles. Start with capability detection and a reversible test for each device type.
+
+## Sound folders on Windows
+
+In Settings → General and games, leave the sound folder empty and the detector
+on Automatic for each game. FilterLight checks local user folders for Cloud
+Files support before trying Oplock. It does not need administrator privileges.
+The game, filter and sounds can be on different drives.
+
+Use Find folders to inspect suggestions or enter an absolute local path to
+pin one folder. Automatic can still use Oplock in a pinned folder. After a
+change, regenerate the filter copy and reload it in the game. Keep the old
+folder until the game has switched copies. FilterLight leaves the original
+filter unchanged.

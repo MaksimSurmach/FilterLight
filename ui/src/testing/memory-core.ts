@@ -232,6 +232,16 @@ export class MemoryCore implements CoreClient {
       }
       case "games.discover":
         return this.gameDiscovery;
+      case "sounds.folders":
+        return {
+          active: "C:\\Old",
+          folders: [
+            {
+              path: params.path ?? "D:\\Sounds",
+              status: params.path === "relative" ? "unavailable" : "candidate",
+            },
+          ],
+        };
       case "filters.inspect":
         if (params.game !== "poe1" && params.game !== "poe2")
           throw new RpcError("rpc.invalid_params", ["/game"]);

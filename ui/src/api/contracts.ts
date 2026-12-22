@@ -19,6 +19,7 @@ export const schema = {
   action: `${base}domain/action-result.schema.json`,
   config: `${base}config/config-document.schema.json`,
   delta: `${base}domain/state-delta.schema.json`,
+  folders: `${base}rpc/sound-folders.schema.json`,
   games: `${base}rpc/game-discovery.schema.json`,
   rules: `${base}rpc/filter-inspection.schema.json`,
   hello: `${base}rpc/hello.schema.json`,
@@ -140,6 +141,7 @@ interface Params {
   "config.validate": { document: ConfigDocument };
   "config.patch": { revision: number; patch: ConfigOperation[] };
   "games.discover": Empty;
+  "sounds.folders": { game: Game; path?: string };
   "filters.inspect": { game: Game; path: string } & InspectOptions;
   "filters.generate": { game: Game };
   "filters.regenerate": { game: Game };
@@ -189,6 +191,7 @@ export const decoders = {
   "config.validate": completed,
   "config.patch": completed,
   "games.discover": read(schema.games),
+  "sounds.folders": read(schema.folders),
   "filters.inspect": read(schema.rules),
   "filters.generate": completed,
   "filters.regenerate": completed,
